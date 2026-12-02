@@ -1,0 +1,6 @@
+{
+  "name": "পুঁথিঘর — সুন্দরবনের নীল কুয়াশা",
+  "description": "ট্যাকটাইল ৩ডি পেজ-ফ্লিপিং, ক্লাসিক বাংলা কাঠখোদাই চিত্রকলা ও সিঙ্ক্রোনাইজড অডিও পাঠসহ ধারাবাহিক বাংলা গল্পের বই।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

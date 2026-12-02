@@ -1,0 +1,161 @@
+export type ReaderTheme = 'warm' | 'sepia' | 'night';
+
+export type BookCategory =
+  | 'সব'
+  | 'অ্যাডভেঞ্চার'
+  | 'রহস্য'
+  | 'ভৌতিক'
+  | 'রূপকথা'
+  | 'ইতিহাস';
+
+export type StoryCategory = Exclude<BookCategory, 'সব'>;
+
+export type WoodcutSceneId =
+  | 'compass_chart'
+  | 'breathing_roots'
+  | 'lantern_signal'
+  | 'copper_token'
+  | 'crocodile_khari'
+  | 'honey_hives'
+  | 'machan_tower'
+  | 'blue_mist_trees'
+  | 'palm_manuscript'
+  | 'golpata_wind'
+  | 'boundary_pillar'
+  | 'three_creek_whirl'
+  | 'iron_seachest'
+  | 'cabin_lantern'
+  | 'luminous_tide'
+  | 'passur_dawn'
+  | 'cover_zamindar'
+  | 'cover_night_train'
+  | 'cover_storm_letters';
+
+export type SegmentMood =
+  | 'narration'
+  | 'suspense'
+  | 'emotional'
+  | 'dramatic'
+  | 'dialogue';
+
+export interface AudioSegment {
+  id: string;
+  text: string;
+  startTime: number;
+  endTime: number;
+  /** Optional storytelling emotion cue for expressive narration prosody */
+  mood?: SegmentMood;
+}
+
+export interface BookIllustration {
+  /** Path to generated or studio artwork image. If omitted, renders woodcutSvgScene. */
+  imageUrl?: string;
+  /** Archival woodcut SVG engraving scene used when imageUrl is not set or as graceful fallback. */
+  woodcutSvgScene: WoodcutSceneId;
+  /** Print-style plate label, e.g. "চিত্র ১.১" */
+  plateNumber: string;
+  /** Literary Bengali caption displayed beneath the illustration */
+  caption: string;
+  /** Accessible description */
+  alt: string;
+}
+
+export interface BookPage {
+  id: string;
+  pageNumber: number;
+  isPorboOpener?: boolean;
+  chapterMotif?: string;
+  /** Optional page-specific MP3/WAV audio URL */
+  audioUrl?: string;
+  illustration: BookIllustration;
+  segments: AudioSegment[];
+}
+
+export interface CustomPorboAudioOverride {
+  porboId: string;
+  audioUrl: string;
+  audioLabel: string;
+  isLocalBlob: boolean;
+  subtitleLabel?: string;
+  cues?: { startTime: number; endTime: number; text: string }[];
+  totalDurationSec?: number;
+  updatedAt: number;
+}
+
+export interface Porbo {
+  id: string;
+  number: number;
+  title: string;
+  subtitle: string;
+  summary: string;
+  /**
+   * Optional real MP3/WAV/M4A audio file URL for pre-recorded narration.
+   * When provided, AudioSyncController streams this file synced to timestamps.
+   */
+  audioUrl?: string;
+  totalDurationSec: number;
+  pages: BookPage[];
+}
+
+export interface GlossaryTerm {
+  term: string;
+  phonetic?: string;
+  meaning: string;
+  context: string;
+}
+
+export interface Story {
+  id: string;
+  title: string;
+  subtitle: string;
+  author: string;
+  illustrator: string;
+  genre: string;
+  categories: StoryCategory[];
+  editionYear: string;
+  synopsis: string;
+  coverImage: string;
+  coverFallbackScene: WoodcutSceneId;
+  spineColor: string;
+  ribbonColor: string;
+  porbos: Porbo[];
+  glossary: Record<string, GlossaryTerm>;
+}
+
+export interface ReadingProgress {
+  storyId: string;
+  porboId: string;
+  pageIndex: number;
+  audioTime: number;
+  completedPorboIds: string[];
+  updatedAt: number;
+}
+
+export interface BookmarkItem {
+  id: string;
+  storyId: string;
+  porboId: string;
+  porboNumber: number;
+  porboTitle: string;
+  pageIndex: number;
+  pageNumber: number;
+  excerpt: string;
+  createdAt: number;
+}
+
+export type BengaliNeuralVoice =
+  | 'bn-BD-PradeepNeural'
+  | 'bn-IN-BashkarNeural';
+
+export interface ReaderSettings {
+  theme: ReaderTheme;
+  fontScale: number; // 0 (small), 1 (normal), 2 (large), 3 (xlarge)
+  autoFlip: boolean;
+  playbackRate: 0.75 | 1 | 1.25 | 1.5;
+  volume: number; // 0 to 1
+  flipSoundEnabled: boolean;
+  /** Selected free male Bengali storytelling neural voice */
+  neuralVoice: BengaliNeuralVoice;
+  /** User-selected Web Speech API Bengali voiceURI (used only if backend TTS is offline) */
+  preferredVoiceURI: string | null;
+}

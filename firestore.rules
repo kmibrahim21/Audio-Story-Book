@@ -1,0 +1,183 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() && request.auth.token.email == 'ibrahimkhan269596@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isSafeAssetUrl(val, maxLen) {
+      return val is string && val.size() <= maxLen && (
+        val.size() == 0 ||
+        val.matches('^https://.+') ||
+        val.matches('^/[^/].*')
+      );
+    }
+
+    function isValidCategory(cat) {
+      return cat is string && cat.size() <= 40 && cat in [
+        'অ্যাডভেঞ্চার',
+        'রহস্য',
+        'ভৌতিক',
+        'রূপকথা',
+        'ইতিহাস'
+      ];
+    }
+
+    function isValidBook(data) {
+      return data.keys().hasAll([
+        'title',
+        'author',
+        'category',
+        'coverUrl',
+        'description',
+        'totalPorbos',
+        'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'title',
+        'subtitle',
+        'author',
+        'illustrator',
+        'category',
+        'coverUrl',
+        'coverFallbackScene',
+        'description',
+        'spineColor',
+        'ribbonColor',
+        'totalPorbos',
+        'published',
+        'createdBy',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+      data.author is string && data.author.size() >= 1 && data.author.size() <= 150 &&
+      isValidCategory(data.category) &&
+      isSafeAssetUrl(data.coverUrl, 1000) &&
+      data.description is string && data.description.size() <= 2000 &&
+      data.totalPorbos is number && data.totalPorbos >= 0 && data.totalPorbos <= 500 &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidPorbo(data, pathBookId) {
+      return data.keys().hasAll([
+        'porboNumber',
+        'title',
+        'audioUrl',
+        'audioDuration',
+        'pages',
+        'publishedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'id',
+        'bookId',
+        'porboNumber',
+        'title',
+        'subtitle',
+        'summary',
+        'audioUrl',
+        'audioDuration',
+        'pages',
+        'published',
+        'createdBy',
+        'publishedAt',
+        'updatedAt'
+      ]) &&
+      (!('bookId' in data) || data.bookId == pathBookId) &&
+      data.porboNumber is number && data.porboNumber >= 1 && data.porboNumber <= 500 &&
+      data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+      isSafeAssetUrl(data.audioUrl, 1500) &&
+      data.audioDuration is number && data.audioDuration >= 0 && data.audioDuration <= 36000 &&
+      data.pages is list && data.pages.size() >= 1 && data.pages.size() <= 80 && data.pages[0] is map &&
+      data.publishedAt is timestamp;
+    }
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (
+        request.auth.uid == userId || isAdmin()
+      );
+      allow list: if isBootstrappedAdmin();
+      allow create, delete: if isValidId(userId) && isAdmin();
+      allow update: if false;
+    }
+
+    match /books/{bookId} {
+      allow get: if isValidId(bookId) && (
+        existing().published != false || isAdmin()
+      );
+      allow list: if existing().published != false || isBootstrappedAdmin();
+
+      allow create: if isSignedIn() &&
+        isValidId(bookId) &&
+        isValidBook(incoming()) &&
+        incoming().createdAt == request.time &&
+        isAdmin();
+
+      allow update: if isValidBook(incoming()) &&
+        isSignedIn() &&
+        isValidId(bookId) &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin();
+
+      allow delete: if isSignedIn() && isValidId(bookId) && isAdmin();
+
+      match /porbos/{porboId} {
+        allow get: if isValidId(bookId) && isValidId(porboId) && (
+          existing().published != false || isAdmin()
+        );
+        allow list: if existing().published != false || isBootstrappedAdmin();
+
+        allow create: if isSignedIn() &&
+          isValidId(bookId) &&
+          isValidId(porboId) &&
+          isValidPorbo(incoming(), bookId) &&
+          incoming().publishedAt == request.time &&
+          isAdmin() &&
+          exists(/databases/$(database)/documents/books/$(bookId));
+
+        allow update: if isValidPorbo(incoming(), bookId) &&
+          isSignedIn() &&
+          isValidId(bookId) &&
+          isValidId(porboId) &&
+          incoming().publishedAt == existing().publishedAt &&
+          isAdmin() &&
+          exists(/databases/$(database)/documents/books/$(bookId));
+
+        allow delete: if isSignedIn() &&
+          isValidId(bookId) &&
+          isValidId(porboId) &&
+          isAdmin();
+      }
+    }
+  }
+}

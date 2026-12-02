@@ -1,0 +1,211 @@
+{
+  "entities": {
+    "Book": {
+      "title": "Book",
+      "description": "A serialized Bengali illustrated audio storybook stored in Firestore and displayed on the 3D wooden bookshelf.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Bengali book title",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Optional Bengali subtitle",
+          "maxLength": 240
+        },
+        "author": {
+          "type": "string",
+          "description": "Author name",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "illustrator": {
+          "type": "string",
+          "description": "Illustrator name",
+          "maxLength": 150
+        },
+        "category": {
+          "type": "string",
+          "description": "Primary story category",
+          "enum": ["অ্যাডভেঞ্চার", "রহস্য", "ভৌতিক", "রূপকথা", "ইতিহাস"]
+        },
+        "coverUrl": {
+          "type": "string",
+          "description": "Permanent Cloudinary HTTPS URL for the book cover",
+          "maxLength": 1000
+        },
+        "description": {
+          "type": "string",
+          "description": "Book synopsis or description",
+          "maxLength": 2000
+        },
+        "spineColor": {
+          "type": "string",
+          "description": "Hex color for 3D book spine",
+          "maxLength": 32
+        },
+        "ribbonColor": {
+          "type": "string",
+          "description": "Hex color for 3D bookmark ribbon",
+          "maxLength": 32
+        },
+        "totalPorbos": {
+          "type": "number",
+          "description": "Total number of published Porbos in this book"
+        },
+        "published": {
+          "type": "boolean",
+          "description": "Whether this book is visible to public readers"
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the admin who created the book",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the book was created"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the book was last updated"
+        }
+      },
+      "required": [
+        "title",
+        "author",
+        "category",
+        "coverUrl",
+        "description",
+        "totalPorbos",
+        "published",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Porbo": {
+      "title": "Porbo",
+      "description": "An episode/chapter belonging to a Book, containing permanent Cloudinary MP3 audio URL, duration, and illustrated pages with synced sentence timestamps.",
+      "type": "object",
+      "properties": {
+        "bookId": {
+          "type": "string",
+          "description": "Parent Book document ID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "porboNumber": {
+          "type": "number",
+          "description": "Sequential Porbo episode number (1..500)"
+        },
+        "title": {
+          "type": "string",
+          "description": "Porbo title",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "subtitle": {
+          "type": "string",
+          "description": "Optional Porbo subtitle",
+          "maxLength": 240
+        },
+        "summary": {
+          "type": "string",
+          "description": "Short summary of this Porbo",
+          "maxLength": 1000
+        },
+        "audioUrl": {
+          "type": "string",
+          "description": "Permanent Cloudinary HTTPS secure_url for MP3/WAV narration",
+          "maxLength": 1500
+        },
+        "audioDuration": {
+          "type": "number",
+          "description": "Total duration of the audio track in seconds"
+        },
+        "pages": {
+          "type": "array",
+          "description": "Ordered array of illustrated book pages with synced sentence segments (1..80 pages)"
+        },
+        "published": {
+          "type": "boolean",
+          "description": "Whether this Porbo is visible to public readers"
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "Firebase Auth UID of the admin who published the Porbo",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "publishedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the Porbo was published"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the Porbo was last updated"
+        }
+      },
+      "required": [
+        "bookId",
+        "porboNumber",
+        "title",
+        "audioUrl",
+        "audioDuration",
+        "pages",
+        "published",
+        "createdBy",
+        "publishedAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted admin role marker document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Admin role marker"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted"
+        }
+      },
+      "required": ["role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/books/{bookId}": {
+      "schema": {
+        "$ref": "#/entities/Book"
+      },
+      "description": "Publicly readable catalog of published Bengali audio storybooks; writable only by verified admins."
+    },
+    "/books/{bookId}/porbos/{porboId}": {
+      "schema": {
+        "$ref": "#/entities/Porbo"
+      },
+      "description": "Chapters/episodes belonging to a parent book; publicly readable when published, writable only by verified admins."
+    },
+    "/admins/{userId}": {
+      "schema": {
+        "$ref": "#/entities/AdminUser"
+      },
+      "description": "Trusted admin UID registry; readable only by the user themselves or an admin, writable only by existing verified admins."
+    }
+  }
+}

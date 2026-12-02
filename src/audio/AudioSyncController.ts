@@ -1,0 +1,1438 @@
+import type {
+  AudioSegment,
+  BengaliNeuralVoice,
+  BookPage,
+  Porbo,
+  SegmentMood,
+} from '../types/story';
+import { resolveSentenceProsody } from '../utils/storyProsody';
+
+export type NarrationMode =
+  | 'audio'
+  | 'bengali-neural'
+  | 'browser-tts'
+  | 'unavailable';
+
+export type AudioEngineBadge =
+  | 'hd-neural'
+  | 'custom-mp3'
+  | 'browser-fallback';
+
+export interface VoiceOption {
+  voiceURI: string;
+  name: string;
+  lang: string;
+  isBengali: boolean;
+  localService: boolean;
+}
+
+export interface AudioSyncSnapshot {
+  isPlaying: boolean;
+  isBuffering: boolean;
+  currentTime: number;
+  duration: number;
+  playbackRate: 0.75 | 1 | 1.25 | 1.5;
+  volume: number;
+  mode: NarrationMode;
+  /** Live audio engine status for the player badge */
+  engineBadge: AudioEngineBadge;
+  /** Exact upstream error detail if /api/bengali-tts failed and fell back */
+  backendError: string | null;
+  activePageIndex: number;
+  activeSegmentId: string | null;
+  activeMood: SegmentMood | 'question';
+  /** 0..1 progress inside the currently active sentence for word-by-word karaoke highlighting */
+  activeSegmentProgress: number;
+  isEnded: boolean;
+  audioError: string | null;
+  /** Selected free Male Bengali storytelling neural voice */
+  neuralVoice: BengaliNeuralVoice;
+  /** Strict Bengali-only browser voices (populated after voiceschanged) */
+  availableVoices: VoiceOption[];
+  selectedVoiceURI: string | null;
+  activeVoiceName: string | null;
+}
+
+interface FlattenedSegment {
+  index: number;
+  pageIndex: number;
+  segment: AudioSegment;
+}
+
+interface NeuralPageSegmentTiming {
+  id: string;
+  startSec: number;
+  endSec: number;
+  mood?: SegmentMood | 'question';
+  pauseAfterMs?: number;
+}
+
+interface NeuralPageWordTiming {
+  segmentId: string;
+  text: string;
+  startSec: number;
+  endSec: number;
+}
+
+interface NeuralPageAudioResult {
+  audioUrl: string;
+  voice: BengaliNeuralVoice;
+  engine: 'edge-neural';
+  durationSec: number;
+  segmentTimings: NeuralPageSegmentTiming[];
+  wordTimings: NeuralPageWordTiming[];
+}
+
+type SyncListener = (snapshot: AudioSyncSnapshot) => void;
+
+export interface AudioSyncCallbacks {
+  onPageCrossed?: (newPageIndex: number) => void;
+  onPorboEnded?: () => void;
+}
+
+export const NO_BENGALI_VOICE_MESSAGE =
+  'এই ব্রাউজারে বাংলা ভয়েস নেই — দয়া করে অডিও ফাইল আপলোড করুন অথবা Microsoft Edge ব্যবহার করুন';
+
+function isStrictBengaliVoice(v: SpeechSynthesisVoice): boolean {
+  const lang = (v.lang || '').toLowerCase().trim();
+  const name = (v.name || '').toLowerCase();
+  if (lang === 'bn' || lang.startsWith('bn-') || lang.startsWith('bn_')) {
+    return true;
+  }
+  return (
+    name.includes('bangla') ||
+    name.includes('bengali') ||
+    name.includes('বাংলা') ||
+    name.includes('pradeep') ||
+    name.includes('bashkar') ||
+    name.includes('nabanita') ||
+    name.includes('tanishaa')
+  );
+}
+
+function scoreBengaliVoice(v: SpeechSynthesisVoice): number {
+  if (!isStrictBengaliVoice(v)) return -1;
+  const lang = v.lang.toLowerCase();
+  const name = v.name.toLowerCase();
+  let score = 500;
+
+  if (lang === 'bn-bd' || lang === 'bn_bd') score += 500;
+  else if (lang === 'bn-in' || lang === 'bn_in') score += 380;
+
+  if (name.includes('pradeep')) score += 260;
+  if (name.includes('bashkar')) score += 220;
+  if (name.includes('male')) score += 140;
+  if (name.includes('natural') || name.includes('online')) score += 80;
+  if (name.includes('microsoft')) score += 45;
+  return score;
+}
+
+/**
+ * Clean, Direct-Playback Bengali Audio Storybook Synchronization Engine.
+ *
+ * Plays HD 96kbps MP3 audio directly through standard HTML5 `<audio>` elements
+ * with ZERO Web Audio EQ, compressor, pitch warping, or noise distortion:
+ * 1. Pre-recorded Porbo/Page MP3/WAV (`porbo.audioUrl` / `page.audioUrl`).
+ * 2. Default Free HD Male Bengali Neural TTS (`/api/bengali-tts` via `msedge-tts`):
+ *    - `bn-BD-PradeepNeural` (Default Bangladeshi Male)
+ *    - `bn-IN-BashkarNeural` (Optional Literary Bengali Male)
+ * 3. Strict Bengali-only Browser `speechSynthesis` fallback ONLY if `/api/bengali-tts` fails,
+ *    with exact backend error reporting for instant diagnostics.
+ */
+export class AudioSyncController {
+  private porbo: Porbo | null = null;
+  private flatSegments: FlattenedSegment[] = [];
+  private listeners = new Set<SyncListener>();
+  private callbacks: AudioSyncCallbacks;
+
+  private porboAudioEl: HTMLAudioElement | null = null;
+  private pageAudioEl: HTMLAudioElement | null = null;
+
+  private neuralPageCache = new Map<string, NeuralPageAudioResult>();
+  private neuralPageInFlight = new Map<
+    string,
+    Promise<{ data: NeuralPageAudioResult | null; error?: string }>
+  >();
+
+  private playSessionId = 0;
+  private rafId: number | null = null;
+  private pauseTimeoutId: number | null = null;
+
+  private activeDriver:
+    | 'none'
+    | 'porbo-mp3'
+    | 'page-mp3'
+    | 'bengali-neural'
+    | 'browser-tts'
+    | 'unavailable' = 'none';
+
+  private isPlaying = false;
+  private isBuffering = false;
+  private currentTime = 0;
+  private duration = 0;
+  private playbackRate: 0.75 | 1 | 1.25 | 1.5 = 1;
+  private volume = 0.85;
+  private isEnded = false;
+  private audioError: string | null = null;
+  private backendError: string | null = null;
+
+  private activeFlatIndex = 0;
+  private activeSegmentProgress = 0;
+  private activeMood: SegmentMood | 'question' = 'narration';
+  private lastEmittedPageIndex = 0;
+
+  private neuralVoice: BengaliNeuralVoice = 'bn-BD-PradeepNeural';
+
+  private bengaliBrowserVoices: SpeechSynthesisVoice[] = [];
+  private availableVoices: VoiceOption[] = [];
+  private preferredVoiceURI: string | null = null;
+  private voicesLoaded = false;
+
+  private sentenceStartPerfMs = 0;
+  private sentenceEstDurationMs = 3000;
+  private hasBoundaryEvents = false;
+  private boundaryTargetProgress = 0;
+
+  constructor(callbacks: AudioSyncCallbacks = {}) {
+    this.callbacks = callbacks;
+    if (typeof Audio !== 'undefined') {
+      this.pageAudioEl = new Audio();
+      this.pageAudioEl.preload = 'auto';
+    }
+    this.refreshBengaliVoices();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.addEventListener?.(
+        'voiceschanged',
+        this.handleVoicesChanged
+      );
+    }
+  }
+
+  private handleVoicesChanged = () => {
+    this.voicesLoaded = true;
+    this.refreshBengaliVoices();
+    this.emit();
+  };
+
+  private refreshBengaliVoices(): void {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      this.bengaliBrowserVoices = [];
+      this.availableVoices = [];
+      return;
+    }
+
+    const voices = window.speechSynthesis.getVoices() ?? [];
+    if (voices.length > 0) {
+      this.voicesLoaded = true;
+    }
+
+    const bengaliOnly = voices
+      .filter(isStrictBengaliVoice)
+      .sort((a, b) => scoreBengaliVoice(b) - scoreBengaliVoice(a));
+
+    this.bengaliBrowserVoices = bengaliOnly;
+    this.availableVoices = bengaliOnly.map((v) => ({
+      voiceURI: v.voiceURI,
+      name: v.name,
+      lang: v.lang,
+      isBengali: true,
+      localService: v.localService,
+    }));
+  }
+
+  private async waitForBengaliVoicesReady(timeoutMs = 1100): Promise<void> {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    this.refreshBengaliVoices();
+    if (this.bengaliBrowserVoices.length > 0 || this.voicesLoaded) return;
+
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        window.speechSynthesis.removeEventListener?.('voiceschanged', onChanged);
+        this.refreshBengaliVoices();
+        resolve();
+      };
+      const onChanged = () => {
+        this.voicesLoaded = true;
+        done();
+      };
+      window.speechSynthesis.addEventListener?.('voiceschanged', onChanged);
+      window.setTimeout(done, timeoutMs);
+    });
+  }
+
+  private resolveStrictBengaliBrowserVoice(): SpeechSynthesisVoice | null {
+    this.refreshBengaliVoices();
+    if (this.bengaliBrowserVoices.length === 0) return null;
+
+    if (this.preferredVoiceURI) {
+      const match = this.bengaliBrowserVoices.find(
+        (v) => v.voiceURI === this.preferredVoiceURI
+      );
+      if (match) return match;
+    }
+
+    const preferBashkar = this.neuralVoice === 'bn-IN-BashkarNeural';
+    const match = this.bengaliBrowserVoices.find((v) => {
+      const n = v.name.toLowerCase();
+      return preferBashkar
+        ? n.includes('bashkar') || n.includes('pradeep') || n.includes('male')
+        : n.includes('pradeep') || n.includes('bashkar') || n.includes('male');
+    });
+
+    return match ?? this.bengaliBrowserVoices[0] ?? null;
+  }
+
+  private hasPageLevelAudio(pageIndex: number): boolean {
+    return Boolean(this.porbo?.pages[pageIndex]?.audioUrl);
+  }
+
+  private getMode(): NarrationMode {
+    if (this.porbo?.audioUrl) return 'audio';
+    const activeItem = this.flatSegments[this.activeFlatIndex];
+    if (activeItem && this.hasPageLevelAudio(activeItem.pageIndex)) {
+      return 'audio';
+    }
+    if (this.activeDriver === 'unavailable') return 'unavailable';
+    if (this.activeDriver === 'browser-tts') return 'browser-tts';
+    return 'bengali-neural';
+  }
+
+  private getEngineBadge(): AudioEngineBadge {
+    const mode = this.getMode();
+    if (mode === 'audio') return 'custom-mp3';
+    if (mode === 'browser-tts' || mode === 'unavailable') {
+      return 'browser-fallback';
+    }
+    return 'hd-neural';
+  }
+
+  private getActiveVoiceDisplayName(): string {
+    if (this.activeDriver === 'browser-tts') {
+      const v = this.resolveStrictBengaliBrowserVoice();
+      if (v) return v.name;
+    }
+    return this.neuralVoice === 'bn-IN-BashkarNeural'
+      ? 'গল্পকার: ভাস্কর - সাহিত্যিক পুরুষ কণ্ঠ'
+      : 'গল্পকার: প্রদীপ - গভীর পুরুষ কণ্ঠ';
+  }
+
+  public subscribe(listener: SyncListener): () => void {
+    this.listeners.add(listener);
+    listener(this.getSnapshot());
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  public setNeuralVoice(voice: BengaliNeuralVoice): void {
+    if (this.neuralVoice === voice) return;
+    this.neuralVoice = voice;
+    if (
+      this.isPlaying &&
+      (this.activeDriver === 'bengali-neural' ||
+        this.activeDriver === 'browser-tts')
+    ) {
+      this.play();
+      return;
+    }
+    this.emit();
+  }
+
+  public setVoice(voiceURI: string | null): void {
+    this.preferredVoiceURI = voiceURI;
+    if (this.isPlaying && this.activeDriver === 'browser-tts') {
+      const sessionId = ++this.playSessionId;
+      this.clearTimers();
+      this.cancelBrowserSpeech();
+      void this.speakSentenceStrictBengali(this.activeFlatIndex, sessionId);
+    }
+    this.emit();
+  }
+
+  public loadPorbo(porbo: Porbo, initialTime = 0): void {
+    this.pause();
+    this.cleanupPorboAudioEl();
+
+    this.porbo = porbo;
+    this.flatSegments = [];
+    let idx = 0;
+    porbo.pages.forEach((page, pageIndex) => {
+      page.segments.forEach((segment) => {
+        this.flatSegments.push({ index: idx++, pageIndex, segment });
+      });
+    });
+
+    this.duration = Math.max(1, porbo.totalDurationSec);
+    this.currentTime = Math.max(0, Math.min(this.duration, initialTime));
+    this.isEnded = false;
+    this.audioError = null;
+    this.backendError = null;
+    this.activeDriver = 'none';
+
+    const resolved = this.resolveTime(this.currentTime);
+    this.activeFlatIndex = resolved.flatIndex;
+    this.activeSegmentProgress = resolved.progress;
+    this.lastEmittedPageIndex = resolved.pageIndex;
+    this.activeMood = resolved.segment
+      ? resolveSentenceProsody(
+          resolved.segment.text,
+          resolved.segment.mood,
+          this.neuralVoice
+        ).mood
+      : 'narration';
+
+    if (porbo.audioUrl && typeof Audio !== 'undefined') {
+      const audio = new Audio(porbo.audioUrl);
+      audio.preload = 'metadata';
+      audio.playbackRate = this.playbackRate;
+      audio.volume = this.volume;
+      audio.currentTime = this.currentTime;
+      audio.addEventListener('loadedmetadata', () => {
+        if (Number.isFinite(audio.duration) && audio.duration > 0) {
+          this.duration = audio.duration;
+          this.emit();
+        }
+      });
+      audio.addEventListener('ended', () => {
+        this.handlePlaybackEnded();
+      });
+      audio.addEventListener('error', () => {
+        this.audioError =
+          'কাস্টম অডিও ফাইলটি লোড করা যায়নি। অডিও ফাইল বা লিংক যাচাই করুন।';
+        this.emit();
+      });
+      this.porboAudioEl = audio;
+    }
+
+    this.emit();
+  }
+
+  /**
+   * Unlocks the plain HTMLAudioElement synchronously on user gesture for Safari/iOS/Chrome.
+   */
+  private unlockPageAudioElement(): void {
+    if (!this.pageAudioEl) return;
+    try {
+      if (!this.pageAudioEl.src) {
+        this.pageAudioEl.src =
+          'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+        const p = this.pageAudioEl.play();
+        if (p) {
+          void p
+            .then(() => {
+              this.pageAudioEl?.pause();
+            })
+            .catch(() => {});
+        }
+      }
+    } catch {
+      // Safe no-op
+    }
+  }
+
+  public play(): void {
+    if (!this.porbo || this.flatSegments.length === 0) return;
+
+    this.unlockPageAudioElement();
+
+    if (this.isEnded || this.currentTime >= this.duration - 0.15) {
+      this.currentTime = 0;
+      this.activeFlatIndex = 0;
+      this.activeSegmentProgress = 0;
+      this.isEnded = false;
+      if (this.porboAudioEl) {
+        this.porboAudioEl.currentTime = 0;
+      }
+    }
+
+    this.isPlaying = true;
+    this.audioError = null;
+    this.clearTimers();
+    this.stopLoop();
+    this.cancelBrowserSpeech();
+    if (this.pageAudioEl) {
+      this.pageAudioEl.pause();
+      this.pageAudioEl.onended = null;
+      this.pageAudioEl.onerror = null;
+    }
+
+    this.playSessionId += 1;
+    const sessionId = this.playSessionId;
+
+    // 1. Primary Mode: Direct HTML5 <audio> playback of pre-recorded Porbo MP3/WAV
+    if (this.porboAudioEl && this.porbo.audioUrl) {
+      this.activeDriver = 'porbo-mp3';
+      this.backendError = null;
+      this.porboAudioEl.playbackRate = this.playbackRate;
+      this.porboAudioEl.volume = this.volume;
+      this.isBuffering = this.porboAudioEl.readyState < 2;
+      this.emit();
+
+      void this.porboAudioEl
+        .play()
+        .then(() => {
+          if (sessionId !== this.playSessionId) return;
+          this.isBuffering = false;
+          this.startPorboAudioLoop(sessionId);
+          this.emit();
+        })
+        .catch(() => {
+          if (sessionId !== this.playSessionId) return;
+          this.isBuffering = false;
+          this.isPlaying = false;
+          this.audioError =
+            'অডিও চালু করতে আবার প্লে বাটনে ক্লিক করুন বা অডিও ফাইলটি যাচাই করুন।';
+          this.emit();
+        });
+      return;
+    }
+
+    // 1b. Page-level custom MP3/WAV
+    const activeItem = this.flatSegments[this.activeFlatIndex];
+    if (activeItem && this.hasPageLevelAudio(activeItem.pageIndex)) {
+      this.activeDriver = 'page-mp3';
+      this.backendError = null;
+      void this.playCustomPageAudio(
+        activeItem.pageIndex,
+        activeItem.segment.id,
+        sessionId
+      );
+      return;
+    }
+
+    // 2. Default Mode: Direct HTML5 <audio> playback of HD 96kbps Edge Neural Male MP3
+    if (activeItem) {
+      this.activeDriver = 'bengali-neural';
+      void this.playPageWithNeuralTts(
+        activeItem.pageIndex,
+        activeItem.segment.id,
+        sessionId
+      );
+      this.emit();
+    }
+  }
+
+  public pause(): void {
+    this.isPlaying = false;
+    this.isBuffering = false;
+    this.playSessionId += 1;
+    this.clearTimers();
+    this.stopLoop();
+
+    if (this.porboAudioEl) {
+      this.porboAudioEl.pause();
+    }
+    if (this.pageAudioEl) {
+      this.pageAudioEl.pause();
+      this.pageAudioEl.onended = null;
+      this.pageAudioEl.onerror = null;
+    }
+    this.cancelBrowserSpeech();
+    this.emit();
+  }
+
+  public togglePlay(): void {
+    if (this.isPlaying) {
+      this.pause();
+    } else {
+      this.play();
+    }
+  }
+
+  public seek(timeSec: number, autoPlay?: boolean): void {
+    if (!this.porbo || this.flatSegments.length === 0) return;
+
+    const clamped = Math.max(0, Math.min(this.duration, timeSec));
+    this.currentTime = clamped;
+    this.isEnded = clamped >= this.duration - 0.05;
+
+    const resolved = this.resolveTime(clamped);
+    this.activeFlatIndex = resolved.flatIndex;
+    this.activeSegmentProgress = resolved.progress;
+    this.lastEmittedPageIndex = resolved.pageIndex;
+
+    if (this.porboAudioEl) {
+      this.porboAudioEl.currentTime = clamped;
+    }
+
+    const shouldPlay =
+      autoPlay === true || (autoPlay === undefined && this.isPlaying);
+    if (shouldPlay) {
+      this.play();
+      return;
+    }
+
+    this.pause();
+    this.emit();
+  }
+
+  public skip(deltaSec: number): void {
+    this.seek(this.currentTime + deltaSec);
+  }
+
+  public seekToSegment(segmentId: string, autoPlay = true): void {
+    const match = this.flatSegments.find(
+      (item) => item.segment.id === segmentId
+    );
+    if (!match) return;
+    this.activeFlatIndex = match.index;
+    this.activeSegmentProgress = 0;
+    this.currentTime = match.segment.startTime;
+    this.isEnded = false;
+    this.lastEmittedPageIndex = match.pageIndex;
+
+    if (this.porboAudioEl) {
+      this.porboAudioEl.currentTime = match.segment.startTime;
+    }
+
+    if (autoPlay || this.isPlaying) {
+      this.play();
+    } else {
+      this.emit();
+    }
+  }
+
+  public seekToPage(pageIndex: number, keepPlayingState = true): void {
+    if (!this.porbo) return;
+    const match = this.flatSegments.find(
+      (item) => item.pageIndex === pageIndex
+    );
+    if (!match) return;
+
+    this.activeFlatIndex = match.index;
+    this.activeSegmentProgress = 0;
+    this.currentTime = match.segment.startTime;
+    this.isEnded = false;
+    this.lastEmittedPageIndex = pageIndex;
+
+    if (this.porboAudioEl) {
+      this.porboAudioEl.currentTime = match.segment.startTime;
+    }
+
+    if (keepPlayingState && this.isPlaying) {
+      this.play();
+    } else {
+      this.emit();
+    }
+  }
+
+  public setPlaybackRate(rate: 0.75 | 1 | 1.25 | 1.5): void {
+    this.playbackRate = rate;
+    if (this.porboAudioEl) {
+      this.porboAudioEl.playbackRate = rate;
+    }
+    if (this.pageAudioEl) {
+      this.pageAudioEl.playbackRate = rate;
+    }
+    if (this.isPlaying && this.activeDriver === 'browser-tts') {
+      const sessionId = ++this.playSessionId;
+      this.clearTimers();
+      this.cancelBrowserSpeech();
+      void this.speakSentenceStrictBengali(this.activeFlatIndex, sessionId);
+    }
+    this.emit();
+  }
+
+  public setVolume(volume: number): void {
+    this.volume = Math.max(0, Math.min(1, volume));
+    if (this.porboAudioEl) {
+      this.porboAudioEl.volume = this.volume;
+    }
+    if (this.pageAudioEl) {
+      this.pageAudioEl.volume = this.volume;
+    }
+    if (this.isPlaying && this.activeDriver === 'browser-tts') {
+      const sessionId = ++this.playSessionId;
+      this.clearTimers();
+      this.cancelBrowserSpeech();
+      void this.speakSentenceStrictBengali(this.activeFlatIndex, sessionId);
+    }
+    this.emit();
+  }
+
+  public getSnapshot(): AudioSyncSnapshot {
+    const activeItem = this.flatSegments[this.activeFlatIndex] ?? null;
+    return {
+      isPlaying: this.isPlaying,
+      isBuffering: this.isBuffering,
+      currentTime: this.currentTime,
+      duration: this.duration,
+      playbackRate: this.playbackRate,
+      volume: this.volume,
+      mode: this.getMode(),
+      engineBadge: this.getEngineBadge(),
+      backendError: this.backendError,
+      activePageIndex: activeItem?.pageIndex ?? 0,
+      activeSegmentId: activeItem?.segment.id ?? null,
+      activeMood: this.activeMood,
+      activeSegmentProgress: this.activeSegmentProgress,
+      isEnded: this.isEnded,
+      audioError: this.audioError,
+      neuralVoice: this.neuralVoice,
+      availableVoices: this.availableVoices,
+      selectedVoiceURI: this.preferredVoiceURI,
+      activeVoiceName: this.getActiveVoiceDisplayName(),
+    };
+  }
+
+  private async fetchNeuralPageAudio(
+    page: BookPage,
+    voice: BengaliNeuralVoice
+  ): Promise<{ data: NeuralPageAudioResult | null; error?: string }> {
+    const cacheKey = `${page.id}::${voice}`;
+    const cached = this.neuralPageCache.get(cacheKey);
+    if (cached) return { data: cached };
+
+    const existing = this.neuralPageInFlight.get(cacheKey);
+    if (existing) return existing;
+
+    const promise = (async () => {
+      try {
+        const res = await fetch('/api/bengali-tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            voice,
+            segments: page.segments.map((s) => ({
+              id: s.id,
+              text: s.text,
+              mood: s.mood,
+            })),
+          }),
+        });
+        if (!res.ok) {
+          let errMsg = `HTTP ${res.status}`;
+          try {
+            const errJson = (await res.json()) as {
+              error?: string;
+              details?: string;
+            };
+            errMsg = errJson.details || errJson.error || errMsg;
+          } catch {
+            // Keep HTTP status message
+          }
+          console.warn('[/api/bengali-tts] Fallback activated:', errMsg);
+          return { data: null, error: errMsg };
+        }
+        const data = (await res.json()) as NeuralPageAudioResult;
+        if (!data?.audioUrl || !Array.isArray(data.segmentTimings)) {
+          const msg = 'Invalid response format from /api/bengali-tts';
+          console.warn('[/api/bengali-tts] Fallback activated:', msg);
+          return { data: null, error: msg };
+        }
+        this.neuralPageCache.set(cacheKey, data);
+        return { data };
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : 'Network error calling /api/bengali-tts';
+        console.warn('[/api/bengali-tts] Fallback activated:', msg);
+        return { data: null, error: msg };
+      } finally {
+        this.neuralPageInFlight.delete(cacheKey);
+      }
+    })();
+
+    this.neuralPageInFlight.set(cacheKey, promise);
+    return promise;
+  }
+
+  /**
+   * Plays a page cleanly and directly through a standard `<audio>` element using
+   * HD 96kbps Microsoft Edge Neural Male MP3 + exact WordBoundary timestamps.
+   */
+  private async playPageWithNeuralTts(
+    pageIndex: number,
+    startSegmentId: string | null,
+    sessionId: number
+  ): Promise<void> {
+    if (!this.porbo || sessionId !== this.playSessionId || !this.isPlaying) {
+      return;
+    }
+
+    const page = this.porbo.pages[pageIndex];
+    if (!page || page.segments.length === 0) {
+      this.handlePlaybackEnded();
+      return;
+    }
+
+    if (pageIndex !== this.lastEmittedPageIndex) {
+      this.lastEmittedPageIndex = pageIndex;
+      this.callbacks.onPageCrossed?.(pageIndex);
+    }
+
+    const voice = this.neuralVoice;
+    const cacheKey = `${page.id}::${voice}`;
+    const firstFlat =
+      this.flatSegments.find(
+        (f) =>
+          f.pageIndex === pageIndex &&
+          (!startSegmentId || f.segment.id === startSegmentId)
+      ) ?? this.flatSegments.find((f) => f.pageIndex === pageIndex);
+
+    if (firstFlat) {
+      this.activeFlatIndex = firstFlat.index;
+      this.activeSegmentProgress = 0;
+      this.currentTime = firstFlat.segment.startTime;
+      this.activeMood = resolveSentenceProsody(
+        firstFlat.segment.text,
+        firstFlat.segment.mood,
+        voice
+      ).mood;
+    }
+
+    this.isBuffering = !this.neuralPageCache.has(cacheKey);
+    this.audioError = null;
+    this.emit();
+
+    const { data: neuralData, error: fetchError } =
+      await this.fetchNeuralPageAudio(page, voice);
+
+    if (sessionId !== this.playSessionId || !this.isPlaying) return;
+    this.isBuffering = false;
+
+    if (!neuralData || !this.pageAudioEl) {
+      this.backendError = fetchError || 'Edge-TTS backend unavailable';
+      await this.startStrictBengaliBrowserFallback(
+        this.activeFlatIndex,
+        sessionId
+      );
+      return;
+    }
+
+    this.backendError = null;
+    const timings = neuralData.segmentTimings;
+    const startTiming =
+      (startSegmentId
+        ? timings.find((t) => t.id === startSegmentId)
+        : timings[0]) ?? timings[0];
+
+    const audio = this.pageAudioEl;
+    audio.pause();
+    audio.onended = null;
+    audio.onerror = null;
+
+    const fullAudioUrl = new URL(
+      neuralData.audioUrl,
+      window.location.origin
+    ).href;
+    if (audio.src !== fullAudioUrl) {
+      audio.src = fullAudioUrl;
+    }
+    audio.volume = this.volume;
+    audio.playbackRate = this.playbackRate;
+
+    const seekStart = () => {
+      const targetSec = Math.max(0, startTiming?.startSec ?? 0);
+      if (
+        targetSec > 0.02 &&
+        Number.isFinite(audio.duration) &&
+        audio.duration > 0
+      ) {
+        audio.currentTime = Math.min(
+          Math.max(0, audio.duration - 0.15),
+          targetSec
+        );
+      } else {
+        audio.currentTime = 0;
+      }
+    };
+
+    if (audio.readyState >= 1) {
+      seekStart();
+    } else {
+      audio.addEventListener('loadedmetadata', seekStart, { once: true });
+    }
+
+    const nextPage = this.porbo.pages[pageIndex + 1];
+    let prefetchedNext = false;
+
+    audio.onended = () => {
+      if (sessionId !== this.playSessionId || !this.isPlaying || !this.porbo) {
+        return;
+      }
+      this.stopLoop();
+      const lastSeg = page.segments[page.segments.length - 1];
+      const lastFlat = this.flatSegments.find(
+        (f) => f.segment.id === lastSeg.id
+      );
+      if (lastFlat) {
+        this.activeFlatIndex = lastFlat.index;
+        this.activeSegmentProgress = 1;
+        this.currentTime = lastFlat.segment.endTime;
+      }
+      this.emit();
+
+      const nextPageIdx = pageIndex + 1;
+      if (nextPageIdx >= this.porbo.pages.length) {
+        this.handlePlaybackEnded();
+      } else {
+        this.pauseTimeoutId = window.setTimeout(() => {
+          this.pauseTimeoutId = null;
+          void this.playPageWithNeuralTts(nextPageIdx, null, sessionId);
+        }, 380);
+      }
+    };
+
+    audio.onerror = () => {
+      if (sessionId !== this.playSessionId || !this.isPlaying) return;
+      const errMsg = 'Failed to decode MP3 stream from /api/bengali-tts/audio';
+      console.warn('[/api/bengali-tts] Fallback activated:', errMsg);
+      this.backendError = errMsg;
+      void this.startStrictBengaliBrowserFallback(
+        this.activeFlatIndex,
+        sessionId
+      );
+    };
+
+    try {
+      await audio.play();
+    } catch {
+      if (sessionId !== this.playSessionId) return;
+      this.isPlaying = false;
+      this.audioError = 'অডিও চালু করতে আবার প্লে বাটনে ক্লিক করুন।';
+      this.emit();
+      return;
+    }
+
+    const pageStartSec = page.segments[0].startTime;
+    const pageEndSec = page.segments[page.segments.length - 1].endTime;
+    const pageSpanSec = Math.max(1, pageEndSec - pageStartSec);
+
+    this.stopLoop();
+    const tick = () => {
+      if (sessionId !== this.playSessionId || !this.isPlaying) return;
+
+      const t = audio.currentTime;
+      const clipDur =
+        Number.isFinite(audio.duration) && audio.duration > 0
+          ? audio.duration
+          : Math.max(1, neuralData.durationSec);
+
+      if (!prefetchedNext && nextPage && t > clipDur * 0.4) {
+        prefetchedNext = true;
+        void this.fetchNeuralPageAudio(nextPage, voice);
+      }
+
+      const matched =
+        timings.find((segT) => t >= segT.startSec && t <= segT.endSec) ??
+        (t < (timings[0]?.startSec ?? 0)
+          ? timings[0]
+          : timings[timings.length - 1]);
+
+      if (matched) {
+        if (matched.mood) {
+          this.activeMood = matched.mood;
+        }
+        const flat = this.flatSegments.find(
+          (f) => f.segment.id === matched.id
+        );
+        if (flat) {
+          this.activeFlatIndex = flat.index;
+          const pauseSec = (matched.pauseAfterMs ?? 380) / 1000;
+          const speechSpan = Math.max(
+            0.08,
+            matched.endSec - matched.startSec - pauseSec * 0.75
+          );
+          this.activeSegmentProgress = Math.max(
+            0,
+            Math.min(1, (t - matched.startSec) / speechSpan)
+          );
+        }
+      }
+
+      const ratio = Math.max(0, Math.min(1, t / clipDur));
+      this.currentTime = pageStartSec + ratio * pageSpanSec;
+      this.emit();
+      this.rafId = window.requestAnimationFrame(tick);
+    };
+
+    this.rafId = window.requestAnimationFrame(tick);
+    this.emit();
+  }
+
+  /**
+   * Strict Bengali-only browser fallback (ONLY invoked if `/api/bengali-tts` fails).
+   * Never falls back to an English voice.
+   */
+  private async startStrictBengaliBrowserFallback(
+    flatIndex: number,
+    sessionId: number
+  ): Promise<void> {
+    if (sessionId !== this.playSessionId || !this.isPlaying) return;
+
+    await this.waitForBengaliVoicesReady(1100);
+    if (sessionId !== this.playSessionId || !this.isPlaying) return;
+
+    const bengaliVoice = this.resolveStrictBengaliBrowserVoice();
+    if (!bengaliVoice) {
+      this.activeDriver = 'unavailable';
+      this.isPlaying = false;
+      this.isBuffering = false;
+      this.stopLoop();
+      this.clearTimers();
+      this.cancelBrowserSpeech();
+      this.audioError = NO_BENGALI_VOICE_MESSAGE;
+      this.emit();
+      return;
+    }
+
+    this.activeDriver = 'browser-tts';
+    this.audioError = null;
+    await this.speakSentenceStrictBengali(flatIndex, sessionId);
+  }
+
+  private async speakSentenceStrictBengali(
+    flatIndex: number,
+    sessionId: number
+  ): Promise<void> {
+    if (
+      sessionId !== this.playSessionId ||
+      !this.isPlaying ||
+      !this.porbo
+    ) {
+      return;
+    }
+
+    if (flatIndex >= this.flatSegments.length) {
+      this.handlePlaybackEnded();
+      return;
+    }
+
+    const bengaliVoice = this.resolveStrictBengaliBrowserVoice();
+    if (!bengaliVoice) {
+      this.activeDriver = 'unavailable';
+      this.isPlaying = false;
+      this.audioError = NO_BENGALI_VOICE_MESSAGE;
+      this.emit();
+      return;
+    }
+
+    const item = this.flatSegments[flatIndex];
+    const prosody = resolveSentenceProsody(
+      item.segment.text,
+      item.segment.mood,
+      this.neuralVoice
+    );
+
+    this.activeFlatIndex = flatIndex;
+    this.activeSegmentProgress = 0;
+    this.activeMood = prosody.mood;
+    this.currentTime = item.segment.startTime;
+
+    if (item.pageIndex !== this.lastEmittedPageIndex) {
+      this.lastEmittedPageIndex = item.pageIndex;
+      this.callbacks.onPageCrossed?.(item.pageIndex);
+    }
+
+    const segSpanSec = Math.max(
+      1.2,
+      item.segment.endTime - item.segment.startTime
+    );
+    this.sentenceEstDurationMs = (segSpanSec / this.playbackRate) * 1000;
+    this.sentenceStartPerfMs = performance.now();
+    this.hasBoundaryEvents = false;
+    this.boundaryTargetProgress = 0;
+
+    this.cancelBrowserSpeech();
+    this.clearTimers();
+
+    try {
+      const utterance = new SpeechSynthesisUtterance(item.segment.text);
+      utterance.voice = bengaliVoice;
+      utterance.lang = bengaliVoice.lang;
+      utterance.rate = Math.max(0.7, Math.min(1.5, this.playbackRate * 0.96));
+      utterance.volume = this.volume;
+      utterance.pitch = 1.0;
+
+      const textLen = Math.max(1, item.segment.text.length);
+
+      utterance.onstart = () => {
+        if (sessionId !== this.playSessionId || !this.isPlaying) return;
+        this.sentenceStartPerfMs = performance.now();
+      };
+
+      utterance.onboundary = (event: SpeechSynthesisEvent) => {
+        if (sessionId !== this.playSessionId || !this.isPlaying) return;
+        this.hasBoundaryEvents = true;
+        const charIdx =
+          typeof event.charIndex === 'number' ? event.charIndex : 0;
+        const charLen =
+          typeof event.charLength === 'number' && event.charLength > 0
+            ? event.charLength
+            : 4;
+        const rawProgress = Math.min(
+          0.98,
+          Math.max(0, (charIdx + charLen) / textLen)
+        );
+        this.boundaryTargetProgress = Math.max(
+          this.boundaryTargetProgress,
+          rawProgress
+        );
+      };
+
+      utterance.onend = () => {
+        if (sessionId !== this.playSessionId || !this.isPlaying) return;
+        this.stopLoop();
+        this.activeSegmentProgress = 1;
+        this.currentTime = item.segment.endTime;
+        this.emit();
+
+        const nextIdx = flatIndex + 1;
+        if (nextIdx >= this.flatSegments.length) {
+          this.handlePlaybackEnded();
+          return;
+        }
+
+        const crossingPage =
+          this.flatSegments[nextIdx].pageIndex !== item.pageIndex;
+        const breathMs = crossingPage ? 450 : prosody.pauseAfterMs;
+        this.pauseTimeoutId = window.setTimeout(() => {
+          this.pauseTimeoutId = null;
+          void this.speakSentenceStrictBengali(nextIdx, sessionId);
+        }, breathMs);
+      };
+
+      utterance.onerror = (ev) => {
+        if (sessionId !== this.playSessionId || !this.isPlaying) return;
+        if (ev.error === 'interrupted' || ev.error === 'canceled') return;
+        this.activeDriver = 'unavailable';
+        this.isPlaying = false;
+        this.audioError = NO_BENGALI_VOICE_MESSAGE;
+        this.emit();
+      };
+
+      window.speechSynthesis.speak(utterance);
+      this.startSentenceHighlightLoop(item.segment, sessionId);
+      this.emit();
+    } catch {
+      this.activeDriver = 'unavailable';
+      this.isPlaying = false;
+      this.audioError = NO_BENGALI_VOICE_MESSAGE;
+      this.emit();
+    }
+  }
+
+  private startSentenceHighlightLoop(
+    segment: AudioSegment,
+    sessionId: number
+  ): void {
+    this.stopLoop();
+    const segSpan = Math.max(0.2, segment.endTime - segment.startTime);
+
+    const tick = (now: number) => {
+      if (sessionId !== this.playSessionId || !this.isPlaying) return;
+
+      const elapsedMs = Math.max(0, now - this.sentenceStartPerfMs);
+      const timeBasedProgress = Math.min(
+        0.96,
+        elapsedMs / Math.max(400, this.sentenceEstDurationMs)
+      );
+
+      if (this.hasBoundaryEvents) {
+        const target = Math.max(
+          this.boundaryTargetProgress,
+          this.activeSegmentProgress
+        );
+        this.activeSegmentProgress +=
+          (target - this.activeSegmentProgress) * 0.25;
+      } else {
+        this.activeSegmentProgress = timeBasedProgress;
+      }
+
+      this.currentTime =
+        segment.startTime + this.activeSegmentProgress * segSpan;
+      this.emit();
+      this.rafId = window.requestAnimationFrame(tick);
+    };
+
+    this.rafId = window.requestAnimationFrame(tick);
+  }
+
+  private async playCustomPageAudio(
+    pageIndex: number,
+    startSegmentId: string | null,
+    sessionId: number
+  ): Promise<void> {
+    if (!this.porbo || !this.pageAudioEl || sessionId !== this.playSessionId) {
+      return;
+    }
+
+    const page: BookPage | undefined = this.porbo.pages[pageIndex];
+    if (!page || !page.audioUrl || page.segments.length === 0) {
+      this.activeDriver = 'bengali-neural';
+      void this.playPageWithNeuralTts(pageIndex, startSegmentId, sessionId);
+      return;
+    }
+
+    if (pageIndex !== this.lastEmittedPageIndex) {
+      this.lastEmittedPageIndex = pageIndex;
+      this.callbacks.onPageCrossed?.(pageIndex);
+    }
+
+    const weights = page.segments.map((s) => Math.max(8, s.text.length + 6));
+    const totalWeight = weights.reduce((a, b) => a + b, 0) || 1;
+    let cursor = 0;
+    const ratios = page.segments.map((segment, idx) => {
+      const startRatio = cursor / totalWeight;
+      cursor += weights[idx];
+      const endRatio = cursor / totalWeight;
+      const flat = this.flatSegments.find((f) => f.segment.id === segment.id);
+      return { segment, flatIndex: flat?.index ?? 0, startRatio, endRatio };
+    });
+
+    const startEntry =
+      ratios.find((r) => r.segment.id === startSegmentId) ?? ratios[0];
+    this.activeFlatIndex = startEntry.flatIndex;
+    this.activeSegmentProgress = 0;
+    this.currentTime = startEntry.segment.startTime;
+
+    const audio = this.pageAudioEl;
+    audio.pause();
+    audio.onended = null;
+    audio.onerror = null;
+    if (audio.src !== page.audioUrl) {
+      audio.src = page.audioUrl;
+    }
+    audio.volume = this.volume;
+    audio.playbackRate = this.playbackRate;
+
+    const applySeek = () => {
+      if (
+        startEntry.startRatio > 0.01 &&
+        Number.isFinite(audio.duration) &&
+        audio.duration > 0
+      ) {
+        audio.currentTime = startEntry.startRatio * audio.duration;
+      } else {
+        audio.currentTime = 0;
+      }
+    };
+
+    if (audio.readyState >= 1) {
+      applySeek();
+    } else {
+      audio.addEventListener('loadedmetadata', applySeek, { once: true });
+    }
+
+    audio.onended = () => {
+      if (sessionId !== this.playSessionId || !this.isPlaying || !this.porbo) {
+        return;
+      }
+      this.stopLoop();
+      const last = ratios[ratios.length - 1];
+      this.activeFlatIndex = last.flatIndex;
+      this.activeSegmentProgress = 1;
+      this.currentTime = last.segment.endTime;
+      this.emit();
+
+      const nextPageIdx = pageIndex + 1;
+      if (nextPageIdx >= this.porbo.pages.length) {
+        this.handlePlaybackEnded();
+      } else {
+        this.pauseTimeoutId = window.setTimeout(() => {
+          this.pauseTimeoutId = null;
+          void this.playCustomPageAudio(nextPageIdx, null, sessionId);
+        }, 400);
+      }
+    };
+
+    audio.onerror = () => {
+      if (sessionId !== this.playSessionId || !this.isPlaying) return;
+      this.activeDriver = 'bengali-neural';
+      void this.playPageWithNeuralTts(pageIndex, startSegmentId, sessionId);
+    };
+
+    try {
+      await audio.play();
+    } catch {
+      if (sessionId !== this.playSessionId) return;
+      this.isPlaying = false;
+      this.audioError = 'অডিও চালু করতে আবার প্লে বাটনে ক্লিক করুন।';
+      this.emit();
+      return;
+    }
+
+    const pageStartSec = page.segments[0].startTime;
+    const pageEndSec = page.segments[page.segments.length - 1].endTime;
+    const pageSpanSec = Math.max(1, pageEndSec - pageStartSec);
+
+    this.stopLoop();
+    const tick = () => {
+      if (sessionId !== this.playSessionId || !this.isPlaying) return;
+      const clipDur =
+        Number.isFinite(audio.duration) && audio.duration > 0
+          ? audio.duration
+          : pageSpanSec;
+      const ratio = Math.max(0, Math.min(0.9999, audio.currentTime / clipDur));
+      const matched =
+        ratios.find((r) => ratio >= r.startRatio && ratio <= r.endRatio) ??
+        ratios[ratios.length - 1];
+      const segSpan = Math.max(0.01, matched.endRatio - matched.startRatio);
+      this.activeFlatIndex = matched.flatIndex;
+      this.activeSegmentProgress = Math.max(
+        0,
+        Math.min(1, (ratio - matched.startRatio) / segSpan)
+      );
+      this.currentTime = pageStartSec + ratio * pageSpanSec;
+      this.emit();
+      this.rafId = window.requestAnimationFrame(tick);
+    };
+    this.rafId = window.requestAnimationFrame(tick);
+    this.emit();
+  }
+
+  private startPorboAudioLoop(sessionId: number): void {
+    this.stopLoop();
+    const tick = () => {
+      if (
+        sessionId !== this.playSessionId ||
+        !this.isPlaying ||
+        !this.porboAudioEl
+      ) {
+        return;
+      }
+      this.currentTime = this.porboAudioEl.currentTime;
+      const resolved = this.resolveTime(this.currentTime);
+      this.activeFlatIndex = resolved.flatIndex;
+      this.activeSegmentProgress = resolved.progress;
+      if (resolved.pageIndex !== this.lastEmittedPageIndex) {
+        this.lastEmittedPageIndex = resolved.pageIndex;
+        this.callbacks.onPageCrossed?.(resolved.pageIndex);
+      }
+      this.emit();
+      this.rafId = window.requestAnimationFrame(tick);
+    };
+    this.rafId = window.requestAnimationFrame(tick);
+  }
+
+  private resolveTime(t: number): {
+    flatIndex: number;
+    pageIndex: number;
+    segment: AudioSegment | null;
+    progress: number;
+  } {
+    if (this.flatSegments.length === 0) {
+      return { flatIndex: 0, pageIndex: 0, segment: null, progress: 0 };
+    }
+
+    for (let i = 0; i < this.flatSegments.length; i++) {
+      const item = this.flatSegments[i];
+      if (t >= item.segment.startTime && t <= item.segment.endTime) {
+        const span = Math.max(
+          0.1,
+          item.segment.endTime - item.segment.startTime
+        );
+        const progress = Math.max(
+          0,
+          Math.min(1, (t - item.segment.startTime) / span)
+        );
+        return {
+          flatIndex: i,
+          pageIndex: item.pageIndex,
+          segment: item.segment,
+          progress,
+        };
+      }
+    }
+
+    for (let i = 0; i < this.flatSegments.length; i++) {
+      const item = this.flatSegments[i];
+      if (t < item.segment.startTime) {
+        if (i === 0) {
+          return {
+            flatIndex: 0,
+            pageIndex: item.pageIndex,
+            segment: item.segment,
+            progress: 0,
+          };
+        }
+        const prev = this.flatSegments[i - 1];
+        return {
+          flatIndex: i - 1,
+          pageIndex: prev.pageIndex,
+          segment: prev.segment,
+          progress: 1,
+        };
+      }
+    }
+
+    const lastIdx = this.flatSegments.length - 1;
+    const last = this.flatSegments[lastIdx];
+    return {
+      flatIndex: lastIdx,
+      pageIndex: last.pageIndex,
+      segment: last.segment,
+      progress: 1,
+    };
+  }
+
+  private stopLoop(): void {
+    if (this.rafId !== null) {
+      window.cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  }
+
+  private clearTimers(): void {
+    if (this.pauseTimeoutId !== null) {
+      window.clearTimeout(this.pauseTimeoutId);
+      this.pauseTimeoutId = null;
+    }
+  }
+
+  private handlePlaybackEnded(): void {
+    this.isPlaying = false;
+    this.isBuffering = false;
+    this.isEnded = true;
+    this.currentTime = this.duration;
+    this.stopLoop();
+    this.clearTimers();
+    this.cancelBrowserSpeech();
+    this.emit();
+    this.callbacks.onPorboEnded?.();
+  }
+
+  private cancelBrowserSpeech(): void {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore
+      }
+    }
+  }
+
+  private cleanupPorboAudioEl(): void {
+    if (this.porboAudioEl) {
+      this.porboAudioEl.pause();
+      this.porboAudioEl.src = '';
+      this.porboAudioEl = null;
+    }
+  }
+
+  private emit(): void {
+    const snap = this.getSnapshot();
+    this.listeners.forEach((listener) => listener(snap));
+  }
+
+  public destroy(): void {
+    this.pause();
+    this.cleanupPorboAudioEl();
+    if (this.pageAudioEl) {
+      this.pageAudioEl.pause();
+      this.pageAudioEl.src = '';
+      this.pageAudioEl = null;
+    }
+    this.neuralPageCache.clear();
+    this.listeners.clear();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.removeEventListener?.(
+        'voiceschanged',
+        this.handleVoicesChanged
+      );
+    }
+  }
+}

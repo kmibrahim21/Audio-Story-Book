@@ -812,6 +812,208 @@ async function startServer() {
     }
   });
 
+  /**
+   * POST & OPTIONS /api/deevox-generate
+   * Local/preview mirror of Cloudflare Pages Function `functions/api/deevox-generate.ts`.
+   * Zero-CORS server-side bridge to https://deevox.deenora.app/api/generate-audio.
+   */
+  const DEEVOX_UPSTREAM_URL = 'https://deevox.deenora.app/api/generate-audio';
+  const DEEVOX_ALLOWED_VOICES = new Set([
+    'Charon',
+    'Kore',
+    'Puck',
+    'Fenrir',
+    'Zephyr',
+  ]);
+  const DEEVOX_ALLOWED_MOODS = new Set([
+    'Calm',
+    'Empathetic',
+    'Professional',
+    'Excited',
+    'Casual',
+  ]);
+
+  function isAllowedDeeVoxOrigin(
+    origin: string | undefined,
+    reqHost: string | undefined
+  ): boolean {
+    if (!origin) return true;
+    try {
+      const parsed = new URL(origin);
+      const host = parsed.hostname.toLowerCase();
+      if (
+        parsed.protocol === 'https:' &&
+        (host === 'storybook.deenora.app' ||
+          host === 'audio-story-book.pages.dev' ||
+          host.endsWith('.audio-story-book.pages.dev'))
+      ) {
+        return true;
+      }
+      if (
+        parsed.protocol === 'http:' &&
+        (host === 'localhost' || host === '127.0.0.1')
+      ) {
+        return true;
+      }
+      // Allow same-origin AI Studio Cloud Run preview requests
+      if (reqHost && parsed.host.toLowerCase() === reqHost.toLowerCase()) {
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  function applyDeeVoxCors(
+    req: express.Request,
+    res: express.Response
+  ): boolean {
+    const origin = req.headers.origin;
+    const reqHost =
+      (req.headers['x-forwarded-host'] as string | undefined) ||
+      req.headers.host;
+    if (origin && !isAllowedDeeVoxOrigin(origin, reqHost)) {
+      return false;
+    }
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept');
+    res.setHeader('Vary', 'Origin');
+    if (origin) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+    }
+    return true;
+  }
+
+  app.options('/api/deevox-generate', (req, res) => {
+    if (!applyDeeVoxCors(req, res)) {
+      res.status(403).end();
+      return;
+    }
+    res.status(204).end();
+  });
+
+  app.post('/api/deevox-generate', async (req, res) => {
+    if (!applyDeeVoxCors(req, res)) {
+      res.status(403).json({ error: 'Origin not allowed.' });
+      return;
+    }
+
+    const rawText =
+      typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+    if (!rawText || rawText.length > 1000) {
+      res
+        .status(400)
+        .json({ error: 'Text must be between 1 and 1000 characters.' });
+      return;
+    }
+
+    const voice =
+      typeof req.body?.voice === 'string' &&
+      DEEVOX_ALLOWED_VOICES.has(req.body.voice)
+        ? req.body.voice
+        : 'Charon';
+
+    const mood =
+      typeof req.body?.mood === 'string' &&
+      DEEVOX_ALLOWED_MOODS.has(req.body.mood)
+        ? req.body.mood
+        : 'Calm';
+
+    const accent =
+      typeof req.body?.accent === 'string' && req.body.accent.trim().length > 0
+        ? req.body.accent.trim().slice(0, 40)
+        : 'Bengali';
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45_000);
+
+    try {
+      const upstream = await fetch(DEEVOX_UPSTREAM_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({ text: rawText, voice, mood, accent }),
+        signal: controller.signal,
+      });
+
+      const contentType = upstream.headers.get('content-type') || '';
+
+      if (!upstream.ok) {
+        let errMsg = `DeeVox upstream error (HTTP ${upstream.status})`;
+        try {
+          if (contentType.includes('application/json')) {
+            const errJson = (await upstream.json()) as {
+              error?: string;
+              message?: string;
+            };
+            errMsg = errJson.error || errJson.message || errMsg;
+          } else {
+            const txt = (await upstream.text()).trim();
+            if (txt) errMsg = txt.slice(0, 220);
+          }
+        } catch {
+          // Keep default status error
+        }
+        res.status(upstream.status).json({ error: errMsg });
+        return;
+      }
+
+      if (contentType.includes('application/json')) {
+        const data = (await upstream.json()) as Record<string, unknown>;
+        const audioData =
+          typeof data.audioData === 'string'
+            ? data.audioData
+            : typeof data.audio === 'string'
+              ? data.audio
+              : typeof data.audioBase64 === 'string'
+                ? data.audioBase64
+                : '';
+        const mimeType =
+          typeof data.mimeType === 'string' && data.mimeType.trim()
+            ? data.mimeType.trim()
+            : 'audio/mpeg';
+
+        if (!audioData) {
+          res
+            .status(502)
+            .json({ error: 'DeeVox returned an empty audio payload.' });
+          return;
+        }
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ audioData, mimeType });
+        return;
+      }
+
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (buf.length === 0) {
+        res
+          .status(502)
+          .json({ error: 'DeeVox returned an empty binary audio response.' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        audioData: buf.toString('base64'),
+        mimeType: contentType.split(';')[0].trim() || 'audio/mpeg',
+      });
+    } catch (err) {
+      const isAbort = err instanceof Error && err.name === 'AbortError';
+      console.error('[/api/deevox-generate] error:', err);
+      res.status(isAbort ? 504 : 502).json({
+        error: isAbort
+          ? 'DeeVox request timed out after 45 seconds.'
+          : err instanceof Error
+            ? err.message.slice(0, 200)
+            : 'Failed to reach DeeVox service.',
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

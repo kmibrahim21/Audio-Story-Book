@@ -30,7 +30,6 @@ interface FloatingAudioBarProps {
   onSeek: (timeSec: number) => void;
   onChangeRate: (rate: 0.75 | 1 | 1.25 | 1.5) => void;
   onChangeNeuralVoice: (voice: BengaliNeuralVoice) => void;
-  onOpenAudioUploader: () => void;
   onToggleAutoFlip: () => void;
   onChangeVolume: (volume: number) => void;
 }
@@ -56,7 +55,6 @@ export const FloatingAudioBar: React.FC<FloatingAudioBarProps> = ({
   onSeek,
   onChangeRate,
   onChangeNeuralVoice,
-  onOpenAudioUploader,
   onToggleAutoFlip,
   onChangeVolume,
 }) => {
@@ -105,13 +103,6 @@ export const FloatingAudioBar: React.FC<FloatingAudioBarProps> = ({
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-2">
             <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-300" />
             <span>{audioState.audioError}</span>
-            <button
-              type="button"
-              onClick={onOpenAudioUploader}
-              className="rounded-[3px] border border-amber-300/40 bg-amber-400/15 px-2 py-0.5 text-[11px] font-semibold text-amber-200 hover:bg-amber-400/25 cursor-pointer"
-            >
-              অডিও যুক্ত করুন
-            </button>
           </div>
         </div>
       )}
@@ -269,17 +260,15 @@ export const FloatingAudioBar: React.FC<FloatingAudioBarProps> = ({
             ) : null}
 
             {audioState.mode === 'audio' ? (
-              <button
-                type="button"
-                onClick={onOpenAudioUploader}
-                title="কাস্টম অডিও ও টাইমস্ট্যাম্প পরিবর্তন করুন"
-                className="inline-flex h-8 max-w-[140px] items-center gap-1.5 rounded-[4px] border border-[var(--accent)] bg-[var(--accent-soft)] px-2 text-[11px] font-medium text-[var(--accent)] hover:opacity-90 transition-opacity cursor-pointer"
+              <span
+                title="স্টুডিও অডিও পাঠ সক্রিয়"
+                className="inline-flex h-8 max-w-[140px] items-center gap-1.5 rounded-[4px] border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 text-[11px] font-medium text-[var(--accent)]"
               >
                 <FileAudio className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span className="truncate">
-                  {customAudioLabel || 'MP3 অডিও'}
+                  {customAudioLabel || 'স্টুডিও অডিও'}
                 </span>
-              </button>
+              </span>
             ) : (
               <div
                 className="relative inline-flex items-center"

@@ -5,7 +5,6 @@ import {
   Headphones,
   Play,
   Search,
-  Wand2,
   X,
 } from 'lucide-react';
 import type {
@@ -25,7 +24,6 @@ interface BookshelfHomeViewProps {
   myShelfIds: string[];
   onOpenStory: (story: Story, options?: { autoPlay?: boolean; resume?: boolean }) => void;
   onToggleMyShelf: (storyId: string) => void;
-  onOpenCreatorStudio: () => void;
 }
 
 function useShelfColumns(): number {
@@ -55,7 +53,6 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
   myShelfIds,
   onOpenStory,
   onToggleMyShelf,
-  onOpenCreatorStudio,
 }) => {
   const [navTab, setNavTab] = useState<ShelfNavTab>('home');
   const [activeCategory, setActiveCategory] = useState<BookCategory>('সব');
@@ -172,43 +169,30 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
             })}
           </nav>
 
-          {/* Search Bar & Admin Creator Studio Button */}
-          <div className="flex w-full sm:w-auto items-center gap-2.5 shrink-0">
-            <div className="relative flex-1 sm:w-56 md:w-64">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#C8AE8A]"
-                aria-hidden="true"
-              />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="অনুসন্ধান করুন..."
-                aria-label="বই অনুসন্ধান করুন"
-                className="w-full rounded-full border border-[#E5B869]/25 bg-[#170E09]/85 py-2 pr-8 pl-9 text-sm text-[#FAF0DE] placeholder:text-[#A99072] focus:border-[#E5B869]/70 focus:outline-none transition-colors"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label="অনুসন্ধান মুছুন"
-                  className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[#C8AE8A] hover:text-[#FAF0DE] cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={onOpenCreatorStudio}
-              title="অ্যাডমিন স্টুডিও (Admin) — বই ও পর্ব পাবলিশ"
-              className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#E5B869]/45 bg-[#3A2214]/90 px-3.5 text-xs font-semibold text-[#F3C978] hover:border-[#F3C978] hover:bg-[#4A2C1B] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Wand2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden md:inline">অ্যাডমিন স্টুডিও (Admin)</span>
-              <span className="md:hidden">অ্যাডমিন</span>
-            </button>
+          {/* Search Bar: অনুসন্ধান করুন... */}
+          <div className="relative w-full sm:w-64 md:w-72 shrink-0">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#C8AE8A]"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="অনুসন্ধান করুন..."
+              aria-label="বই অনুসন্ধান করুন"
+              className="w-full rounded-full border border-[#E5B869]/25 bg-[#170E09]/85 py-2 pr-8 pl-9 text-sm text-[#FAF0DE] placeholder:text-[#A99072] focus:border-[#E5B869]/70 focus:outline-none transition-colors"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="অনুসন্ধান মুছুন"
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[#C8AE8A] hover:text-[#FAF0DE] cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         </div>
       </header>

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bookmark,
-  FileAudio,
   List,
   SlidersHorizontal,
 } from 'lucide-react';
@@ -12,7 +11,6 @@ import {
 } from './audio/AudioSyncController';
 import { SoundEffectsEngine } from './audio/SoundEffectsEngine';
 import { AdminCreatorStudio } from './components/AdminCreatorStudio';
-import { AudioUploaderModal } from './components/AudioUploaderModal';
 import { BookshelfHomeView } from './components/BookshelfHomeView';
 import { FloatingAudioBar } from './components/FloatingAudioBar';
 import { GlossaryPopover } from './components/GlossaryPopover';
@@ -26,9 +24,7 @@ import { fetchPublishedFirestoreStories } from './lib/storyRepository';
 import type {
   BookPage,
   BookmarkItem,
-  CustomPorboAudioOverride,
   GlossaryTerm,
-  Porbo,
   ReaderSettings,
   ReadingProgress,
   Story,
@@ -37,21 +33,21 @@ import { toBengaliDigits } from './utils/bengali';
 import {
   loadAllProgress,
   loadBookmarks,
-  loadCustomAudioOverrides,
   loadMyShelfIds,
   loadSettings,
   saveBookmarks,
-  saveCustomAudioOverrides,
   saveMyShelfIds,
   saveProgress,
   saveSettings,
 } from './utils/storage';
-import {
-  applyCuesToPorbo,
-  scalePorboTimingsToDuration,
-} from './utils/subtitleParser';
 
 type AppView = 'bookshelf' | 'reader';
+
+function isAdminPath(): boolean {
+  if (typeof window === 'undefined') return false;
+  const pathname = window.location.pathname;
+  return pathname === '/admin' || pathname.startsWith('/admin/');
+}
 
 const INITIAL_AUDIO_SNAPSHOT: AudioSyncSnapshot = {
   isPlaying: false,
@@ -75,33 +71,10 @@ const INITIAL_AUDIO_SNAPSHOT: AudioSyncSnapshot = {
   activeVoiceName: 'গল্পকার: প্রদীপ - গভীর পুরুষ কণ্ঠ',
 };
 
-function applyOverrideToPorbo(
-  porbo: Porbo,
-  override?: CustomPorboAudioOverride
-): Porbo {
-  if (!override) return porbo;
-  if (override.cues && override.cues.length > 0) {
-    return applyCuesToPorbo(
-      porbo,
-      override.cues,
-      override.audioUrl,
-      override.totalDurationSec
-    );
-  }
-  if (override.totalDurationSec && override.totalDurationSec > 0) {
-    return scalePorboTimingsToDuration(
-      porbo,
-      override.totalDurationSec,
-      override.audioUrl
-    );
-  }
-  return {
-    ...porbo,
-    audioUrl: override.audioUrl,
-  };
-}
-
 export default function App() {
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
+    isAdminPath()
+  );
   const [view, setView] = useState<AppView>('bookshelf');
   const [settings, setSettings] = useState<ReaderSettings>(() =>
     loadSettings()
@@ -113,12 +86,15 @@ export default function App() {
     loadMyShelfIds()
   );
 
-  const [customAudioOverrides, setCustomAudioOverrides] = useState<
-    Record<string, CustomPorboAudioOverride>
-  >(() => loadCustomAudioOverrides());
-
   const [firestoreStories, setFirestoreStories] = useState<Story[]>([]);
-  const [creatorStudioOpen, setCreatorStudioOpen] = useState(false);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setIsAdminRoute(isAdminPath());
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   const refreshFirestoreCatalog = useCallback(async () => {
     try {
@@ -134,7 +110,7 @@ export default function App() {
     void refreshFirestoreCatalog();
   }, [refreshFirestoreCatalog]);
 
-  const combinedBaseStories = useMemo<Story[]>(() => {
+  const resolvedStories = useMemo<Story[]>(() => {
     if (firestoreStories.length === 0) return ALL_STORIES;
     const liveIds = new Set(firestoreStories.map((s) => s.id));
     return [
@@ -142,21 +118,6 @@ export default function App() {
       ...ALL_STORIES.filter((s) => !liveIds.has(s.id)),
     ];
   }, [firestoreStories]);
-
-  const resolvedStories = useMemo<Story[]>(() => {
-    const keys = Object.keys(customAudioOverrides);
-    if (keys.length === 0) return combinedBaseStories;
-    return combinedBaseStories.map((story) => {
-      const hasAny = story.porbos.some((p) => Boolean(customAudioOverrides[p.id]));
-      if (!hasAny) return story;
-      return {
-        ...story,
-        porbos: story.porbos.map((p) =>
-          applyOverrideToPorbo(p, customAudioOverrides[p.id])
-        ),
-      };
-    });
-  }, [combinedBaseStories, customAudioOverrides]);
 
   const [activeStoryId, setActiveStoryId] = useState<string>(PRIMARY_STORY.id);
   const activeStory = useMemo(
@@ -182,7 +143,6 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<'porbos' | 'bookmarks'>('porbos');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [uploaderOpen, setUploaderOpen] = useState(false);
   const [lightboxPage, setLightboxPage] = useState<BookPage | null>(null);
   const [glossarySelection, setGlossarySelection] = useState<{
     term: GlossaryTerm;
@@ -644,76 +604,54 @@ export default function App() {
     showToast,
   ]);
 
-  const handleSaveCustomAudio = useCallback(
-    (override: CustomPorboAudioOverride, playImmediately: boolean) => {
-      setCustomAudioOverrides((prev) => {
-        const existing = prev[override.porboId];
-        if (
-          existing &&
-          existing.isLocalBlob &&
-          existing.audioUrl !== override.audioUrl
-        ) {
-          URL.revokeObjectURL(existing.audioUrl);
-        }
-        const next = { ...prev, [override.porboId]: override };
-        saveCustomAudioOverrides(next);
-        return next;
-      });
+  const handleExitAdmin = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', '/');
+    }
+    setIsAdminRoute(false);
+    setView('bookshelf');
+    void refreshFirestoreCatalog();
+  }, [refreshFirestoreCatalog]);
 
-      // Immediately apply to the target Porbo & load into AudioSyncController
-      const baseStory =
-        ALL_STORIES.find((s) => s.id === activeStory.id) ?? activeStory;
-      const basePorbo =
-        baseStory.porbos.find((p) => p.id === override.porboId) ?? activePorbo;
-      const updatedPorbo = applyOverrideToPorbo(basePorbo, override);
-
-      setAutoAdvanceSeconds(null);
-      setActivePorboId(updatedPorbo.id);
-      setPageIndex(0);
-      audioRef.current?.loadPorbo(updatedPorbo, 0);
-
-      showToast(
-        `পর্ব ${toBengaliDigits(updatedPorbo.number)}-এ ফ্রি অডিও যুক্ত হয়েছে`
-      );
-
-      if (playImmediately) {
-        sfxRef.current?.unlock();
-        window.setTimeout(() => {
-          audioRef.current?.play();
-        }, 120);
+  const handleOpenPublishedBookFromAdmin = useCallback(
+    (bookId: string, porboId?: string) => {
+      if (typeof window !== 'undefined') {
+        window.history.pushState({}, '', '/');
+      }
+      setIsAdminRoute(false);
+      const found = resolvedStories.find((s) => s.id === bookId);
+      if (found) {
+        openPorboForStory(
+          found,
+          porboId ?? found.porbos[0].id,
+          0,
+          0,
+          false
+        );
+      } else {
+        setView('bookshelf');
       }
     },
-    [activeStory, activePorbo, showToast]
+    [resolvedStories, openPorboForStory]
   );
 
-  const handleRemoveCustomAudio = useCallback(
-    (porboId: string) => {
-      setCustomAudioOverrides((prev) => {
-        const existing = prev[porboId];
-        if (existing?.isLocalBlob) {
-          URL.revokeObjectURL(existing.audioUrl);
-        }
-        const next = { ...prev };
-        delete next[porboId];
-        saveCustomAudioOverrides(next);
-        return next;
-      });
+  // Pause reader narration if navigated to /admin
+  useEffect(() => {
+    if (isAdminRoute) {
+      audioRef.current?.pause();
+    }
+  }, [isAdminRoute]);
 
-      if (porboId === activePorbo.id) {
-        const baseStory =
-          ALL_STORIES.find((s) => s.id === activeStory.id) ?? activeStory;
-        const basePorbo = baseStory.porbos.find((p) => p.id === porboId);
-        if (basePorbo) {
-          audioRef.current?.loadPorbo(basePorbo, 0);
-          setPageIndex(0);
-        }
-      }
-      showToast('কাস্টম অডিও সরানো হয়েছে — বাংলা ব্রাউজার ভয়েস চালু');
-    },
-    [activePorbo.id, activeStory, showToast]
-  );
-
-  const activeCustomOverride = customAudioOverrides[activePorbo.id];
+  // Dedicated full-page Super Admin Portal at `/admin` (never shown on public routes)
+  if (isAdminRoute) {
+    return (
+      <AdminCreatorStudio
+        onBackToSite={handleExitAdmin}
+        onCatalogUpdated={refreshFirestoreCatalog}
+        onOpenPublishedBook={handleOpenPublishedBookFromAdmin}
+      />
+    );
+  }
 
   return (
     <>
@@ -724,7 +662,6 @@ export default function App() {
           myShelfIds={myShelfIds}
           onOpenStory={handleOpenStoryFromShelf}
           onToggleMyShelf={handleToggleMyShelf}
-          onOpenCreatorStudio={() => setCreatorStudioOpen(true)}
         />
       ) : (
         <div className="flex min-h-screen flex-col bg-[var(--desk-bg)] text-[var(--ink-primary)] transition-colors duration-300">
@@ -752,26 +689,8 @@ export default function App() {
                 </p>
               </div>
 
-              {/* Right: Add Free Audio, Porbo Drawer, Bookmarks, Reader Settings */}
+              {/* Right: Porbo Drawer, Bookmarks, Reader Settings */}
               <div className="relative flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSettingsOpen(false);
-                    setUploaderOpen(true);
-                  }}
-                  title="এই পর্বের জন্য ফ্রি MP3 ও .vtt টাইমস্ট্যাম্প যুক্ত করুন"
-                  className={`inline-flex h-9 items-center gap-1.5 rounded-[4px] border px-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    activeCustomOverride
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                      : 'border-[var(--desk-border)] bg-[var(--paper-bg)] text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)]'
-                  }`}
-                >
-                  <FileAudio className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="hidden lg:inline">অডিও যুক্ত করুন</span>
-                  <span className="lg:hidden">অডিও</span>
-                </button>
-
                 <button
                   type="button"
                   onClick={() => {
@@ -863,7 +782,6 @@ export default function App() {
             porbo={activePorbo}
             audioState={audioState}
             settings={settings}
-            customAudioLabel={activeCustomOverride?.audioLabel}
             onTogglePlay={() => {
               sfxRef.current?.unlock();
               setAutoAdvanceSeconds(null);
@@ -880,7 +798,6 @@ export default function App() {
                   : 'গল্পকার: প্রদীপ - গভীর পুরুষ কণ্ঠ চালু'
               );
             }}
-            onOpenAudioUploader={() => setUploaderOpen(true)}
             onToggleAutoFlip={() =>
               updateSettings({ autoFlip: !settings.autoFlip })
             }
@@ -916,17 +833,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Creator Free Audio Uploader Modal */}
-      <AudioUploaderModal
-        isOpen={uploaderOpen}
-        story={activeStory}
-        activePorboId={activePorbo.id}
-        existingOverrides={customAudioOverrides}
-        onClose={() => setUploaderOpen(false)}
-        onSaveOverride={handleSaveCustomAudio}
-        onRemoveOverride={handleRemoveCustomAudio}
-      />
-
       {/* Porbo & Bookmarks Slide-Over Drawer */}
       <PorboDrawer
         isOpen={drawerOpen}
@@ -953,25 +859,6 @@ export default function App() {
         term={glossarySelection?.term ?? null}
         anchorRect={glossarySelection?.rect ?? null}
         onClose={() => setGlossarySelection(null)}
-      />
-
-      {/* Admin Creator Studio (Firebase Auth + Firestore + Cloudinary One-Click Publisher) */}
-      <AdminCreatorStudio
-        isOpen={creatorStudioOpen}
-        onClose={() => setCreatorStudioOpen(false)}
-        onCatalogUpdated={refreshFirestoreCatalog}
-        onOpenPublishedBook={(bookId, porboId) => {
-          const found = resolvedStories.find((s) => s.id === bookId);
-          if (found) {
-            openPorboForStory(
-              found,
-              porboId ?? found.porbos[0].id,
-              0,
-              0,
-              false
-            );
-          }
-        }}
       />
 
       {/* Subtle Bengali Micro-Toast */}

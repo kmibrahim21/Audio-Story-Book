@@ -99,24 +99,23 @@ export function getAdminEmail(): string {
   return fromEnv || DEFAULT_ADMIN_EMAIL;
 }
 
+const SECONDARY_SUPER_ADMIN_EMAIL = 'infoibrahimkhan26@gmail.com';
+
+export function getAllowedAdminEmails(): string[] {
+  const primary = getAdminEmail().trim().toLowerCase();
+  const emails = new Set<string>([primary, SECONDARY_SUPER_ADMIN_EMAIL]);
+  return Array.from(emails);
+}
+
 /**
- * Checks whether the signed-in Firebase Auth user is authorized for Admin Studio.
- * - If VITE_ADMIN_EMAIL is set, strictly requires email match.
- * - Otherwise matches the configured admin email (supporting both Google Sign-In
- *   and Firebase Console Email/Password accounts).
+ * Strictly restricts Super Admin access to authorized admin email(s) ONLY:
+ * - VITE_ADMIN_EMAIL (default: ibrahimkhan269596@gmail.com)
+ * - infoibrahimkhan26@gmail.com
  */
 export function isAdminUser(user: User | null | undefined): boolean {
   if (!user || !user.email) return false;
-  const configuredAdmin = getAdminEmail().trim().toLowerCase();
   const userEmail = user.email.trim().toLowerCase();
-  if (userEmail === configuredAdmin) return true;
-  // If user signed in via Email/Password directly in their own audio-storybook project
-  // and no explicit VITE_ADMIN_EMAIL env override was set, allow password provider admins
-  const hasPasswordProvider = user.providerData?.some(
-    (p) => p.providerId === 'password'
-  );
-  const envOverride = (import.meta.env.VITE_ADMIN_EMAIL ?? '').trim();
-  return !envOverride && Boolean(hasPasswordProvider);
+  return getAllowedAdminEmails().includes(userEmail);
 }
 
 const resolved = resolveFirebaseConfig();

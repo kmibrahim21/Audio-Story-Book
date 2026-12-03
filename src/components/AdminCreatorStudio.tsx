@@ -1,48 +1,64 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type FormEvent,
+} from 'react';
 import type { User } from 'firebase/auth';
 import {
   AlertCircle,
+  ArrowLeft,
   BookOpen,
+  BookPlus,
   CheckCircle2,
-  Cloud,
-  CloudUpload,
+  CircleDashed,
+  Database,
   Edit3,
+  ExternalLink,
   FileAudio,
-  Image as ImageIcon,
+  FileText,
+  ImagePlus,
   Loader2,
   Lock,
   LogOut,
   Mic,
-  Plus,
+  Pencil,
   RefreshCw,
-  Settings,
-  ShieldCheck,
+  ShieldAlert,
   Sparkles,
+  Square,
   Trash2,
   Upload,
-  Wand2,
+  Volume2,
   X,
 } from 'lucide-react';
+import { ALL_STORIES } from '../data/storyData';
 import {
-  clearStoredCloudinaryConfig,
-  getActiveCloudinaryConfig,
-  saveStoredCloudinaryConfig,
-  testCloudinaryConnection,
   uploadAudioToCloudinary,
   uploadImageToCloudinary,
 } from '../lib/cloudinary';
 import {
-  getAdminEmail,
-  getFirebaseRuntimeStatus,
+  autoRecordAndPublishPorbo,
+  DEEVOX_MOODS,
+  DEEVOX_VOICES,
+  DEFAULT_DEEVOX_OPTIONS,
+  splitTextForDeeVox,
+  type DeeVoxMood,
+  type DeeVoxOptions,
+  type DeeVoxProgress,
+  type DeeVoxVoice,
+} from '../lib/deevoxAutoRecorder';
+import {
+  getAllowedAdminEmails,
   isAdminUser,
-  isFirebaseConfigured,
   signInAdminWithEmailPassword,
   signInAdminWithGoogle,
   signOutAdmin,
   subscribeToAuth,
-  testConnection,
 } from '../lib/firebase';
-import { ALL_STORIES } from '../data/storyData';
 import {
   deleteBookFromFirestore,
   deletePorboFromFirestore,
@@ -55,24 +71,18 @@ import {
   type AdminBookRecord,
   type FirestorePorboDoc,
 } from '../lib/storyRepository';
-import type {
-  BookPage,
-  StoryCategory,
-  WoodcutSceneId,
-} from '../types/story';
+import type { BookPage, StoryCategory } from '../types/story';
 import { formatBengaliTime, toBengaliDigits } from '../utils/bengali';
-import { parseSubtitleFile } from '../utils/subtitleParser';
-
-type StudioTab = 'books' | 'publisher' | 'settings';
 
 interface AdminCreatorStudioProps {
-  isOpen: boolean;
-  onClose: () => void;
-  onCatalogUpdated: () => Promise<void>;
+  onBackToSite: () => void;
+  onCatalogUpdated: () => Promise<void> | void;
   onOpenPublishedBook?: (bookId: string, porboId?: string) => void;
 }
 
-const CATEGORY_OPTIONS: StoryCategory[] = [
+type StudioTab = 'audio-manager' | 'text-builder';
+
+const CATEGORIES: StoryCategory[] = [
   'অ্যাডভেঞ্চার',
   'রহস্য',
   'ভৌতিক',
@@ -82,138 +92,192 @@ const CATEGORY_OPTIONS: StoryCategory[] = [
 
 const SPINE_SWATCHES = [
   '#4B2818',
-  '#1F3A36',
-  '#4E1E22',
-  '#232E47',
-  '#3D2B4C',
-  '#5A391A',
+  '#1F3D36',
+  '#2E294E',
+  '#5A1F2A',
+  '#3A2B1F',
+  '#274060',
 ];
 
 const RIBBON_SWATCHES = [
   '#B5382B',
-  '#C9963B',
-  '#2F7B6C',
-  '#9A3E52',
-  '#D47A2A',
+  '#D49B38',
+  '#2B6E63',
+  '#8C3B5B',
+  '#C25A2C',
+  '#4A6FA5',
 ];
 
-const WOODCUT_OPTIONS: { id: WoodcutSceneId; label: string }[] = [
-  { id: 'compass_chart', label: 'কম্পাস ও মানচিত্র' },
-  { id: 'lantern_signal', label: 'নদীর লণ্ঠন সংকেত' },
-  { id: 'blue_mist_trees', label: 'নীল কুয়াশা অরণ্য' },
-  { id: 'palm_manuscript', label: 'প্রাচীন তালপাতার পুঁথি' },
-  { id: 'golpata_wind', label: 'গোলপাতার ঝড়' },
-  { id: 'cabin_lantern', label: 'নৌকার কুপি বাতি' },
-  { id: 'luminous_tide', label: 'জোৎস্না ও জোয়ার' },
-  { id: 'passur_dawn', label: 'ভোরের নদীঘাট' },
-];
+function extractFriendlyError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  if (raw.includes('auth/popup-closed-by-user')) {
+    return 'Google লগইন পপআপ বন্ধ করা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।';
+  }
+  if (raw.includes('auth/invalid-credential') || raw.includes('auth/wrong-password')) {
+    return 'ইমেইল বা পাসওয়ার্ড সঠিক নয়।';
+  }
+  if (raw.includes('auth/unauthorized-domain')) {
+    return 'এই ডোমেইনটি Firebase Auth Authorized Domains-এ যুক্ত করা নেই।';
+  }
+  if (raw.includes('permission-denied') || raw.includes('PERMISSION_DENIED')) {
+    return 'Firestore লেখার অনুমতি নেই। অনুগ্রহ করে নিশ্চিত করুন যে আপনার সুপার অ্যাডমিন ইমেইল দিয়ে লগইন করা আছে এবং Firestore Rules কনফিগার করা আছে।';
+  }
+  if (raw.startsWith('{') && raw.includes('"error"')) {
+    try {
+      const parsed = JSON.parse(raw) as { error?: string };
+      if (parsed.error) return parsed.error;
+    } catch {
+      // ignore JSON parse failure
+    }
+  }
+  return raw || 'একটি অপ্রত্যাশিত ত্রুটি ঘটেছে।';
+}
 
-async function measureAudioBlobDuration(blob: Blob): Promise<number> {
+/**
+ * Measures audio duration cleanly using an in-memory HTMLAudioElement when Cloudinary omits duration.
+ */
+function measureLocalAudioDuration(file: File): Promise<number> {
   return new Promise((resolve) => {
-    const url = URL.createObjectURL(blob);
+    const objectUrl = URL.createObjectURL(file);
     const audio = new Audio();
-    audio.preload = 'metadata';
-    const cleanup = (dur: number) => {
-      URL.revokeObjectURL(url);
-      resolve(Number.isFinite(dur) && dur > 0 ? dur : 0);
+    const cleanup = () => {
+      audio.src = '';
+      URL.revokeObjectURL(objectUrl);
     };
-    audio.onloadedmetadata = () => cleanup(audio.duration);
-    audio.onerror = () => cleanup(0);
-    audio.src = url;
+    audio.preload = 'metadata';
+    audio.onloadedmetadata = () => {
+      const dur =
+        Number.isFinite(audio.duration) && audio.duration > 0
+          ? Number(audio.duration.toFixed(2))
+          : 0;
+      cleanup();
+      resolve(dur);
+    };
+    audio.onerror = () => {
+      cleanup();
+      resolve(0);
+    };
+    audio.src = objectUrl;
   });
 }
 
-export const AdminCreatorStudio: React.FC<AdminCreatorStudioProps> = ({
-  isOpen,
-  onClose,
+function porboToRawText(porbo: FirestorePorboDoc): string {
+  return porbo.pages
+    .map((pg) => pg.segments.map((s) => s.text.trim()).filter(Boolean).join(' '))
+    .filter(Boolean)
+    .join('\n\n---\n\n');
+}
+
+export function AdminCreatorStudio({
+  onBackToSite,
   onCatalogUpdated,
   onOpenPublishedBook,
-}) => {
+}: AdminCreatorStudioProps) {
+  // Auth state
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [authLoading, setAuthLoading] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [showEmailLogin, setShowEmailLogin] = useState(false);
-  const [loginEmail, setLoginEmail] = useState('');
-  const [loginPassword, setLoginPassword] = useState('');
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
 
-  const [activeTab, setActiveTab] = useState<StudioTab>('books');
-  const [adminBooks, setAdminBooks] = useState<AdminBookRecord[]>([]);
+  // Studio navigation & data
+  const [activeTab, setActiveTab] = useState<StudioTab>('audio-manager');
+  const [books, setBooks] = useState<AdminBookRecord[]>([]);
   const [loadingBooks, setLoadingBooks] = useState(false);
-  const [studioNotice, setStudioNotice] = useState<{
-    type: 'success' | 'error';
+  const [selectedBookId, setSelectedBookId] = useState<string>('');
+  const [banner, setBanner] = useState<{
+    type: 'success' | 'error' | 'info';
     text: string;
   } | null>(null);
 
-  // --- Book Editor State ---
+  // Shared DeeVox narrator preferences
+  const [deevoxOptions, setDeevoxOptions] = useState<DeeVoxOptions>(
+    DEFAULT_DEEVOX_OPTIONS
+  );
+
+  // Seed demo books state
+  const [seedingDemo, setSeedingDemo] = useState(false);
+
+  // Book Create/Edit inline modal drawer
+  const [bookFormOpen, setBookFormOpen] = useState(false);
   const [editingBookId, setEditingBookId] = useState<string | null>(null);
   const [bookTitle, setBookTitle] = useState('');
   const [bookSubtitle, setBookSubtitle] = useState('');
   const [bookAuthor, setBookAuthor] = useState('');
-  const [bookIllustrator, setBookIllustrator] = useState('পুঁথিঘর স্টুডিও');
   const [bookCategory, setBookCategory] = useState<StoryCategory>('অ্যাডভেঞ্চার');
   const [bookDescription, setBookDescription] = useState('');
   const [bookCoverUrl, setBookCoverUrl] = useState('');
-  const [bookSpineColor, setBookSpineColor] = useState('#4B2818');
-  const [bookRibbonColor, setBookRibbonColor] = useState('#B5382B');
-  const [bookPublished, setBookPublished] = useState(true);
-  const [coverUploadPct, setCoverUploadPct] = useState<number | null>(null);
+  const [bookSpineColor, setBookSpineColor] = useState(SPINE_SWATCHES[0]);
+  const [bookRibbonColor, setBookRibbonColor] = useState(RIBBON_SWATCHES[0]);
+  const [bookCoverUploadPct, setBookCoverUploadPct] = useState<number | null>(
+    null
+  );
   const [savingBook, setSavingBook] = useState(false);
-  const [seedingDemoBooks, setSeedingDemoBooks] = useState(false);
+
+  // Inline delete confirmations (never use window.confirm)
   const [confirmDeleteBookId, setConfirmDeleteBookId] = useState<string | null>(
     null
   );
+  const [confirmDeletePorboId, setConfirmDeletePorboId] = useState<
+    string | null
+  >(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
 
-  // --- One-Click Porbo Publisher State ---
-  const [selectedBookId, setSelectedBookId] = useState<string>('');
-  const [editingPorboId, setEditingPorboId] = useState<string | null>(null);
-  const [porboNumber, setPorboNumber] = useState<number>(1);
-  const [porboTitle, setPorboTitle] = useState('');
-  const [porboSubtitle, setPorboSubtitle] = useState('');
-  const [porboSummary, setPorboSummary] = useState('');
-  const [rawStoryText, setRawStoryText] = useState('');
-  const [pages, setPages] = useState<BookPage[]>([]);
-  const [pageUploadPct, setPageUploadPct] = useState<Record<number, number>>({});
-  const [porboAudioUrl, setPorboAudioUrl] = useState('');
-  const [porboAudioDuration, setPorboAudioDuration] = useState<number>(0);
-  const [audioSourceLabel, setAudioSourceLabel] = useState<string>('');
-  const [audioWorkingState, setAudioWorkingState] = useState<string | null>(null);
-  const [audioUploadPct, setAudioUploadPct] = useState<number | null>(null);
-  const [geminiVoice, setGeminiVoice] = useState<'Charon' | 'Fenrir'>('Charon');
-  const [edgeVoice, setEdgeVoice] = useState<
-    'bn-BD-PradeepNeural' | 'bn-IN-BashkarNeural'
-  >('bn-BD-PradeepNeural');
-  const [porboPublished, setPorboPublished] = useState(true);
-  const [publishingPorbo, setPublishingPorbo] = useState(false);
-  const [confirmDeletePorboId, setConfirmDeletePorboId] = useState<string | null>(
+  // Per-Porbo manual audio upload & drag-drop state
+  const [dragOverPorboId, setDragOverPorboId] = useState<string | null>(null);
+  const [porboUploadProgress, setPorboUploadProgress] = useState<
+    Record<string, { percent: number; stageBn: string }>
+  >({});
+
+  // Single Porbo DeeVox auto-record state
+  const [recordingPorboId, setRecordingPorboId] = useState<string | null>(null);
+  const [recordingProgress, setRecordingProgress] =
+    useState<DeeVoxProgress | null>(null);
+  const singleAbortRef = useRef<AbortController | null>(null);
+
+  // Batch Auto-Record state
+  const [batchRunning, setBatchRunning] = useState(false);
+  const [batchStatus, setBatchStatus] = useState<{
+    currentIndex: number;
+    totalCount: number;
+    currentPorboTitle: string;
+    porboProgress: DeeVoxProgress | null;
+  } | null>(null);
+  const batchAbortRef = useRef<AbortController | null>(null);
+
+  // Tab 2: Text Builder state
+  const [builderBookId, setBuilderBookId] = useState<string>('');
+  const [builderEditingPorboId, setBuilderEditingPorboId] = useState<
+    string | null
+  >(null);
+  const [builderPorboNumber, setBuilderPorboNumber] = useState<number>(1);
+  const [builderPorboTitle, setBuilderPorboTitle] = useState<string>('');
+  const [builderPorboSubtitle, setBuilderPorboSubtitle] = useState<string>('');
+  const [builderPorboSummary, setBuilderPorboSummary] = useState<string>('');
+  const [builderRawText, setBuilderRawText] = useState<string>('');
+  const [builderPageImages, setBuilderPageImages] = useState<
+    Record<number, string>
+  >({});
+  const [builderPageUploading, setBuilderPageUploading] = useState<
+    number | null
+  >(null);
+  const [builderAutoRecord, setBuilderAutoRecord] = useState<boolean>(true);
+  const [builderManualFile, setBuilderManualFile] = useState<File | null>(null);
+  const [builderExistingAudioUrl, setBuilderExistingAudioUrl] =
+    useState<string>('');
+  const [builderExistingDuration, setBuilderExistingDuration] =
+    useState<number>(0);
+  const [builderPublishing, setBuilderPublishing] = useState<boolean>(false);
+  const [builderProgress, setBuilderProgress] = useState<DeeVoxProgress | null>(
     null
   );
+  const builderAbortRef = useRef<AbortController | null>(null);
 
-  // --- Cloudinary & Firebase Config State ---
-  const [cloudNameInput, setCloudNameInput] = useState('');
-  const [uploadPresetInput, setUploadPresetInput] = useState('');
-  const [cloudTestLoading, setCloudTestLoading] = useState(false);
-  const [cloudTestResult, setCloudTestResult] = useState<{
-    ok: boolean;
-    message: string;
-  } | null>(null);
-  const [fbStatus, setFbStatus] = useState(() => getFirebaseRuntimeStatus());
-  const [checkingFb, setCheckingFb] = useState(false);
+  const authorized = isAdminUser(user);
 
-  const coverInputRef = useRef<HTMLInputElement>(null);
-  const audioFileInputRef = useRef<HTMLInputElement>(null);
-  const subtitleFileInputRef = useRef<HTMLInputElement>(null);
-
-  const adminEmail = getAdminEmail();
-  const isAuthorizedAdmin = isAdminUser(user);
-
-  const activeCloudinary = useMemo(
-    () => getActiveCloudinaryConfig(),
-    // Re-read when config inputs or test result change
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [cloudNameInput, uploadPresetInput, cloudTestResult, isOpen]
-  );
-
+  // Subscribe to Firebase Auth
   useEffect(() => {
     const unsub = subscribeToAuth((nextUser) => {
       setUser(nextUser);
@@ -222,165 +286,190 @@ export const AdminCreatorStudio: React.FC<AdminCreatorStudioProps> = ({
     return unsub;
   }, []);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const cfg = getActiveCloudinaryConfig();
-    setCloudNameInput(cfg.cloudName);
-    setUploadPresetInput(cfg.uploadPreset);
-    setFbStatus(getFirebaseRuntimeStatus());
-    setStudioNotice(null);
-  }, [isOpen]);
-
-  const loadAdminCatalog = useCallback(async () => {
-    if (!isFirebaseConfigured || !isAuthorizedAdmin) return;
+  // Load Firestore books & porbos once authorized
+  const loadBooks = useCallback(async () => {
     setLoadingBooks(true);
     try {
       const list = await fetchAdminBooksWithPorbos();
-      setAdminBooks(list);
-      if (list.length > 0 && !selectedBookId) {
-        setSelectedBookId(list[0].id);
-        setPorboNumber(list[0].porbos.length + 1);
-      }
+      setBooks(list);
+      setSelectedBookId((prev) => {
+        if (prev && list.some((b) => b.id === prev)) return prev;
+        return list[0]?.id ?? '';
+      });
+      setBuilderBookId((prev) => {
+        if (prev && list.some((b) => b.id === prev)) return prev;
+        return list[0]?.id ?? '';
+      });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setStudioNotice({
+      setBanner({
         type: 'error',
-        text: `Firestore বই লোড করা যায়নি: ${msg.slice(0, 160)}`,
+        text: extractFriendlyError(err),
       });
     } finally {
       setLoadingBooks(false);
     }
-  }, [isAuthorizedAdmin, selectedBookId]);
+  }, []);
 
   useEffect(() => {
-    if (isOpen && isAuthorizedAdmin) {
-      void loadAdminCatalog();
+    if (authorized) {
+      void loadBooks();
     }
-  }, [isOpen, isAuthorizedAdmin, loadAdminCatalog]);
+  }, [authorized, loadBooks]);
 
-  // Close on Escape
+  // Abort any ongoing DeeVox requests on unmount
   useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+    return () => {
+      singleAbortRef.current?.abort();
+      batchAbortRef.current?.abort();
+      builderAbortRef.current?.abort();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
+  }, []);
 
   const selectedBook = useMemo(
-    () => adminBooks.find((b) => b.id === selectedBookId) ?? null,
-    [adminBooks, selectedBookId]
+    () => books.find((b) => b.id === selectedBookId) ?? books[0] ?? null,
+    [books, selectedBookId]
   );
 
-  if (!isOpen) return null;
+  const missingAudioPorbos = useMemo(() => {
+    if (!selectedBook) return [];
+    return selectedBook.porbos.filter((p) => !p.audioUrl?.trim());
+  }, [selectedBook]);
 
-  // --- Auth Handlers ---
+  // Live page preview in Text Builder
+  const builderPreviewPages = useMemo<BookPage[]>(() => {
+    const base = splitBengaliTextIntoPages(
+      builderRawText,
+      builderPorboNumber,
+      4
+    );
+    return base.map((pg, idx) => {
+      const customImg = builderPageImages[idx];
+      if (!customImg) return pg;
+      return {
+        ...pg,
+        illustration: {
+          ...pg.illustration,
+          imageUrl: customImg,
+        },
+      };
+    });
+  }, [builderRawText, builderPorboNumber, builderPageImages]);
+
+  const builderChunkCount = useMemo(() => {
+    if (!builderRawText.trim()) return 0;
+    const flat = builderPreviewPages
+      .flatMap((pg) => pg.segments.map((s) => s.text))
+      .join(' ');
+    return splitTextForDeeVox(flat, 820).length;
+  }, [builderRawText, builderPreviewPages]);
+
+  const isAnyAudioJobRunning =
+    batchRunning || recordingPorboId !== null || builderPublishing;
+
+  // --- Auth handlers ---
   const handleGoogleSignIn = async () => {
     setAuthError(null);
-    setAuthLoading(true);
+    setAuthBusy(true);
     try {
       await signInAdminWithGoogle();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setAuthError(
-        msg.includes('popup-closed-by-user')
-          ? 'Google সাইন-ইন পপআপ বন্ধ করা হয়েছে। আবার চেষ্টা করুন।'
-          : `সাইন-ইন ব্যর্থ হয়েছে: ${msg}`
-      );
+      setAuthError(extractFriendlyError(err));
     } finally {
-      setAuthLoading(false);
+      setAuthBusy(false);
     }
   };
 
-  const handleEmailSignIn = async (e: React.FormEvent) => {
+  const handleEmailSignIn = async (e: FormEvent) => {
     e.preventDefault();
+    if (!emailInput.trim() || !passwordInput) {
+      setAuthError('ইমেইল এবং পাসওয়ার্ড দিন।');
+      return;
+    }
     setAuthError(null);
-    setAuthLoading(true);
+    setAuthBusy(true);
     try {
-      await signInAdminWithEmailPassword(loginEmail, loginPassword);
+      await signInAdminWithEmailPassword(emailInput, passwordInput);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setAuthError(`ইমেইল সাইন-ইন ব্যর্থ হয়েছে: ${msg}`);
+      setAuthError(extractFriendlyError(err));
     } finally {
-      setAuthLoading(false);
+      setAuthBusy(false);
     }
   };
 
   const handleSignOut = async () => {
+    setAuthError(null);
     await signOutAdmin();
-    setAdminBooks([]);
-    setStudioNotice(null);
+    setBooks([]);
   };
 
-  // --- Book CRUD Handlers ---
-  const resetBookForm = () => {
+  // --- Book Create / Edit / Delete ---
+  const openNewBookForm = () => {
     setEditingBookId(null);
     setBookTitle('');
     setBookSubtitle('');
     setBookAuthor('');
-    setBookIllustrator('পুঁথিঘর স্টুডিও');
     setBookCategory('অ্যাডভেঞ্চার');
     setBookDescription('');
     setBookCoverUrl('');
-    setBookSpineColor('#4B2818');
-    setBookRibbonColor('#B5382B');
-    setBookPublished(true);
-    setCoverUploadPct(null);
+    setBookSpineColor(SPINE_SWATCHES[0]);
+    setBookRibbonColor(RIBBON_SWATCHES[0]);
+    setBookCoverUploadPct(null);
+    setBookFormOpen(true);
   };
 
-  const startEditBook = (book: AdminBookRecord) => {
+  const openEditBookForm = (book: AdminBookRecord) => {
     setEditingBookId(book.id);
     setBookTitle(book.title);
     setBookSubtitle(book.subtitle);
     setBookAuthor(book.author);
-    setBookIllustrator(book.illustrator || 'পুঁথিঘর স্টুডিও');
     setBookCategory(book.category);
     setBookDescription(book.description);
     setBookCoverUrl(book.coverUrl);
-    setBookSpineColor(book.spineColor || '#4B2818');
-    setBookRibbonColor(book.ribbonColor || '#B5382B');
-    setBookPublished(book.published);
-    setActiveTab('books');
+    setBookSpineColor(book.spineColor || SPINE_SWATCHES[0]);
+    setBookRibbonColor(book.ribbonColor || RIBBON_SWATCHES[0]);
+    setBookCoverUploadPct(null);
+    setBookFormOpen(true);
   };
 
-  const handleCoverFileSelect = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
+  const handleBookCoverUpload = async (file: File | undefined) => {
     if (!file) return;
-
-    setStudioNotice(null);
-    setCoverUploadPct(5);
+    setBookCoverUploadPct(5);
     try {
-      const uploaded = await uploadImageToCloudinary(file, {
+      const res = await uploadImageToCloudinary(file, {
         folder: 'puthighor/covers',
-        onProgress: (pct) => setCoverUploadPct(pct),
+        onProgress: (pct) => setBookCoverUploadPct(pct),
       });
-      setBookCoverUrl(uploaded.secureUrl);
-      setStudioNotice({
+      setBookCoverUrl(res.secureUrl);
+      setBanner({
         type: 'success',
-        text: 'বইয়ের কভার ছবি Cloudinary-তে স্থায়ীভাবে আপলোড হয়েছে।',
+        text: 'বইয়ের কভার ছবি Cloudinary-তে আপলোড হয়েছে।',
       });
     } catch (err) {
-      setStudioNotice({
+      setBanner({
         type: 'error',
-        text: err instanceof Error ? err.message : 'কভার আপলোড ব্যর্থ হয়েছে।',
+        text: extractFriendlyError(err),
       });
     } finally {
-      setCoverUploadPct(null);
+      setBookCoverUploadPct(null);
     }
   };
 
-  const handleSaveBook = async (e: React.FormEvent) => {
+  const handleSaveBook = async (e: FormEvent) => {
     e.preventDefault();
-    if (!user) return;
-    setStudioNotice(null);
+    if (!user || !authorized) return;
+    if (!bookTitle.trim() || !bookAuthor.trim()) {
+      setBanner({
+        type: 'error',
+        text: 'বইয়ের শিরোনাম এবং লেখকের নাম আবশ্যক।',
+      });
+      return;
+    }
+
     setSavingBook(true);
+    setBanner(null);
     try {
       const existing = editingBookId
-        ? adminBooks.find((b) => b.id === editingBookId)
+        ? books.find((b) => b.id === editingBookId)
         : undefined;
       const savedId = await saveBookToFirestore(
         {
@@ -388,35 +477,32 @@ export const AdminCreatorStudio: React.FC<AdminCreatorStudioProps> = ({
           title: bookTitle,
           subtitle: bookSubtitle,
           author: bookAuthor,
-          illustrator: bookIllustrator,
           category: bookCategory,
-          coverUrl: bookCoverUrl,
           description: bookDescription,
+          coverUrl: bookCoverUrl,
           spineColor: bookSpineColor,
           ribbonColor: bookRibbonColor,
-          published: bookPublished,
+          published: true,
           existingTotalPorbos: existing?.porbos.length ?? 0,
         },
         user
       );
 
-      await loadAdminCatalog();
-      await onCatalogUpdated();
+      await loadBooks();
       setSelectedBookId(savedId);
-      setStudioNotice({
+      setBuilderBookId(savedId);
+      setBookFormOpen(false);
+      await onCatalogUpdated();
+      setBanner({
         type: 'success',
         text: editingBookId
-          ? 'বইয়ের তথ্য Firestore-এ আপডেট হয়েছে।'
-          : 'নতুন বই ৩ডি বুকশেলফে সংরক্ষিত হয়েছে! এখন পর্ব যোগ করুন।',
+          ? 'বইয়ের তথ্য আপডেট হয়েছে।'
+          : 'নতুন বই Firestore-এ যুক্ত হয়েছে!',
       });
-      resetBookForm();
     } catch (err) {
-      setStudioNotice({
+      setBanner({
         type: 'error',
-        text:
-          err instanceof Error
-            ? err.message.slice(0, 220)
-            : 'বই সংরক্ষণ করা যায়নি।',
+        text: extractFriendlyError(err),
       });
     } finally {
       setSavingBook(false);
@@ -424,553 +510,303 @@ export const AdminCreatorStudio: React.FC<AdminCreatorStudioProps> = ({
   };
 
   const handleDeleteBook = async (bookId: string) => {
-    setStudioNotice(null);
+    if (!authorized) return;
+    setDeletingBusy(true);
+    setBanner(null);
     try {
       await deleteBookFromFirestore(bookId);
       setConfirmDeleteBookId(null);
-      if (selectedBookId === bookId) setSelectedBookId('');
-      await loadAdminCatalog();
+      await loadBooks();
       await onCatalogUpdated();
-      setStudioNotice({
+      setBanner({
         type: 'success',
-        text: 'বই এবং এর সকল পর্ব Firestore থেকে মুছে ফেলা হয়েছে।',
+        text: 'বই এবং এর সমস্ত পর্ব মুছে ফেলা হয়েছে।',
       });
     } catch (err) {
-      setStudioNotice({
+      setBanner({
         type: 'error',
-        text: err instanceof Error ? err.message : 'বই মুছা যায়নি।',
+        text: extractFriendlyError(err),
       });
+    } finally {
+      setDeletingBusy(false);
     }
   };
 
   const handleSeedDemoBooks = async () => {
-    if (!user) return;
-    setStudioNotice(null);
-    setSeedingDemoBooks(true);
+    if (!user || !authorized) return;
+    setSeedingDemo(true);
+    setBanner(null);
     try {
-      const res = await seedDemoBooksToFirestore(ALL_STORIES, user);
-      await loadAdminCatalog();
+      const result = await seedDemoBooksToFirestore(ALL_STORIES, user);
+      await loadBooks();
       await onCatalogUpdated();
-      setStudioNotice({
+      setBanner({
         type: 'success',
-        text:
-          res.createdBooks > 0
-            ? `${toBengaliDigits(res.createdBooks)}টি ডেমো বই ও ${toBengaliDigits(res.createdPorbos)}টি পর্ব সফলভাবে Firestore-এ সিড করা হয়েছে!${
-                res.skippedBooks > 0
-                  ? ` (${toBengaliDigits(res.skippedBooks)}টি আগেই ছিল)`
-                  : ''
-              }`
-            : `সকল ডেমো বই (${toBengaliDigits(res.skippedBooks)}টি) ইতিমধ্যেই Firestore-এ সংরক্ষিত আছে।`,
+        text: `ডেমো বই সিড সম্পন্ন: ${toBengaliDigits(result.createdBooks)}টি নতুন বই ও ${toBengaliDigits(result.createdPorbos)}টি পর্ব যুক্ত হয়েছে (${toBengaliDigits(result.skippedBooks)}টি আগে থেকেই ছিল)।`,
       });
     } catch (err) {
-      setStudioNotice({
+      setBanner({
         type: 'error',
-        text:
-          err instanceof Error
-            ? `ডেমো বই সিড করা যায়নি: ${err.message.slice(0, 220)}`
-            : 'ডেমো বই সিড করা যায়নি।',
+        text: extractFriendlyError(err),
       });
     } finally {
-      setSeedingDemoBooks(false);
+      setSeedingDemo(false);
     }
   };
 
-  // --- Porbo Publisher Handlers ---
-  const resetPorboForm = (nextNum?: number) => {
-    setEditingPorboId(null);
-    setPorboNumber(nextNum ?? (selectedBook?.porbos.length ?? 0) + 1);
-    setPorboTitle('');
-    setPorboSubtitle('');
-    setPorboSummary('');
-    setRawStoryText('');
-    setPages([]);
-    setPorboAudioUrl('');
-    setPorboAudioDuration(0);
-    setAudioSourceLabel('');
-    setPorboPublished(true);
-  };
-
-  const startEditPorbo = (p: FirestorePorboDoc) => {
-    setEditingPorboId(p.id);
-    setPorboNumber(p.porboNumber);
-    setPorboTitle(p.title);
-    setPorboSubtitle(p.subtitle);
-    setPorboSummary(p.summary);
-    setPages(p.pages);
-    setRawStoryText(
-      p.pages
-        .map((pg) => pg.segments.map((s) => s.text).join(' '))
-        .join('\n\n---\n\n')
-    );
-    setPorboAudioUrl(p.audioUrl);
-    setPorboAudioDuration(p.audioDuration);
-    setAudioSourceLabel(p.audioUrl ? 'সংরক্ষিত Cloudinary অডিও' : '');
-    setPorboPublished(p.published);
-    setActiveTab('publisher');
-  };
-
-  const handleAutoSplitPages = () => {
-    setStudioNotice(null);
-    const generated = splitBengaliTextIntoPages(rawStoryText, porboNumber, 4);
-    if (generated.length === 0) {
-      setStudioNotice({
+  // --- Porbo 1-Click Manual Audio Upload (Drag & Drop or Picker) ---
+  const handleManualAudioForPorbo = async (
+    book: AdminBookRecord,
+    porbo: FirestorePorboDoc,
+    file: File
+  ) => {
+    if (!user || !authorized) return;
+    const lowerName = file.name.toLowerCase();
+    const isValidAudio =
+      file.type.startsWith('audio/') ||
+      file.type === 'video/mp4' ||
+      /\.(mp3|wav|m4a|ogg|aac|flac|webm)$/.test(lowerName);
+    if (!isValidAudio) {
+      setBanner({
         type: 'error',
-        text: 'পৃষ্ঠা তৈরির জন্য আগে বাংলা গল্পের পাঠ্য পেস্ট করুন।',
+        text: 'দয়া করে বৈধ অডিও ফাইল (.mp3, .wav, .m4a) নির্বাচন করুন।',
       });
       return;
     }
-    const synced =
-      porboAudioDuration > 0
-        ? recalculatePageTimestampsForDuration(generated, porboAudioDuration)
-        : generated;
-    setPages(synced);
-    setStudioNotice({
-      type: 'success',
-      text: `গল্পটি স্বয়ংক্রিয়ভাবে ${toBengaliDigits(synced.length)}টি সচিত্র পৃষ্ঠায় বিভক্ত হয়েছে।`,
-    });
-  };
 
-  const handlePageImageUpload = async (
-    pageIndex: number,
-    file: File | undefined
-  ) => {
-    if (!file) return;
-    setStudioNotice(null);
-    setPageUploadPct((prev) => ({ ...prev, [pageIndex]: 5 }));
+    setBanner(null);
+    setPorboUploadProgress((prev) => ({
+      ...prev,
+      [porbo.id]: { percent: 8, stageBn: 'Cloudinary-তে অডিও আপলোড হচ্ছে...' },
+    }));
+
     try {
-      const uploaded = await uploadImageToCloudinary(file, {
-        folder: 'puthighor/pages',
-        onProgress: (pct) =>
-          setPageUploadPct((prev) => ({ ...prev, [pageIndex]: pct })),
-      });
-      setPages((prev) =>
-        prev.map((pg, idx) =>
-          idx === pageIndex
-            ? {
-                ...pg,
-                illustration: {
-                  ...pg.illustration,
-                  imageUrl: uploaded.secureUrl,
-                },
-              }
-            : pg
-        )
-      );
-      setStudioNotice({
-        type: 'success',
-        text: `পৃষ্ঠা ${toBengaliDigits(pageIndex + 1)}-এর চিত্র Cloudinary-তে আপলোড হয়েছে।`,
-      });
-    } catch (err) {
-      setStudioNotice({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'পৃষ্ঠার ছবি আপলোড ব্যর্থ হয়েছে।',
-      });
-    } finally {
-      setPageUploadPct((prev) => {
-        const copy = { ...prev };
-        delete copy[pageIndex];
-        return copy;
-      });
-    }
-  };
+      const [uploaded, measuredLocalDuration] = await Promise.all([
+        uploadAudioToCloudinary(file, {
+          folder: 'puthighor/audio',
+          fileName: file.name,
+          onProgress: (pct) => {
+            setPorboUploadProgress((prev) => ({
+              ...prev,
+              [porbo.id]: {
+                percent: Math.min(88, Math.max(10, Math.round(pct * 0.88))),
+                stageBn: `Cloudinary আপলোড হচ্ছে (${toBengaliDigits(pct)}%)...`,
+              },
+            }));
+          },
+        }),
+        measureLocalAudioDuration(file),
+      ]);
 
-  const ensurePagesReady = (): BookPage[] => {
-    if (pages.length > 0) return pages;
-    const auto = splitBengaliTextIntoPages(rawStoryText, porboNumber, 4);
-    if (auto.length > 0) {
-      setPages(auto);
-      return auto;
-    }
-    return [];
-  };
-
-  const applyUploadedAudioAndSync = (
-    secureUrl: string,
-    durationSec: number,
-    label: string,
-    basePages: BookPage[]
-  ) => {
-    const safeDur = Math.max(1, Number(durationSec.toFixed(2)));
-    setPorboAudioUrl(secureUrl);
-    setPorboAudioDuration(safeDur);
-    setAudioSourceLabel(label);
-    if (basePages.length > 0) {
-      setPages(recalculatePageTimestampsForDuration(basePages, safeDur));
-    }
-  };
-
-  /** Option A: Upload DeeVox or local MP3/WAV directly to Cloudinary */
-  const handleDeeVoxAudioUpload = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    const currentPages = ensurePagesReady();
-    setStudioNotice(null);
-    setAudioWorkingState('DeeVox / MP3 অডিও Cloudinary-তে আপলোড হচ্ছে...');
-    setAudioUploadPct(5);
-    try {
-      const localDur = await measureAudioBlobDuration(file);
-      const uploaded = await uploadAudioToCloudinary(file, {
-        folder: 'puthighor/audio',
-        fileName: file.name,
-        onProgress: (pct) => setAudioUploadPct(pct),
-      });
       const finalDuration =
-        uploaded.duration > 0 ? uploaded.duration : localDur || 30;
-      applyUploadedAudioAndSync(
-        uploaded.secureUrl,
-        finalDuration,
-        `DeeVox / MP3: ${file.name}`,
-        currentPages
-      );
-      setStudioNotice({
-        type: 'success',
-        text: `অডিও Cloudinary-তে স্থায়ীভাবে আপলোড হয়েছে (${formatBengaliTime(finalDuration)}) এবং সকল বাক্যের টাইমস্ট্যাম্প সিঙ্ক করা হয়েছে।`,
-      });
-    } catch (err) {
-      setStudioNotice({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'অডিও আপলোড ব্যর্থ হয়েছে।',
-      });
-    } finally {
-      setAudioWorkingState(null);
-      setAudioUploadPct(null);
-    }
-  };
+        uploaded.duration > 0 ? uploaded.duration : measuredLocalDuration;
 
-  /** Optional .vtt / .srt subtitle import to refine timestamps */
-  const handleSubtitleImport = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    const currentPages = ensurePagesReady();
-    if (currentPages.length === 0) {
-      setStudioNotice({
-        type: 'error',
-        text: 'সাবটাইটেল প্রয়োগ করার আগে গল্পের পাঠ্য বিভক্ত করুন।',
-      });
-      return;
-    }
-    try {
-      const text = await file.text();
-      const { cues } = parseSubtitleFile(text, file.name);
-      if (cues.length === 0) {
-        throw new Error('বৈধ কোনো টাইমস্ট্যাম্প পাওয়া যায়নি।');
-      }
-      const totalSegs = currentPages.reduce((sum, p) => sum + p.segments.length, 0);
-      let cursor = 0;
-      const updated = currentPages.map((pg) => ({
-        ...pg,
-        segments: pg.segments.map((seg) => {
-          const cueIdx = Math.min(
-            cues.length - 1,
-            Math.floor((cursor / Math.max(1, totalSegs)) * cues.length)
-          );
-          cursor += 1;
-          const cue = cues[cueIdx];
-          return {
-            ...seg,
-            startTime: Number(cue.startTime.toFixed(2)),
-            endTime: Number(Math.max(cue.startTime + 0.3, cue.endTime).toFixed(2)),
-          };
-        }),
-      }));
-      const lastCueEnd = cues[cues.length - 1]?.endTime ?? porboAudioDuration;
-      setPages(updated);
-      if (lastCueEnd > porboAudioDuration) {
-        setPorboAudioDuration(Number(lastCueEnd.toFixed(2)));
-      }
-      setStudioNotice({
-        type: 'success',
-        text: `${file.name} থেকে ${toBengaliDigits(cues.length)}টি টাইমস্ট্যাম্প সিঙ্ক করা হয়েছে।`,
-      });
-    } catch (err) {
-      setStudioNotice({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'সাবটাইটেল পড়া যায়নি।',
-      });
-    }
-  };
-
-  /** Option B: Auto-generate emotional male Bengali audio via Gemini TTS -> Cloudinary */
-  const handleGenerateGeminiTtsToCloudinary = async () => {
-    const currentPages = ensurePagesReady();
-    if (currentPages.length === 0) {
-      setStudioNotice({
-        type: 'error',
-        text: 'অডিও তৈরি করার আগে বাংলা গল্পের পাঠ্য লিখুন বা পেস্ট করুন।',
-      });
-      return;
-    }
-
-    const fullText = currentPages
-      .flatMap((pg) => pg.segments.map((s) => s.text))
-      .join(' ');
-
-    setStudioNotice(null);
-    setAudioWorkingState('Gemini TTS দিয়ে আবেগঘন পুরুষ কণ্ঠে অডিও তৈরি হচ্ছে...');
-    setAudioUploadPct(null);
-    try {
-      const resp = await fetch('/api/gemini-tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          text: fullText,
-          voiceName: geminiVoice,
-          style:
-            'Deep, warm, emotionally expressive Bangladeshi Bengali male radio-drama storyteller with calm pacing and natural breath pauses',
-        }),
-      });
-
-      if (!resp.ok) {
-        const errJson = (await resp.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        throw new Error(
-          errJson.error || `Gemini TTS ত্রুটি (HTTP ${resp.status})`
-        );
-      }
-
-      const headerDur = Number(resp.headers.get('X-Audio-Duration') || '0');
-      const wavBlob = await resp.blob();
-      const measuredDur =
-        headerDur > 0 ? headerDur : await measureAudioBlobDuration(wavBlob);
-
-      setAudioWorkingState('তৈরিকৃত Gemini অডিও Cloudinary-তে আপলোড হচ্ছে...');
-      setAudioUploadPct(10);
-
-      const uploaded = await uploadAudioToCloudinary(wavBlob, {
-        folder: 'puthighor/audio',
-        fileName: `porbo-${porboNumber}-gemini-${geminiVoice.toLowerCase()}.wav`,
-        onProgress: (pct) => setAudioUploadPct(pct),
-      });
-
-      const finalDur =
-        uploaded.duration > 0 ? uploaded.duration : measuredDur || 25;
-      applyUploadedAudioAndSync(
-        uploaded.secureUrl,
-        finalDur,
-        `Gemini TTS (${geminiVoice}) → Cloudinary`,
-        currentPages
-      );
-      setStudioNotice({
-        type: 'success',
-        text: `Gemini TTS অডিও তৈরি হয়ে Cloudinary-তে সংরক্ষিত হয়েছে (${formatBengaliTime(finalDur)}) ও টাইমস্ট্যাম্প সিঙ্ক সম্পন্ন!`,
-      });
-    } catch (err) {
-      setStudioNotice({
-        type: 'error',
-        text:
-          err instanceof Error ? err.message : 'Gemini TTS অডিও তৈরি ব্যর্থ হয়েছে।',
-      });
-    } finally {
-      setAudioWorkingState(null);
-      setAudioUploadPct(null);
-    }
-  };
-
-  /** Option C: Free Unlimited HD Male Edge Neural MP3 -> Cloudinary */
-  const handleGenerateEdgeNeuralToCloudinary = async () => {
-    const currentPages = ensurePagesReady();
-    if (currentPages.length === 0) {
-      setStudioNotice({
-        type: 'error',
-        text: 'অডিও তৈরি করার আগে বাংলা গল্পের পাঠ্য লিখুন বা পেস্ট করুন।',
-      });
-      return;
-    }
-
-    const segmentsPayload = currentPages.flatMap((pg) =>
-      pg.segments.map((seg) => ({
-        id: seg.id,
-        text: seg.text,
-        mood: seg.mood ?? 'narration',
-      }))
-    );
-
-    setStudioNotice(null);
-    setAudioWorkingState(
-      `ফ্রি HD পুরুষ কণ্ঠ (${edgeVoice === 'bn-BD-PradeepNeural' ? 'Pradeep' : 'Bashkar'}) MP3 তৈরি হচ্ছে...`
-    );
-    setAudioUploadPct(null);
-    try {
-      const ttsRes = await fetch('/api/bengali-tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          voice: edgeVoice,
-          segments: segmentsPayload,
-        }),
-      });
-
-      if (!ttsRes.ok) {
-        const errJson = (await ttsRes.json().catch(() => ({}))) as {
-          error?: string;
-          details?: string;
-        };
-        throw new Error(
-          errJson.details || errJson.error || `Edge-TTS ত্রুটি (HTTP ${ttsRes.status})`
-        );
-      }
-
-      const data = (await ttsRes.json()) as {
-        audioUrl: string;
-        durationSec: number;
-        segmentTimings?: { id: string; startSec: number; endSec: number }[];
-      };
-
-      const mp3Res = await fetch(data.audioUrl);
-      if (!mp3Res.ok) {
-        throw new Error('তৈরিকৃত MP3 অডিও ডাউনলোড করা যায়নি।');
-      }
-      const mp3Blob = await mp3Res.blob();
-
-      setAudioWorkingState('HD 96kbps MP3 Cloudinary-তে স্থায়ীভাবে আপলোড হচ্ছে...');
-      setAudioUploadPct(10);
-
-      const uploaded = await uploadAudioToCloudinary(mp3Blob, {
-        folder: 'puthighor/audio',
-        fileName: `porbo-${porboNumber}-${edgeVoice.toLowerCase()}.mp3`,
-        onProgress: (pct) => setAudioUploadPct(pct),
-      });
-
-      const finalDur =
-        uploaded.duration > 0 ? uploaded.duration : data.durationSec || 25;
-
-      // Apply exact neural segment timings if returned!
-      let syncedPages = currentPages;
-      if (data.segmentTimings && data.segmentTimings.length > 0) {
-        const timingMap = new Map(
-          data.segmentTimings.map((t) => [t.id, t] as const)
-        );
-        syncedPages = currentPages.map((pg) => ({
-          ...pg,
-          segments: pg.segments.map((seg) => {
-            const exact = timingMap.get(seg.id);
-            return exact
-              ? {
-                  ...seg,
-                  startTime: Number(exact.startSec.toFixed(2)),
-                  endTime: Number(exact.endSec.toFixed(2)),
-                }
-              : seg;
-          }),
-        }));
-      } else {
-        syncedPages = recalculatePageTimestampsForDuration(currentPages, finalDur);
-      }
-
-      setPorboAudioUrl(uploaded.secureUrl);
-      setPorboAudioDuration(Number(finalDur.toFixed(2)));
-      setAudioSourceLabel(
-        `HD Neural (${edgeVoice === 'bn-BD-PradeepNeural' ? 'Pradeep' : 'Bashkar'}) → Cloudinary`
-      );
-      setPages(syncedPages);
-
-      setStudioNotice({
-        type: 'success',
-        text: `ফ্রি HD MP3 তৈরি হয়ে Cloudinary-তে আপলোড হয়েছে (${formatBengaliTime(finalDur)}) ও নিখুঁত বাক্য-টাইমস্ট্যাম্প সিঙ্ক সম্পন্ন!`,
-      });
-    } catch (err) {
-      setStudioNotice({
-        type: 'error',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'HD Neural MP3 তৈরি বা আপলোড ব্যর্থ হয়েছে।',
-      });
-    } finally {
-      setAudioWorkingState(null);
-      setAudioUploadPct(null);
-    }
-  };
-
-  /** Final One-Click Publish to Firestore */
-  const handlePublishPorbo = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!user || !selectedBook) {
-      setStudioNotice({
-        type: 'error',
-        text: 'অনুগ্রহ করে প্রথমে একটি বই নির্বাচন বা তৈরি করুন।',
-      });
-      return;
-    }
-    const finalPages = ensurePagesReady();
-    if (finalPages.length === 0) {
-      setStudioNotice({
-        type: 'error',
-        text: 'পর্বের পাঠ্য পেস্ট করে পৃষ্ঠায় বিভক্ত করুন।',
-      });
-      return;
-    }
-
-    setStudioNotice(null);
-    setPublishingPorbo(true);
-    try {
-      const syncedPages =
-        porboAudioDuration > 0
-          ? finalPages
-          : recalculatePageTimestampsForDuration(
-              finalPages,
-              finalPages[finalPages.length - 1]?.segments[
-                finalPages[finalPages.length - 1].segments.length - 1
-              ]?.endTime ?? 30
-            );
-
-      const newCount = editingPorboId
-        ? selectedBook.porbos.length
-        : selectedBook.porbos.length + 1;
-
-      const publishedPorboId = await publishPorboToFirestore(
-        selectedBook.id,
-        {
-          id: editingPorboId ?? undefined,
-          porboNumber,
-          title: porboTitle || `পর্ব ${toBengaliDigits(porboNumber)}`,
-          subtitle: porboSubtitle,
-          summary: porboSummary,
-          audioUrl: porboAudioUrl,
-          audioDuration: porboAudioDuration,
-          pages: syncedPages,
-          published: porboPublished,
+      setPorboUploadProgress((prev) => ({
+        ...prev,
+        [porbo.id]: {
+          percent: 94,
+          stageBn: 'টাইমস্ট্যাম্প সিঙ্ক ও Firestore-এ সেভ হচ্ছে...',
         },
-        newCount,
+      }));
+
+      const syncedPages =
+        finalDuration > 0
+          ? recalculatePageTimestampsForDuration(porbo.pages, finalDuration)
+          : porbo.pages;
+
+      await publishPorboToFirestore(
+        book.id,
+        {
+          id: porbo.id,
+          porboNumber: porbo.porboNumber,
+          title: porbo.title,
+          subtitle: porbo.subtitle,
+          summary: porbo.summary,
+          audioUrl: uploaded.secureUrl,
+          audioDuration: finalDuration,
+          pages: syncedPages,
+          published: porbo.published,
+        },
+        book.porbos.length,
         user
       );
 
-      await loadAdminCatalog();
+      await loadBooks();
       await onCatalogUpdated();
-
-      setStudioNotice({
+      setBanner({
         type: 'success',
-        text: `পর্ব ${toBengaliDigits(porboNumber)} সফলভাবে Firestore-এ প্রকাশিত হয়েছে! পাঠকেরা এখন জিরো-কস্ট Cloudinary অডিওসহ পড়তে ও শুনতে পারবেন।`,
+        text: `পর্ব ${toBengaliDigits(porbo.porboNumber)} (${porbo.title})-এ অডিও সফলভাবে যুক্ত ও সিঙ্ক হয়েছে!`,
       });
-      resetPorboForm(newCount + 1);
-
-      if (onOpenPublishedBook && !editingPorboId) {
-        // Keep studio open so admin sees confirmation, or let them click open
-        void publishedPorboId;
-      }
     } catch (err) {
-      setStudioNotice({
+      setBanner({
         type: 'error',
-        text:
-          err instanceof Error
-            ? err.message.slice(0, 220)
-            : 'পর্ব প্রকাশ করা যায়নি।',
+        text: extractFriendlyError(err),
       });
     } finally {
-      setPublishingPorbo(false);
+      setPorboUploadProgress((prev) => {
+        const next = { ...prev };
+        delete next[porbo.id];
+        return next;
+      });
+    }
+  };
+
+  const handlePorboDrop = (
+    e: DragEvent<HTMLDivElement>,
+    book: AdminBookRecord,
+    porbo: FirestorePorboDoc
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragOverPorboId(null);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      void handleManualAudioForPorbo(book, porbo, file);
+    }
+  };
+
+  // --- Porbo 1-Click DeeVox Auto-Record ---
+  const handleAutoRecordSinglePorbo = async (
+    book: AdminBookRecord,
+    porbo: FirestorePorboDoc
+  ) => {
+    if (!user || !authorized || isAnyAudioJobRunning) return;
+
+    const controller = new AbortController();
+    singleAbortRef.current = controller;
+    setRecordingPorboId(porbo.id);
+    setRecordingProgress({
+      currentChunk: 0,
+      totalChunks: 1,
+      percent: 4,
+      stageBn: 'DeeVox অটো-রেকর্ডিং শুরু হচ্ছে...',
+    });
+    setBanner(null);
+
+    try {
+      await autoRecordAndPublishPorbo({
+        bookId: book.id,
+        porbo: {
+          id: porbo.id,
+          porboNumber: porbo.porboNumber,
+          title: porbo.title,
+          subtitle: porbo.subtitle,
+          summary: porbo.summary,
+          pages: porbo.pages,
+          published: porbo.published,
+        },
+        newTotalPorbos: book.porbos.length,
+        user,
+        options: deevoxOptions,
+        onProgress: (prog) => setRecordingProgress(prog),
+        signal: controller.signal,
+      });
+
+      await loadBooks();
+      await onCatalogUpdated();
+      setBanner({
+        type: 'success',
+        text: `পর্ব ${toBengaliDigits(porbo.porboNumber)} (${porbo.title})-এর DeeVox অডিও রেকর্ড, আপলোড এবং সিঙ্ক সম্পন্ন হয়েছে!`,
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: extractFriendlyError(err),
+      });
+    } finally {
+      singleAbortRef.current = null;
+      setRecordingPorboId(null);
+      setRecordingProgress(null);
+    }
+  };
+
+  // --- Batch Auto-Record ALL Missing Porbos in Selected Book ---
+  const handleBatchAutoRecordMissing = async () => {
+    if (!user || !authorized || !selectedBook || isAnyAudioJobRunning) return;
+    const targets = selectedBook.porbos.filter((p) => !p.audioUrl?.trim());
+    if (targets.length === 0) {
+      setBanner({
+        type: 'info',
+        text: 'এই বইয়ের প্রতিটি পর্বেই আগে থেকেই অডিও যুক্ত আছে।',
+      });
+      return;
+    }
+
+    const controller = new AbortController();
+    batchAbortRef.current = controller;
+    setBatchRunning(true);
+    setBanner(null);
+
+    let completedCount = 0;
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        if (controller.signal.aborted) {
+          throw new Error('ব্যাচ অটো-রেকর্ডিং বাতিল করা হয়েছে।');
+        }
+        const porbo = targets[i];
+        setBatchStatus({
+          currentIndex: i + 1,
+          totalCount: targets.length,
+          currentPorboTitle: `পর্ব ${toBengaliDigits(porbo.porboNumber)}: ${porbo.title}`,
+          porboProgress: {
+            currentChunk: 0,
+            totalChunks: 1,
+            percent: 2,
+            stageBn: 'প্রস্তুত হচ্ছে...',
+          },
+        });
+
+        await autoRecordAndPublishPorbo({
+          bookId: selectedBook.id,
+          porbo: {
+            id: porbo.id,
+            porboNumber: porbo.porboNumber,
+            title: porbo.title,
+            subtitle: porbo.subtitle,
+            summary: porbo.summary,
+            pages: porbo.pages,
+            published: porbo.published,
+          },
+          newTotalPorbos: selectedBook.porbos.length,
+          user,
+          options: deevoxOptions,
+          onProgress: (prog) => {
+            setBatchStatus((prev) =>
+              prev ? { ...prev, porboProgress: prog } : prev
+            );
+          },
+          signal: controller.signal,
+        });
+
+        completedCount += 1;
+        await loadBooks();
+      }
+
+      await onCatalogUpdated();
+      setBanner({
+        type: 'success',
+        text: `ব্যাচ সম্পন্ন! মোট ${toBengaliDigits(completedCount)}টি পর্বে DeeVox অডিও স্বয়ংক্রিয়ভাবে যুক্ত ও প্রকাশিত হয়েছে।`,
+      });
+    } catch (err) {
+      if (completedCount > 0) {
+        await loadBooks();
+        await onCatalogUpdated();
+      }
+      setBanner({
+        type: 'error',
+        text: `${extractFriendlyError(err)}${completedCount > 0 ? ` (${toBengaliDigits(completedCount)}টি পর্ব ইতিমধ্যেই সেভ হয়েছে)` : ''}`,
+      });
+    } finally {
+      batchAbortRef.current = null;
+      setBatchRunning(false);
+      setBatchStatus(null);
     }
   };
 
   const handleDeletePorbo = async (book: AdminBookRecord, porboId: string) => {
-    setStudioNotice(null);
+    if (!authorized) return;
+    setDeletingBusy(true);
+    setBanner(null);
     try {
       await deletePorboFromFirestore(
         book.id,
@@ -978,1516 +814,1770 @@ export const AdminCreatorStudio: React.FC<AdminCreatorStudioProps> = ({
         Math.max(0, book.porbos.length - 1)
       );
       setConfirmDeletePorboId(null);
-      await loadAdminCatalog();
+      await loadBooks();
       await onCatalogUpdated();
-      setStudioNotice({
+      setBanner({
         type: 'success',
-        text: 'পর্বটি Firestore থেকে মুছে ফেলা হয়েছে।',
+        text: 'পর্বটি মুছে ফেলা হয়েছে।',
       });
     } catch (err) {
-      setStudioNotice({
+      setBanner({
         type: 'error',
-        text: err instanceof Error ? err.message : 'পর্ব মুছা যায়নি।',
-      });
-    }
-  };
-
-  // --- Settings Handlers ---
-  const handleSaveCloudinarySettings = (e: React.FormEvent) => {
-    e.preventDefault();
-    saveStoredCloudinaryConfig({
-      cloudName: cloudNameInput,
-      uploadPreset: uploadPresetInput,
-    });
-    setCloudTestResult({
-      ok: true,
-      message: 'Cloudinary কনফিগারেশন ব্রাউজারে সংরক্ষিত হয়েছে।',
-    });
-  };
-
-  const handleTestCloudinary = async () => {
-    setCloudTestLoading(true);
-    setCloudTestResult(null);
-    try {
-      const res = await testCloudinaryConnection({
-        cloudName: cloudNameInput,
-        uploadPreset: uploadPresetInput,
-      });
-      saveStoredCloudinaryConfig({
-        cloudName: cloudNameInput,
-        uploadPreset: uploadPresetInput,
-      });
-      setCloudTestResult({
-        ok: true,
-        message: `Cloudinary সংযোগ সফল! পরীক্ষামূলক আপলোড URL: ${res.secureUrl}`,
-      });
-    } catch (err) {
-      setCloudTestResult({
-        ok: false,
-        message: err instanceof Error ? err.message : 'Cloudinary পরীক্ষা ব্যর্থ হয়েছে।',
+        text: extractFriendlyError(err),
       });
     } finally {
-      setCloudTestLoading(false);
+      setDeletingBusy(false);
     }
   };
 
-  const handleRetestFirebase = async () => {
-    setCheckingFb(true);
-    await testConnection();
-    setFbStatus(getFirebaseRuntimeStatus());
-    setCheckingFb(false);
+  // --- Text Builder Helpers ---
+  const openTextBuilderForNewPorbo = (book?: AdminBookRecord) => {
+    const target = book ?? selectedBook;
+    const nextNum = target
+      ? Math.max(0, ...target.porbos.map((p) => p.porboNumber)) + 1
+      : 1;
+    setBuilderBookId(target?.id ?? books[0]?.id ?? '');
+    setBuilderEditingPorboId(null);
+    setBuilderPorboNumber(nextNum);
+    setBuilderPorboTitle('');
+    setBuilderPorboSubtitle('');
+    setBuilderPorboSummary('');
+    setBuilderRawText('');
+    setBuilderPageImages({});
+    setBuilderManualFile(null);
+    setBuilderExistingAudioUrl('');
+    setBuilderExistingDuration(0);
+    setBuilderAutoRecord(true);
+    setActiveTab('text-builder');
   };
 
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="অ্যাডমিন ক্রিয়েটর স্টুডিও"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 sm:p-5 backdrop-blur-sm"
-    >
-      <div className="flex h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-[8px] border border-[#E5B869]/35 bg-[#1B120C] text-[#FAF0DE] shadow-2xl">
-        {/* Studio Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-[#E5B869]/20 bg-[#251810] px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[4px] border border-[#E5B869]/40 bg-[#3A2214] text-[#F1C97A]">
-              <Wand2 className="h-4.5 w-4.5" />
-            </span>
-            <div className="min-w-0">
-              <h2 className="font-literary text-base sm:text-lg font-bold text-[#FAF0DE] truncate">
-                পুঁথিঘর — অ্যাডমিন ক্রিয়েটর স্টুডিও
-              </h2>
-              <p className="text-[11px] text-[#C8AE8A] truncate">
-                Firebase Spark (Firestore + Auth) • Cloudinary জিরো-কস্ট অডিও ও চিত্র হোস্টিং
-              </p>
+  const openTextBuilderForEdit = (
+    book: AdminBookRecord,
+    porbo: FirestorePorboDoc
+  ) => {
+    setBuilderBookId(book.id);
+    setBuilderEditingPorboId(porbo.id);
+    setBuilderPorboNumber(porbo.porboNumber);
+    setBuilderPorboTitle(porbo.title);
+    setBuilderPorboSubtitle(porbo.subtitle);
+    setBuilderPorboSummary(porbo.summary);
+    setBuilderRawText(porboToRawText(porbo));
+    const imgMap: Record<number, string> = {};
+    porbo.pages.forEach((pg, idx) => {
+      if (pg.illustration.imageUrl) {
+        imgMap[idx] = pg.illustration.imageUrl;
+      }
+    });
+    setBuilderPageImages(imgMap);
+    setBuilderManualFile(null);
+    setBuilderExistingAudioUrl(porbo.audioUrl || '');
+    setBuilderExistingDuration(porbo.audioDuration || 0);
+    setBuilderAutoRecord(!porbo.audioUrl);
+    setActiveTab('text-builder');
+  };
+
+  const handleBuilderPageImageUpload = async (
+    pageIdx: number,
+    file: File | undefined
+  ) => {
+    if (!file) return;
+    setBuilderPageUploading(pageIdx);
+    try {
+      const res = await uploadImageToCloudinary(file, {
+        folder: 'puthighor/illustrations',
+      });
+      setBuilderPageImages((prev) => ({ ...prev, [pageIdx]: res.secureUrl }));
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: extractFriendlyError(err),
+      });
+    } finally {
+      setBuilderPageUploading(null);
+    }
+  };
+
+  const handlePublishFromBuilder = async (mode: 'auto-or-manual' | 'text-only') => {
+    if (!user || !authorized || isAnyAudioJobRunning) return;
+
+    const targetBook = books.find((b) => b.id === builderBookId);
+    if (!targetBook) {
+      setBanner({
+        type: 'error',
+        text: 'অনুগ্রহ করে প্রথমে একটি বই নির্বাচন করুন (অথবা নতুন বই তৈরি করুন)।',
+      });
+      return;
+    }
+    if (!builderPorboTitle.trim()) {
+      setBanner({
+        type: 'error',
+        text: 'পর্বের শিরোনাম লিখুন।',
+      });
+      return;
+    }
+    if (builderPreviewPages.length === 0) {
+      setBanner({
+        type: 'error',
+        text: 'গল্পের বাংলা পাঠ্য লিখুন বা পেস্ট করুন।',
+      });
+      return;
+    }
+
+    const isUpdate = Boolean(builderEditingPorboId);
+    const nextTotalPorbos = isUpdate
+      ? targetBook.porbos.length
+      : targetBook.porbos.length + 1;
+
+    setBuilderPublishing(true);
+    setBanner(null);
+
+    const controller = new AbortController();
+    builderAbortRef.current = controller;
+
+    try {
+      let publishedPorboId: string;
+
+      if (mode === 'auto-or-manual' && builderManualFile) {
+        // Admin attached a manual MP3/WAV file right in Text Builder
+        setBuilderProgress({
+          currentChunk: 1,
+          totalChunks: 1,
+          percent: 15,
+          stageBn: 'আপনার অডিও ফাইল Cloudinary-তে আপলোড হচ্ছে...',
+        });
+
+        const [uploaded, localDur] = await Promise.all([
+          uploadAudioToCloudinary(builderManualFile, {
+            folder: 'puthighor/audio',
+            fileName: builderManualFile.name,
+            onProgress: (pct) => {
+              setBuilderProgress({
+                currentChunk: 1,
+                totalChunks: 1,
+                percent: Math.min(88, Math.max(15, Math.round(pct * 0.88))),
+                stageBn: `Cloudinary আপলোড হচ্ছে (${toBengaliDigits(pct)}%)...`,
+              });
+            },
+          }),
+          measureLocalAudioDuration(builderManualFile),
+        ]);
+
+        const finalDur = uploaded.duration > 0 ? uploaded.duration : localDur;
+        const syncedPages =
+          finalDur > 0
+            ? recalculatePageTimestampsForDuration(builderPreviewPages, finalDur)
+            : builderPreviewPages;
+
+        setBuilderProgress({
+          currentChunk: 1,
+          totalChunks: 1,
+          percent: 95,
+          stageBn: 'Firestore-এ পর্ব সেভ হচ্ছে...',
+        });
+
+        publishedPorboId = await publishPorboToFirestore(
+          targetBook.id,
+          {
+            id: builderEditingPorboId ?? undefined,
+            porboNumber: builderPorboNumber,
+            title: builderPorboTitle,
+            subtitle: builderPorboSubtitle,
+            summary: builderPorboSummary,
+            audioUrl: uploaded.secureUrl,
+            audioDuration: finalDur,
+            pages: syncedPages,
+            published: true,
+          },
+          nextTotalPorbos,
+          user
+        );
+      } else if (mode === 'auto-or-manual' && builderAutoRecord) {
+        // Full 1-click DeeVox auto-record + Cloudinary + Timestamp sync + Firestore publish
+        setBuilderProgress({
+          currentChunk: 0,
+          totalChunks: Math.max(1, builderChunkCount),
+          percent: 4,
+          stageBn: 'DeeVox অটো-রেকর্ডিং শুরু হচ্ছে...',
+        });
+
+        const res = await autoRecordAndPublishPorbo({
+          bookId: targetBook.id,
+          porbo: {
+            id: builderEditingPorboId ?? undefined,
+            porboNumber: builderPorboNumber,
+            title: builderPorboTitle,
+            subtitle: builderPorboSubtitle,
+            summary: builderPorboSummary,
+            pages: builderPreviewPages,
+            published: true,
+          },
+          newTotalPorbos: nextTotalPorbos,
+          user,
+          options: deevoxOptions,
+          onProgress: (prog) => setBuilderProgress(prog),
+          signal: controller.signal,
+        });
+        publishedPorboId = res.porboId;
+      } else {
+        // Save text only (preserve existing audioUrl if editing)
+        setBuilderProgress({
+          currentChunk: 1,
+          totalChunks: 1,
+          percent: 65,
+          stageBn: 'Firestore-এ পর্বের পাঠ্য সেভ হচ্ছে...',
+        });
+
+        const pagesToSave =
+          builderExistingAudioUrl && builderExistingDuration > 0
+            ? recalculatePageTimestampsForDuration(
+                builderPreviewPages,
+                builderExistingDuration
+              )
+            : builderPreviewPages;
+
+        publishedPorboId = await publishPorboToFirestore(
+          targetBook.id,
+          {
+            id: builderEditingPorboId ?? undefined,
+            porboNumber: builderPorboNumber,
+            title: builderPorboTitle,
+            subtitle: builderPorboSubtitle,
+            summary: builderPorboSummary,
+            audioUrl: builderExistingAudioUrl,
+            audioDuration: builderExistingDuration,
+            pages: pagesToSave,
+            published: true,
+          },
+          nextTotalPorbos,
+          user
+        );
+      }
+
+      await loadBooks();
+      await onCatalogUpdated();
+      setSelectedBookId(targetBook.id);
+      setBuilderEditingPorboId(publishedPorboId);
+      setBuilderManualFile(null);
+      setActiveTab('audio-manager');
+      setBanner({
+        type: 'success',
+        text:
+          mode === 'auto-or-manual' && (builderAutoRecord || builderManualFile)
+            ? `পর্ব ${toBengaliDigits(builderPorboNumber)} (${builderPorboTitle}) অডিওসহ সফলভাবে পাবলিশ হয়েছে!`
+            : `পর্ব ${toBengaliDigits(builderPorboNumber)} (${builderPorboTitle})-এর পাঠ্য সেভ হয়েছে।`,
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: extractFriendlyError(err),
+      });
+    } finally {
+      builderAbortRef.current = null;
+      setBuilderPublishing(false);
+      setBuilderProgress(null);
+    }
+  };
+
+  // --- Shared Top Portal Header ---
+  const renderPortalHeader = () => (
+    <header className="sticky top-0 z-30 border-b border-[#E5B869]/20 bg-[#1B110B]/95 backdrop-blur-md">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={onBackToSite}
+            className="inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-[#E5B869]/30 bg-[#2A1B12] px-3 text-xs sm:text-sm font-medium text-[#FAF0DE] hover:border-[#E5B869] hover:text-[#F5CC7B] transition-colors cursor-pointer shrink-0"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>মূল ওয়েবসাইটে ফিরুন</span>
+          </button>
+
+          <div className="min-w-0 hidden sm:block">
+            <div className="flex items-center gap-2">
+              <span className="font-literary text-lg font-bold text-[#FAF0DE] truncate">
+                পুঁথিঘর
+              </span>
+              <span className="rounded-[3px] border border-[#E5B869]/35 bg-[#E5B869]/10 px-2 py-0.5 text-[11px] font-medium text-[#E5B869]">
+                সুপার অ্যাডমিন পোর্টাল
+              </span>
             </div>
           </div>
+        </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {user && (
-              <div className="hidden sm:flex items-center gap-2 rounded-[4px] border border-[#E5B869]/20 bg-[#1B120C] px-2.5 py-1 text-[11px]">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                <span className="max-w-[160px] truncate text-[#EADBC4]">
-                  {user.email}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  title="সাইন আউট"
-                  className="text-[#C8AE8A] hover:text-amber-300 cursor-pointer"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {user && (
+            <>
+              <span className="hidden md:inline-block max-w-[220px] truncate rounded-[4px] border border-[#E5B869]/20 bg-[#25170F] px-2.5 py-1 text-xs text-[#D8C5A8]">
+                {user.email}
+              </span>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-[#E5B869]/25 bg-[#2A1B12] px-3 text-xs font-medium text-[#FAF0DE] hover:border-red-400/60 hover:text-red-200 transition-colors cursor-pointer"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>লগআউট</span>
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+
+  // --- Gate 1: Auth loading ---
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#150E09] text-[#FAF0DE]">
+        {renderPortalHeader()}
+        <main className="flex min-h-[calc(100vh-64px)] items-center justify-center p-6">
+          <div className="flex flex-col items-center gap-3 text-[#D8C5A8]">
+            <Loader2 className="h-7 w-7 animate-spin text-[#E5B869]" />
+            <p className="text-sm">অ্যাডমিন সেশন যাচাই করা হচ্ছে...</p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  // --- Gate 2: Not signed in — Centered Bangla Super Admin Login Card ---
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-[#150E09] text-[#FAF0DE]">
+        {renderPortalHeader()}
+        <main className="flex min-h-[calc(100vh-64px)] items-center justify-center px-4 py-10">
+          <div className="w-full max-w-md rounded-[6px] border border-[#E5B869]/25 bg-[#1F140D] p-6 sm:p-8 shadow-2xl">
+            <div className="mb-6 flex flex-col items-center text-center">
+              <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-[6px] border border-[#E5B869]/35 bg-[#2D1D13] text-[#E5B869]">
+                <Lock className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <h1 className="font-literary text-2xl font-bold text-[#FAF0DE]">
+                সুপার অ্যাডমিন লগইন
+              </h1>
+              <p className="mt-1.5 text-xs sm:text-sm text-[#CBB799]">
+                শুধুমাত্র অনুমোদিত সুপার অ্যাডমিন ইমেইল দিয়েই বই ও অডিও পরিচালনা করা যাবে।
+              </p>
+            </div>
+
+            {authError && (
+              <div className="mb-4 flex items-start gap-2 rounded-[4px] border border-red-400/40 bg-red-950/50 p-3 text-xs text-red-200">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-300" />
+                <span>{authError}</span>
               </div>
             )}
 
             <button
               type="button"
-              onClick={onClose}
-              aria-label="বন্ধ করুন"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-[4px] border border-[#E5B869]/25 bg-[#1B120C] text-[#D6C2A5] hover:border-[#E5B869] hover:text-[#FAF0DE] cursor-pointer"
+              disabled={authBusy}
+              onClick={handleGoogleSignIn}
+              className="flex h-11 w-full items-center justify-center gap-2.5 rounded-[4px] bg-[#E5B869] px-4 text-sm font-semibold text-[#1B110B] hover:bg-[#F1C97D] disabled:opacity-60 transition-colors cursor-pointer"
             >
-              <X className="h-4 w-4" />
+              {authBusy ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Sparkles className="h-4 w-4" aria-hidden="true" />
+              )}
+              <span>Google দিয়ে অ্যাডমিন লগইন</span>
+            </button>
+
+            <div className="mt-5 border-t border-[#E5B869]/15 pt-4 text-center">
+              <button
+                type="button"
+                onClick={() => setShowEmailLogin((v) => !v)}
+                className="text-xs font-medium text-[#CBB799] underline-offset-4 hover:text-[#E5B869] hover:underline cursor-pointer"
+              >
+                {showEmailLogin
+                  ? 'ইমেইল ফর্ম লুকান'
+                  : 'ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন'}
+              </button>
+            </div>
+
+            {showEmailLogin && (
+              <form onSubmit={handleEmailSignIn} className="mt-4 space-y-3">
+                <div>
+                  <label className="mb-1 block text-xs text-[#D8C5A8]">
+                    অ্যাডমিন ইমেইল
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={emailInput}
+                    onChange={(e) => setEmailInput(e.target.value)}
+                    placeholder="admin@example.com"
+                    className="h-10 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-sm text-[#FAF0DE] placeholder:text-[#7D6852] focus:border-[#E5B869] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-[#D8C5A8]">
+                    পাসওয়ার্ড
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    placeholder="••••••••"
+                    className="h-10 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-sm text-[#FAF0DE] placeholder:text-[#7D6852] focus:border-[#E5B869] focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="flex h-10 w-full items-center justify-center gap-2 rounded-[4px] border border-[#E5B869]/40 bg-[#2C1C12] text-sm font-medium text-[#FAF0DE] hover:border-[#E5B869] disabled:opacity-60 transition-colors cursor-pointer"
+                >
+                  {authBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+                  <span>ইমেইল দিয়ে প্রবেশ করুন</span>
+                </button>
+              </form>
+            )}
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  // --- Gate 3: Signed in with Non-Admin Email ---
+  if (!authorized) {
+    return (
+      <div className="min-h-screen bg-[#150E09] text-[#FAF0DE]">
+        {renderPortalHeader()}
+        <main className="flex min-h-[calc(100vh-64px)] items-center justify-center px-4 py-10">
+          <div className="w-full max-w-md rounded-[6px] border border-red-400/35 bg-[#1F140D] p-7 text-center shadow-2xl">
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-[6px] border border-red-400/35 bg-red-950/60 text-red-300">
+              <ShieldAlert className="h-6 w-6" aria-hidden="true" />
+            </div>
+            <h1 className="font-literary text-xl font-bold text-[#FAF0DE]">
+              দুঃখিত, এই ইমেইলে অ্যাডমিন অ্যাক্সেস নেই।
+            </h1>
+            <p className="mt-2 text-xs text-[#CBB799]">
+              বর্তমান লগইনকৃত ইমেইল:{' '}
+              <span className="font-medium text-[#FAF0DE]">
+                {user.email || 'অজানা'}
+              </span>
+            </p>
+            <p className="mt-1 text-[11px] text-[#9A846B]">
+              অনুমোদিত সুপার অ্যাডমিন অ্যাকাউন্ট দিয়ে পুনরায় লগইন করুন।
+            </p>
+            <div className="mt-6 flex items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="inline-flex h-10 items-center gap-2 rounded-[4px] bg-red-600/85 px-4 text-sm font-medium text-white hover:bg-red-600 transition-colors cursor-pointer"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+                <span>লগআউট</span>
+              </button>
+              <button
+                type="button"
+                onClick={onBackToSite}
+                className="inline-flex h-10 items-center gap-1.5 rounded-[4px] border border-[#E5B869]/30 bg-[#2A1B12] px-4 text-sm font-medium text-[#FAF0DE] hover:border-[#E5B869] transition-colors cursor-pointer"
+              >
+                <span>মূল ওয়েবসাইটে ফিরুন</span>
+              </button>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  // --- Authorized Super Admin Workspace ---
+  const allowedAdminCount = getAllowedAdminEmails().length;
+
+  return (
+    <div className="min-h-screen bg-[#150E09] text-[#FAF0DE]">
+      {renderPortalHeader()}
+
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        {/* Top 2-Tab Navigation Bar */}
+        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="inline-flex rounded-[5px] border border-[#E5B869]/25 bg-[#1F140D] p-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('audio-manager')}
+              className={`inline-flex items-center gap-2 rounded-[4px] px-4 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                activeTab === 'audio-manager'
+                  ? 'bg-[#E5B869] text-[#1B110B]'
+                  : 'text-[#D8C5A8] hover:text-[#FAF0DE]'
+              }`}
+            >
+              <Volume2 className="h-4 w-4" aria-hidden="true" />
+              <span>বই ও অডিও ম্যানেজার</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('text-builder')}
+              className={`inline-flex items-center gap-2 rounded-[4px] px-4 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                activeTab === 'text-builder'
+                  ? 'bg-[#E5B869] text-[#1B110B]'
+                  : 'text-[#D8C5A8] hover:text-[#FAF0DE]'
+              }`}
+            >
+              <FileText className="h-4 w-4" aria-hidden="true" />
+              <span>টেক্সট বিল্ডার (নতুন পর্ব)</span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void loadBooks()}
+              disabled={loadingBooks}
+              className="inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-[#E5B869]/25 bg-[#1F140D] px-3 text-xs font-medium text-[#D8C5A8] hover:border-[#E5B869] hover:text-[#FAF0DE] transition-colors cursor-pointer"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${loadingBooks ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>রিফ্রেশ</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleSeedDemoBooks}
+              disabled={seedingDemo || isAnyAudioJobRunning}
+              title={`Firestore-এ ডেমো বই যুক্ত করুন (${allowedAdminCount} অ্যাডমিন)`}
+              className="inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-[#E5B869]/30 bg-[#25180F] px-3 text-xs font-medium text-[#E5B869] hover:bg-[#312014] disabled:opacity-50 transition-colors cursor-pointer"
+            >
+              {seedingDemo ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Database className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>Seed Demo Books to Firestore</span>
             </button>
           </div>
         </div>
 
-        {/* Auth Gate OR Studio Body */}
-        {!authReady ? (
-          <div className="flex flex-1 items-center justify-center">
-            <Loader2 className="h-6 w-6 animate-spin text-[#E5B869]" />
-          </div>
-        ) : !isFirebaseConfigured ? (
-          <div className="flex flex-1 items-center justify-center p-6">
-            <div className="max-w-md rounded-[6px] border border-amber-500/35 bg-[#251810] p-6 text-center">
-              <AlertCircle className="mx-auto h-9 w-9 text-amber-400" />
-              <h3 className="font-literary mt-3 text-lg font-bold">
-                Firebase কনফিগারেশন পাওয়া যায়নি
-              </h3>
-              <p className="mt-2 text-xs leading-relaxed text-[#D6C2A5]">
-                ডেমো বইগুলো স্বয়ংক্রিয়ভাবে চলছে। অ্যাডমিন পাবলিশার ব্যবহার করতে
-                `.env` ফাইলে `VITE_FIREBASE_*` কনফিগারেশন যোগ করুন।
-              </p>
-            </div>
-          </div>
-        ) : !user ? (
-          /* Admin Login Screen */
-          <div className="flex flex-1 items-center justify-center overflow-y-auto p-5">
-            <div className="w-full max-w-md rounded-[8px] border border-[#E5B869]/25 bg-[#24170F] p-6 shadow-xl">
-              <div className="flex items-center gap-2.5 text-[#F1C97A]">
-                <Lock className="h-5 w-5" />
-                <h3 className="font-literary text-lg font-bold text-[#FAF0DE]">
-                  অ্যাডমিন লগইন প্রয়োজন
-                </h3>
-              </div>
-              <p className="mt-2 text-xs leading-relaxed text-[#D6C2A5]">
-                বই ও পর্ব প্রকাশ করতে আপনার অনুমোদিত অ্যাডমিন অ্যাকাউন্ট (
-                <span className="font-semibold text-[#F1C97A]">{adminEmail}</span>)
-                দিয়ে সাইন-ইন করুন।
-              </p>
-
-              {authError && (
-                <div className="mt-4 rounded-[4px] border border-red-500/40 bg-red-950/60 p-3 text-xs text-red-200">
-                  {authError}
-                </div>
+        {/* Status Feedback Banner */}
+        {banner && (
+          <div
+            role="status"
+            className={`mb-5 flex items-start justify-between gap-3 rounded-[5px] border px-4 py-3 text-xs sm:text-sm ${
+              banner.type === 'success'
+                ? 'border-emerald-500/40 bg-emerald-950/45 text-emerald-100'
+                : banner.type === 'error'
+                  ? 'border-red-400/45 bg-red-950/50 text-red-100'
+                  : 'border-[#E5B869]/40 bg-[#2A1C12] text-[#FAF0DE]'
+            }`}
+          >
+            <div className="flex items-start gap-2">
+              {banner.type === 'success' ? (
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+              ) : (
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
               )}
+              <span>{banner.text}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBanner(null)}
+              aria-label="বার্তা বন্ধ করুন"
+              className="text-current/70 hover:text-current cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
 
-              <button
-                type="button"
-                disabled={authLoading}
-                onClick={handleGoogleSignIn}
-                className="mt-5 flex w-full items-center justify-center gap-2.5 rounded-[5px] bg-[#E5B869] px-4 py-2.5 text-sm font-semibold text-[#1B120C] shadow-md hover:bg-[#F1C97A] disabled:opacity-60 transition-colors cursor-pointer"
-              >
-                {authLoading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <ShieldCheck className="h-4 w-4" />
-                )}
-                <span>Google অ্যাকাউন্ট দিয়ে সাইন-ইন করুন</span>
-              </button>
-
-              <div className="mt-4 border-t border-[#E5B869]/15 pt-4">
+        {/* ============================================================ */}
+        {/* TAB 1: বই ও অডিও ম্যানেজার (Book-by-Book Audio Manager)       */}
+        {/* ============================================================ */}
+        {activeTab === 'audio-manager' && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Left Column: Book List */}
+            <aside className="lg:col-span-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-literary text-base font-bold text-[#FAF0DE]">
+                  বইসমূহ ({toBengaliDigits(books.length)})
+                </h2>
                 <button
                   type="button"
-                  onClick={() => setShowEmailLogin((v) => !v)}
-                  className="text-xs font-medium text-[#C8AE8A] hover:text-[#F1C97A] cursor-pointer"
+                  onClick={openNewBookForm}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[#E5B869] px-3 text-xs font-semibold text-[#1B110B] hover:bg-[#F2C97D] transition-colors cursor-pointer"
                 >
-                  {showEmailLogin
-                    ? 'ইমেইল/পাসওয়ার্ড লগইন লুকান'
-                    : 'অথবা ইমেইল ও পাসওয়ার্ড দিয়ে সাইন-ইন করুন'}
+                  <BookPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>+ নতুন বই</span>
                 </button>
-
-                {showEmailLogin && (
-                  <form onSubmit={handleEmailSignIn} className="mt-3 space-y-2.5">
-                    <input
-                      type="email"
-                      required
-                      value={loginEmail}
-                      onChange={(e) => setLoginEmail(e.target.value)}
-                      placeholder="অ্যাডমিন ইমেইল"
-                      className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#18100B] px-3 py-2 text-xs text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
-                    />
-                    <input
-                      type="password"
-                      required
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
-                      placeholder="পাসওয়ার্ড"
-                      className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#18100B] px-3 py-2 text-xs text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      disabled={authLoading}
-                      className="w-full rounded-[4px] border border-[#E5B869]/40 bg-[#3A2214] py-2 text-xs font-semibold text-[#F1C97A] hover:bg-[#4A2C1B] cursor-pointer"
-                    >
-                      ইমেইল দিয়ে লগইন করুন
-                    </button>
-                    <p className="text-[10px] leading-relaxed text-[#A89275]">
-                      নোট: Google সাইন-ইন তাৎক্ষণিকভাবে চালু আছে। ইমেইল/পাসওয়ার্ড ব্যবহার
-                      করতে Firebase Console → Authentication → Sign-in method থেকে
-                      Email/Password চালু থাকতে হবে।
-                    </p>
-                  </form>
-                )}
-              </div>
-            </div>
-          </div>
-        ) : !isAuthorizedAdmin ? (
-          /* Signed in as non-admin */
-          <div className="flex flex-1 items-center justify-center p-6">
-            <div className="max-w-md rounded-[8px] border border-amber-500/40 bg-[#251810] p-6 text-center">
-              <Lock className="mx-auto h-9 w-9 text-amber-400" />
-              <h3 className="font-literary mt-3 text-lg font-bold">
-                অ্যাডমিন অনুমতি নেই
-              </h3>
-              <p className="mt-2 text-xs leading-relaxed text-[#D6C2A5]">
-                আপনি <span className="font-semibold text-[#FAF0DE]">{user.email}</span>{' '}
-                দিয়ে সাইন-ইন করেছেন, কিন্তু ক্রিয়েটর স্টুডিও শুধুমাত্র অনুমোদিত অ্যাডমিন
-                ইমেইল (<span className="font-semibold text-[#F1C97A]">{adminEmail}</span>)
-                এর জন্য সংরক্ষিত।
-              </p>
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="mt-4 inline-flex items-center gap-2 rounded-[4px] bg-[#E5B869] px-4 py-2 text-xs font-semibold text-[#1B120C] hover:bg-[#F1C97A] cursor-pointer"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                <span>অন্য অ্যাকাউন্ট দিয়ে সাইন-ইন করুন</span>
-              </button>
-            </div>
-          </div>
-        ) : (
-          /* Authorized Admin Creator Studio Workspace */
-          <>
-            {/* Navigation Tabs & Status Strip */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5B869]/20 bg-[#20150E] px-4 py-2 sm:px-6">
-              <div className="flex items-center gap-1.5">
-                {(
-                  [
-                    { id: 'books', label: 'বই ব্যবস্থাপনা', icon: BookOpen },
-                    { id: 'publisher', label: 'এক-ক্লিক পর্ব পাবলিশার', icon: Sparkles },
-                    { id: 'settings', label: 'Cloudinary ও স্ট্যাটাস', icon: Settings },
-                  ] as const
-                ).map((t) => {
-                  const Icon = t.icon;
-                  const active = activeTab === t.id;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveTab(t.id);
-                        setStudioNotice(null);
-                      }}
-                      className={`inline-flex items-center gap-1.5 rounded-[4px] px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                        active
-                          ? 'bg-[#E5B869] text-[#1B120C]'
-                          : 'text-[#D6C2A5] hover:bg-[#2F1E14] hover:text-[#FAF0DE]'
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                      <span>{t.label}</span>
-                    </button>
-                  );
-                })}
               </div>
 
-              <div className="flex items-center gap-2 text-[11px]">
-                <span
-                  className={`inline-flex items-center gap-1 rounded-[3px] border px-2 py-0.5 font-medium ${
-                    activeCloudinary.isConfigured
-                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                      : 'border-amber-500/45 bg-amber-500/15 text-amber-300 cursor-pointer'
-                  }`}
-                  onClick={() => {
-                    if (!activeCloudinary.isConfigured) setActiveTab('settings');
-                  }}
-                >
-                  <Cloud className="h-3 w-3" />
-                  <span>
-                    {activeCloudinary.isConfigured
-                      ? `Cloudinary: ${activeCloudinary.cloudName}`
-                      : 'Cloudinary সেট করুন'}
-                  </span>
-                </span>
-              </div>
-            </div>
-
-            {/* Global Notice Banner */}
-            {studioNotice && (
-              <div
-                className={`flex items-center justify-between gap-2 border-b px-4 py-2 text-xs sm:px-6 ${
-                  studioNotice.type === 'success'
-                    ? 'border-emerald-500/30 bg-emerald-950/60 text-emerald-200'
-                    : 'border-red-500/35 bg-red-950/65 text-red-200'
-                }`}
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  {studioNotice.type === 'success' ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-                  ) : (
-                    <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
-                  )}
-                  <span className="break-words">{studioNotice.text}</span>
+              {loadingBooks && books.length === 0 ? (
+                <div className="flex items-center justify-center rounded-[5px] border border-[#E5B869]/15 bg-[#1F140D] p-10 text-xs text-[#CBB799]">
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#E5B869]" />
+                  <span>বইয়ের তালিকা লোড হচ্ছে...</span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setStudioNotice(null)}
-                  className="shrink-0 opacity-75 hover:opacity-100 cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
+              ) : books.length === 0 ? (
+                <div className="rounded-[5px] border border-dashed border-[#E5B869]/30 bg-[#1F140D] p-6 text-center">
+                  <BookOpen className="mx-auto mb-2 h-7 w-7 text-[#E5B869]/70" />
+                  <p className="text-sm font-medium text-[#FAF0DE]">
+                    Firestore-এ এখনো কোনো বই নেই
+                  </p>
+                  <p className="mt-1 text-xs text-[#CBB799]">
+                    “+ নতুন বই” ক্লিক করুন অথবা “Seed Demo Books to Firestore” দিয়ে শুরু করুন।
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2.5 max-h-[72vh] overflow-y-auto pr-1">
+                  {books.map((book) => {
+                    const isSelected = selectedBook?.id === book.id;
+                    const total = book.porbos.length;
+                    const withAudio = book.porbos.filter((p) =>
+                      Boolean(p.audioUrl?.trim())
+                    ).length;
+                    const allDone = total > 0 && withAudio === total;
 
-            {/* Main Scrollable Content */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-              {/* TAB 1: BOOKS MANAGER */}
-              {activeTab === 'books' && (
-                <div className="grid gap-6 lg:grid-cols-12">
-                  {/* Create / Edit Book Form */}
-                  <form
-                    onSubmit={handleSaveBook}
-                    className="lg:col-span-5 space-y-3.5 rounded-[6px] border border-[#E5B869]/20 bg-[#24170F] p-4"
-                  >
-                    <div className="flex items-center justify-between">
-                      <h3 className="font-literary text-base font-bold text-[#F1C97A]">
-                        {editingBookId ? 'বই সম্পাদনা করুন' : 'নতুন বই যোগ করুন'}
-                      </h3>
-                      {editingBookId && (
+                    return (
+                      <div
+                        key={book.id}
+                        className={`rounded-[5px] border transition-colors ${
+                          isSelected
+                            ? 'border-[#E5B869] bg-[#291B11]'
+                            : 'border-[#E5B869]/15 bg-[#1E130C] hover:border-[#E5B869]/40'
+                        }`}
+                      >
                         <button
                           type="button"
-                          onClick={resetBookForm}
-                          className="text-[11px] text-[#C8AE8A] hover:text-[#FAF0DE] cursor-pointer"
+                          onClick={() => {
+                            setSelectedBookId(book.id);
+                            setConfirmDeleteBookId(null);
+                          }}
+                          className="flex w-full items-start gap-3 p-3 text-left cursor-pointer"
                         >
-                          বাতিল করুন
+                          <div
+                            className="h-16 w-12 shrink-0 overflow-hidden rounded-[3px] border border-[#E5B869]/25 bg-[#2E1E14]"
+                            style={{ backgroundColor: book.spineColor || '#4B2818' }}
+                          >
+                            {book.coverUrl ? (
+                              <img
+                                src={book.coverUrl}
+                                alt={book.title}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center text-[#E5B869]/70">
+                                <BookOpen className="h-5 w-5" />
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <p className="font-literary text-sm font-bold text-[#FAF0DE] truncate">
+                              {book.title}
+                            </p>
+                            <p className="text-[11px] text-[#B8A286] truncate">
+                              {book.author} • {book.category}
+                            </p>
+                            <div className="mt-1.5 flex items-center gap-1.5">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-[3px] px-2 py-0.5 text-[11px] font-medium ${
+                                  allDone
+                                    ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/35'
+                                    : 'bg-[#150E09] text-[#E5B869] border border-[#E5B869]/25'
+                                }`}
+                              >
+                                {toBengaliDigits(withAudio)}/
+                                {toBengaliDigits(total)} পর্বে অডিও আছে
+                              </span>
+                            </div>
+                          </div>
+                        </button>
+
+                        {/* Quick book row actions */}
+                        <div className="flex items-center justify-between border-t border-[#E5B869]/10 px-3 py-1.5 text-[11px]">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openEditBookForm(book)}
+                              className="inline-flex items-center gap-1 text-[#CBB799] hover:text-[#E5B869] cursor-pointer"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              <span>সম্পাদনা</span>
+                            </button>
+                            {onOpenPublishedBook && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenPublishedBook(book.id)}
+                                className="inline-flex items-center gap-1 text-[#CBB799] hover:text-[#E5B869] cursor-pointer"
+                              >
+                                <ExternalLink className="h-3 w-3" />
+                                <span>খুলুন</span>
+                              </button>
+                            )}
+                          </div>
+
+                          {confirmDeleteBookId === book.id ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={deletingBusy}
+                                onClick={() => void handleDeleteBook(book.id)}
+                                className="rounded-[3px] bg-red-600 px-2 py-0.5 text-white hover:bg-red-500 cursor-pointer"
+                              >
+                                নিশ্চিত মুছুন
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteBookId(null)}
+                                className="text-[#CBB799] hover:text-white cursor-pointer"
+                              >
+                                বাতিল
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteBookId(book.id)}
+                              className="inline-flex items-center gap-1 text-[#9A846B] hover:text-red-300 cursor-pointer"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              <span>মুছুন</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </aside>
+
+            {/* Right Column: Selected Book Porbos & DeeVox Controls */}
+            <section className="lg:col-span-8 space-y-4">
+              {!selectedBook ? (
+                <div className="rounded-[5px] border border-[#E5B869]/15 bg-[#1F140D] p-10 text-center text-sm text-[#CBB799]">
+                  বাম তালিকা থেকে একটি বই নির্বাচন করুন।
+                </div>
+              ) : (
+                <>
+                  {/* Selected Book Summary + Add Porbo */}
+                  <div className="flex flex-col gap-3 rounded-[5px] border border-[#E5B869]/20 bg-[#1F140D] p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <h2 className="font-literary text-lg sm:text-xl font-bold text-[#FAF0DE] truncate">
+                        {selectedBook.title}
+                      </h2>
+                      <p className="text-xs text-[#CBB799]">
+                        লেখক: {selectedBook.author} • মোট{' '}
+                        {toBengaliDigits(selectedBook.porbos.length)}টি পর্ব
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openTextBuilderForNewPorbo(selectedBook)}
+                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[4px] border border-[#E5B869]/40 bg-[#2C1C12] px-3.5 text-xs font-semibold text-[#F5CC7B] hover:border-[#E5B869] hover:bg-[#382417] transition-colors cursor-pointer shrink-0"
+                    >
+                      <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>+ নতুন পর্ব লিখুন</span>
+                    </button>
+                  </div>
+
+                  {/* Compact DeeVox Voice & Mood Selector + Batch Auto-Record */}
+                  <div className="rounded-[5px] border border-[#E5B869]/25 bg-[#23160E] p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Mic
+                          className="h-4 w-4 text-[#E5B869]"
+                          aria-hidden="true"
+                        />
+                        <span className="text-xs sm:text-sm font-semibold text-[#FAF0DE]">
+                          DeeVox ভয়েস ও মুড সিলেক্টর
+                        </span>
+                        <span className="rounded-[3px] border border-[#E5B869]/25 bg-[#160E09] px-2 py-0.5 text-[11px] text-[#D8C5A8]">
+                          Accent: Bengali
+                        </span>
+                      </div>
+
+                      {batchRunning ? (
+                        <button
+                          type="button"
+                          onClick={() => batchAbortRef.current?.abort()}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-[4px] bg-red-600 px-3.5 text-xs font-semibold text-white hover:bg-red-500 transition-colors cursor-pointer"
+                        >
+                          <Square className="h-3 w-3 fill-current" />
+                          <span>বাতিল করুন</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={
+                            isAnyAudioJobRunning ||
+                            missingAudioPorbos.length === 0
+                          }
+                          onClick={() => void handleBatchAutoRecordMissing()}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-[4px] bg-[#E5B869] px-3.5 text-xs font-semibold text-[#1B110B] hover:bg-[#F3CB7F] disabled:opacity-45 transition-colors cursor-pointer"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>
+                            সব অডিওবিহীন পর্ব একসাথে অটো-রেকর্ড করুন (
+                            {toBengaliDigits(missingAudioPorbos.length)})
+                          </span>
                         </button>
                       )}
                     </div>
 
-                    <div>
-                      <label className="block text-[11px] text-[#C8AE8A] mb-1">
-                        বইয়ের শিরোনাম *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        maxLength={200}
-                        value={bookTitle}
-                        onChange={(e) => setBookTitle(e.target.value)}
-                        placeholder="যেমন: পদ্মা পাড়ের রহস্যময় পুঁথি"
-                        className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#18100B] px-3 py-2 text-xs text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <label className="block text-[11px] text-[#C8AE8A] mb-1">
-                          লেখক *
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          maxLength={150}
-                          value={bookAuthor}
-                          onChange={(e) => setBookAuthor(e.target.value)}
-                          placeholder="লেখকের নাম"
-                          className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#18100B] px-3 py-2 text-xs text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] text-[#C8AE8A] mb-1">
-                          ক্যাটাগরি *
+                        <label className="mb-1 block text-[11px] text-[#CBB799]">
+                          ভয়েস (Narrator Voice)
                         </label>
                         <select
-                          value={bookCategory}
+                          value={deevoxOptions.voice}
+                          disabled={isAnyAudioJobRunning}
                           onChange={(e) =>
-                            setBookCategory(e.target.value as StoryCategory)
+                            setDeevoxOptions((prev) => ({
+                              ...prev,
+                              voice: e.target.value as DeeVoxVoice,
+                            }))
                           }
-                          className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#18100B] px-2.5 py-2 text-xs text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
+                          className="h-9 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-xs sm:text-sm text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
                         >
-                          {CATEGORY_OPTIONS.map((c) => (
-                            <option key={c} value={c}>
-                              {c}
+                          {DEEVOX_VOICES.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.labelBn}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-[11px] text-[#CBB799]">
+                          মুড / আবহ (Storytelling Mood)
+                        </label>
+                        <select
+                          value={deevoxOptions.mood}
+                          disabled={isAnyAudioJobRunning}
+                          onChange={(e) =>
+                            setDeevoxOptions((prev) => ({
+                              ...prev,
+                              mood: e.target.value as DeeVoxMood,
+                            }))
+                          }
+                          className="h-9 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-xs sm:text-sm text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
+                        >
+                          {DEEVOX_MOODS.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.labelBn}
                             </option>
                           ))}
                         </select>
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div>
-                        <label className="block text-[11px] text-[#C8AE8A] mb-1">
-                          উপশিরোনাম
-                        </label>
-                        <input
-                          type="text"
-                          maxLength={240}
-                          value={bookSubtitle}
-                          onChange={(e) => setBookSubtitle(e.target.value)}
-                          placeholder="ধারাবাহিক অডিও উপন্যাস"
-                          className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#18100B] px-3 py-2 text-xs text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] text-[#C8AE8A] mb-1">
-                          অলংকরণকারী
-                        </label>
-                        <input
-                          type="text"
-                          maxLength={150}
-                          value={bookIllustrator}
-                          onChange={(e) => setBookIllustrator(e.target.value)}
-                          className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#18100B] px-3 py-2 text-xs text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Cover Image Upload (Cloudinary) */}
-                    <div>
-                      <label className="block text-[11px] text-[#C8AE8A] mb-1">
-                        বইয়ের কভার ছবি (Cloudinary ফ্রি হোস্টিং)
-                      </label>
-                      <div className="flex items-center gap-2">
-                        <input
-                          ref={coverInputRef}
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp"
-                          onChange={handleCoverFileSelect}
-                          className="hidden"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => coverInputRef.current?.click()}
-                          disabled={coverUploadPct !== null}
-                          className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#E5B869]/45 bg-[#3A2214] px-3 py-2 text-xs font-semibold text-[#F1C97A] hover:bg-[#4A2C1B] cursor-pointer shrink-0"
-                        >
-                          {coverUploadPct !== null ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Upload className="h-3.5 w-3.5" />
-                          )}
-                          <span>
-                            {coverUploadPct !== null
-                              ? `${toBengaliDigits(coverUploadPct)}%`
-                              : 'কভার আপলোড'}
+                    {/* Batch Auto-Record Live Progress */}
+                    {batchRunning && batchStatus && (
+                      <div className="rounded-[4px] border border-[#E5B869]/35 bg-[#160E09] p-3 space-y-2">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-[#F5CC7B]">
+                            ব্যাচ অগ্রগতি: পর্ব{' '}
+                            {toBengaliDigits(batchStatus.currentIndex)}/
+                            {toBengaliDigits(batchStatus.totalCount)} —{' '}
+                            {batchStatus.currentPorboTitle}
                           </span>
-                        </button>
-                        <input
-                          type="url"
-                          value={bookCoverUrl}
-                          onChange={(e) => setBookCoverUrl(e.target.value)}
-                          placeholder="অথবা https://res.cloudinary.com/..."
-                          className="flex-1 min-w-0 rounded-[4px] border border-[#E5B869]/25 bg-[#18100B] px-2.5 py-2 text-xs text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
-                        />
-                      </div>
-                      {bookCoverUrl && (
-                        <div className="mt-2 flex items-center gap-2.5 rounded-[4px] border border-[#E5B869]/20 bg-[#18100B] p-2">
-                          <img
-                            src={bookCoverUrl}
-                            alt="বইয়ের কভার প্রিভিউ"
-                            className="h-14 w-10 rounded-[2px] object-cover border border-[#E5B869]/30"
-                          />
-                          <span className="text-[11px] text-emerald-300 truncate">
-                            কভার প্রস্তুত
+                          <span className="tabular-nums text-[#D8C5A8]">
+                            {toBengaliDigits(
+                              batchStatus.porboProgress?.percent ?? 0
+                            )}
+                            %
                           </span>
                         </div>
-                      )}
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] text-[#C8AE8A] mb-1">
-                        সংক্ষিপ্ত বিবরণ
-                      </label>
-                      <textarea
-                        rows={3}
-                        maxLength={2000}
-                        value={bookDescription}
-                        onChange={(e) => setBookDescription(e.target.value)}
-                        placeholder="বইটির কাহিনি সংক্ষেপ..."
-                        className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#18100B] px-3 py-2 text-xs text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
-                      />
-                    </div>
-
-                    {/* 3D Spine & Ribbon Colors */}
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <span className="block text-[11px] text-[#C8AE8A] mb-1">
-                          ৩ডি স্পাইন রঙ
-                        </span>
-                        <div className="flex flex-wrap gap-1.5">
-                          {SPINE_SWATCHES.map((hex) => (
-                            <button
-                              key={hex}
-                              type="button"
-                              onClick={() => setBookSpineColor(hex)}
-                              style={{ backgroundColor: hex }}
-                              className={`h-6 w-6 rounded-full border-2 cursor-pointer ${
-                                bookSpineColor === hex
-                                  ? 'border-[#F1C97A] scale-110'
-                                  : 'border-white/20'
-                              }`}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                      <div>
-                        <span className="block text-[11px] text-[#C8AE8A] mb-1">
-                          ফিতা (রিবন) রঙ
-                        </span>
-                        <div className="flex flex-wrap gap-1.5">
-                          {RIBBON_SWATCHES.map((hex) => (
-                            <button
-                              key={hex}
-                              type="button"
-                              onClick={() => setBookRibbonColor(hex)}
-                              style={{ backgroundColor: hex }}
-                              className={`h-6 w-6 rounded-full border-2 cursor-pointer ${
-                                bookRibbonColor === hex
-                                  ? 'border-[#F1C97A] scale-110'
-                                  : 'border-white/20'
-                              }`}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    <label className="flex items-center gap-2 text-xs text-[#EADBC4] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={bookPublished}
-                        onChange={(e) => setBookPublished(e.target.checked)}
-                        className="h-4 w-4 accent-[#E5B869]"
-                      />
-                      <span>পাবলিক ৩ডি বুকশেলফে প্রকাশ করুন</span>
-                    </label>
-
-                    <button
-                      type="submit"
-                      disabled={savingBook}
-                      className="flex w-full items-center justify-center gap-2 rounded-[5px] bg-[#E5B869] py-2.5 text-xs font-bold text-[#1B120C] hover:bg-[#F1C97A] disabled:opacity-50 cursor-pointer"
-                    >
-                      {savingBook ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Plus className="h-4 w-4" />
-                      )}
-                      <span>
-                        {editingBookId
-                          ? 'পরিবর্তন সংরক্ষণ করুন'
-                          : 'বই তৈরি করুন (Firestore)'}
-                      </span>
-                    </button>
-                  </form>
-
-                  {/* Live Firestore Books List */}
-                  <div className="lg:col-span-7 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="font-literary text-base font-bold text-[#FAF0DE]">
-                        Firestore প্রকাশিত বইসমূহ ({toBengaliDigits(adminBooks.length)})
-                      </h3>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={seedingDemoBooks}
-                          onClick={() => void handleSeedDemoBooks()}
-                          className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#E5B869]/45 bg-[#3A2214] px-2.5 py-1 text-[11px] font-semibold text-[#F1C97A] hover:bg-[#4A2C1B] disabled:opacity-50 cursor-pointer"
-                        >
-                          {seedingDemoBooks ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : (
-                            <Sparkles className="h-3 w-3" />
-                          )}
-                          <span>Seed Demo Books to Firestore</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void loadAdminCatalog()}
-                          className="inline-flex items-center gap-1 rounded-[4px] border border-[#E5B869]/25 px-2.5 py-1 text-[11px] text-[#D6C2A5] hover:border-[#E5B869] cursor-pointer"
-                        >
-                          <RefreshCw
-                            className={`h-3 w-3 ${loadingBooks ? 'animate-spin' : ''}`}
-                          />
-                          <span>রিফ্রেশ</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {loadingBooks ? (
-                      <div className="flex items-center justify-center rounded-[6px] border border-[#E5B869]/15 bg-[#24170F] py-12">
-                        <Loader2 className="h-5 w-5 animate-spin text-[#E5B869]" />
-                      </div>
-                    ) : adminBooks.length === 0 ? (
-                      <div className="rounded-[6px] border border-dashed border-[#E5B869]/30 bg-[#24170F]/60 p-8 text-center">
-                        <BookOpen className="mx-auto h-8 w-8 text-[#C8AE8A]" />
-                        <p className="mt-2 text-sm font-semibold text-[#FAF0DE]">
-                          এখনো Firestore-এ কোনো বই যোগ করা হয়নি
-                        </p>
-                        <p className="mt-1 text-xs text-[#C8AE8A]">
-                          বাম পাশের ফর্ম থেকে নতুন বই তৈরি করুন অথবা ১ ক্লিকে প্রাথমিক বাংলা
-                          ডেমো বইগুলো Firestore-এ যোগ করুন।
-                        </p>
-                        <button
-                          type="button"
-                          disabled={seedingDemoBooks}
-                          onClick={() => void handleSeedDemoBooks()}
-                          className="mt-4 inline-flex items-center gap-2 rounded-[5px] bg-[#E5B869] px-4 py-2 text-xs font-bold text-[#1B120C] hover:bg-[#F1C97A] disabled:opacity-50 cursor-pointer"
-                        >
-                          {seedingDemoBooks ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Sparkles className="h-3.5 w-3.5" />
-                          )}
-                          <span>১-ক্লিকে ডেমো বই Firestore-এ সিড করুন</span>
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="space-y-2.5">
-                        {adminBooks.map((book) => (
+                        <div className="h-2 w-full overflow-hidden rounded-[2px] bg-[#2D1D13]">
                           <div
-                            key={book.id}
-                            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[6px] border border-[#E5B869]/20 bg-[#24170F] p-3"
-                          >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <div
-                                className="h-16 w-12 shrink-0 overflow-hidden rounded-[3px] border border-[#E5B869]/30 flex items-center justify-center text-[10px] font-bold"
-                                style={{ backgroundColor: book.spineColor }}
-                              >
-                                {book.coverUrl ? (
-                                  <img
-                                    src={book.coverUrl}
-                                    alt={book.title}
-                                    className="h-full w-full object-cover"
-                                  />
-                                ) : (
-                                  <BookOpen className="h-4 w-4 text-[#F1C97A]" />
-                                )}
-                              </div>
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <p className="font-literary text-sm font-bold text-[#FAF0DE] truncate">
-                                    {book.title}
-                                  </p>
-                                  <span
-                                    className={`rounded-[3px] px-1.5 py-0.5 text-[10px] font-semibold ${
-                                      book.published
-                                        ? 'bg-emerald-500/20 text-emerald-300'
-                                        : 'bg-amber-500/20 text-amber-300'
-                                    }`}
-                                  >
-                                    {book.published ? 'প্রকাশিত' : 'খসড়া'}
-                                  </span>
-                                </div>
-                                <p className="text-[11px] text-[#C8AE8A] truncate">
-                                  {book.author} • {book.category} •{' '}
-                                  {toBengaliDigits(book.porbos.length)} পর্ব
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setSelectedBookId(book.id);
-                                  resetPorboForm(book.porbos.length + 1);
-                                  setActiveTab('publisher');
-                                }}
-                                className="inline-flex items-center gap-1 rounded-[4px] bg-[#E5B869] px-2.5 py-1.5 text-[11px] font-bold text-[#1B120C] hover:bg-[#F1C97A] cursor-pointer"
-                              >
-                                <Plus className="h-3 w-3" />
-                                <span>পর্ব যোগ</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => startEditBook(book)}
-                                className="inline-flex items-center gap-1 rounded-[4px] border border-[#E5B869]/30 bg-[#1B120C] px-2 py-1.5 text-[11px] text-[#EADBC4] hover:border-[#E5B869] cursor-pointer"
-                              >
-                                <Edit3 className="h-3 w-3" />
-                                <span>সম্পাদনা</span>
-                              </button>
-
-                              {confirmDeleteBookId === book.id ? (
-                                <button
-                                  type="button"
-                                  onClick={() => void handleDeleteBook(book.id)}
-                                  className="rounded-[4px] bg-red-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-red-500 cursor-pointer"
-                                >
-                                  নিশ্চিত মুছুন?
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteBookId(book.id)}
-                                  aria-label="বই মুছুন"
-                                  className="inline-flex h-7 w-7 items-center justify-center rounded-[4px] border border-red-500/30 bg-red-950/40 text-red-300 hover:bg-red-900/50 cursor-pointer"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        ))}
+                            className="h-full bg-[#E5B869] transition-all duration-300"
+                            style={{
+                              width: `${batchStatus.porboProgress?.percent ?? 5}%`,
+                            }}
+                          />
+                        </div>
+                        <p className="text-[11px] text-[#CBB799]">
+                          {batchStatus.porboProgress?.stageBn}
+                        </p>
                       </div>
                     )}
                   </div>
-                </div>
-              )}
 
-              {/* TAB 2: ONE-CLICK PORBO PUBLISHER */}
-              {activeTab === 'publisher' && (
-                <div className="space-y-5">
-                  {adminBooks.length === 0 ? (
-                    <div className="rounded-[6px] border border-dashed border-[#E5B869]/30 bg-[#24170F] p-8 text-center">
-                      <BookOpen className="mx-auto h-9 w-9 text-[#E5B869]" />
-                      <h3 className="font-literary mt-3 text-base font-bold">
-                        প্রথমে একটি বই তৈরি করুন
-                      </h3>
-                      <p className="mt-1 text-xs text-[#C8AE8A]">
-                        পর্ব প্রকাশ করার জন্য Firestore-এ অন্তত একটি বই থাকতে হবে।
+                  {/* Porbo Cards List */}
+                  {selectedBook.porbos.length === 0 ? (
+                    <div className="rounded-[5px] border border-dashed border-[#E5B869]/25 bg-[#1F140D] p-8 text-center">
+                      <p className="text-sm text-[#FAF0DE]">
+                        এই বইয়ে এখনো কোনো পর্ব যুক্ত করা হয়নি।
                       </p>
                       <button
                         type="button"
-                        onClick={() => setActiveTab('books')}
-                        className="mt-4 inline-flex items-center gap-1.5 rounded-[4px] bg-[#E5B869] px-4 py-2 text-xs font-bold text-[#1B120C] cursor-pointer"
+                        onClick={() => openTextBuilderForNewPorbo(selectedBook)}
+                        className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-[4px] bg-[#E5B869] px-4 text-xs font-semibold text-[#1B110B] hover:bg-[#F2C97D] cursor-pointer"
                       >
-                        <Plus className="h-3.5 w-3.5" />
-                        <span>বই ব্যবস্থাপনায় যান</span>
+                        <FileText className="h-3.5 w-3.5" />
+                        <span>প্রথম পর্ব লিখুন</span>
                       </button>
                     </div>
                   ) : (
-                    <form onSubmit={handlePublishPorbo} className="space-y-5">
-                      {/* Target Book & Porbo Metadata */}
-                      <div className="grid gap-3 rounded-[6px] border border-[#E5B869]/20 bg-[#24170F] p-4 sm:grid-cols-12">
-                        <div className="sm:col-span-5">
-                          <label className="block text-[11px] text-[#C8AE8A] mb-1">
-                            বই নির্বাচন করুন *
-                          </label>
-                          <select
-                            value={selectedBookId}
-                            onChange={(e) => {
-                              const nextId = e.target.value;
-                              setSelectedBookId(nextId);
-                              const b = adminBooks.find((x) => x.id === nextId);
-                              if (b && !editingPorboId) {
-                                setPorboNumber(b.porbos.length + 1);
+                    <div className="space-y-3">
+                      {selectedBook.porbos.map((porbo) => {
+                        const hasAudio = Boolean(porbo.audioUrl?.trim());
+                        const totalSentences = porbo.pages.reduce(
+                          (acc, pg) => acc + pg.segments.length,
+                          0
+                        );
+                        const uploadState = porboUploadProgress[porbo.id];
+                        const isRecordingThis = recordingPorboId === porbo.id;
+                        const isDragOver = dragOverPorboId === porbo.id;
+
+                        return (
+                          <div
+                            key={porbo.id}
+                            onDragOver={(e) => {
+                              e.preventDefault();
+                              if (!isAnyAudioJobRunning) {
+                                setDragOverPorboId(porbo.id);
                               }
                             }}
-                            className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#18100B] px-3 py-2 text-xs text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
-                          >
-                            {adminBooks.map((b) => (
-                              <option key={b.id} value={b.id}>
-                                {b.title} ({toBengaliDigits(b.porbos.length)} পর্ব)
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        <div className="sm:col-span-2">
-                          <label className="block text-[11px] text-[#C8AE8A] mb-1">
-                            পর্ব নং *
-                          </label>
-                          <input
-                            type="number"
-                            min={1}
-                            max={500}
-                            required
-                            value={porboNumber}
-                            onChange={(e) =>
-                              setPorboNumber(Math.max(1, Number(e.target.value) || 1))
+                            onDragLeave={() => {
+                              if (dragOverPorboId === porbo.id) {
+                                setDragOverPorboId(null);
+                              }
+                            }}
+                            onDrop={(e) =>
+                              handlePorboDrop(e, selectedBook, porbo)
                             }
-                            className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#18100B] px-3 py-2 text-xs text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
-                          />
-                        </div>
-
-                        <div className="sm:col-span-5">
-                          <label className="block text-[11px] text-[#C8AE8A] mb-1">
-                            পর্বের শিরোনাম *
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            maxLength={200}
-                            value={porboTitle}
-                            onChange={(e) => setPorboTitle(e.target.value)}
-                            placeholder="যেমন: প্রথম অধ্যায় — কুয়াশার ভেতর সংকেত"
-                            className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#18100B] px-3 py-2 text-xs text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
-                          />
-                        </div>
-
-                        <div className="sm:col-span-6">
-                          <label className="block text-[11px] text-[#C8AE8A] mb-1">
-                            উপশিরোনাম (ঐচ্ছিক)
-                          </label>
-                          <input
-                            type="text"
-                            maxLength={240}
-                            value={porboSubtitle}
-                            onChange={(e) => setPorboSubtitle(e.target.value)}
-                            placeholder="গল্পের অংশবিশেষ বা অধ্যায় পরিচিতি"
-                            className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#18100B] px-3 py-2 text-xs text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
-                          />
-                        </div>
-
-                        <div className="sm:col-span-6">
-                          <label className="block text-[11px] text-[#C8AE8A] mb-1">
-                            সংক্ষিপ্ত সারসংক্ষেপ (ঐচ্ছিক)
-                          </label>
-                          <input
-                            type="text"
-                            maxLength={1000}
-                            value={porboSummary}
-                            onChange={(e) => setPorboSummary(e.target.value)}
-                            placeholder="সূচিপত্রে দেখানোর জন্য এক লাইনের বিবরণ"
-                            className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#18100B] px-3 py-2 text-xs text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
-                          />
-                        </div>
-                      </div>
-
-                      {/* Step 1: Paste Bengali Text & Auto-Split Pages */}
-                      <div className="rounded-[6px] border border-[#E5B869]/20 bg-[#24170F] p-4 space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <h4 className="font-literary text-sm font-bold text-[#F1C97A]">
-                              ধাপ ১: বাংলা গল্পের পাঠ্য ও স্বয়ংক্রিয় পৃষ্ঠা বিভাজন
-                            </h4>
-                            <p className="text-[11px] text-[#C8AE8A]">
-                              পুরো পর্বের বাংলা গল্প পেস্ট করুন (নিজস্ব পৃষ্ঠা ভাগের জন্য{' '}
-                              <code className="text-[#F1C97A]">---</code> ব্যবহার করতে পারেন)।
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={handleAutoSplitPages}
-                            className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#E5B869]/45 bg-[#3A2214] px-3 py-1.5 text-xs font-semibold text-[#F1C97A] hover:bg-[#4A2C1B] cursor-pointer"
+                            className={`rounded-[5px] border p-4 transition-colors ${
+                              isDragOver
+                                ? 'border-[#E5B869] bg-[#312014]'
+                                : 'border-[#E5B869]/20 bg-[#1F140D]'
+                            }`}
                           >
-                            <Wand2 className="h-3.5 w-3.5" />
-                            <span>পৃষ্ঠায় বিভক্ত করুন</span>
-                          </button>
-                        </div>
-
-                        <textarea
-                          rows={6}
-                          value={rawStoryText}
-                          onChange={(e) => setRawStoryText(e.target.value)}
-                          placeholder="এখানে বাংলা গল্পের পাঠ্য পেস্ট করুন... প্রতিটি বাক্য দাড়ি (।), প্রশ্নবোধক (?) বা বিস্ময়সূচক (!) দিয়ে শেষ হলে সিঙ্ক আরও নিখুঁত হবে।"
-                          className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#18100B] p-3 text-xs leading-relaxed text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
-                        />
-
-                        {/* Generated Pages & Per-Page Cloudinary Illustration Uploader */}
-                        {pages.length > 0 && (
-                          <div className="space-y-2.5 pt-2">
-                            <p className="text-xs font-semibold text-[#EADBC4]">
-                              বিভক্ত পৃষ্ঠাসমূহ ({toBengaliDigits(pages.length)}টি পৃষ্ঠা,{' '}
-                              {toBengaliDigits(
-                                pages.reduce((sum, p) => sum + p.segments.length, 0)
-                              )}
-                              টি বাক্য) — প্রতিটি পৃষ্ঠার চিত্র আপলোড করুন:
-                            </p>
-
-                            <div className="grid gap-3 md:grid-cols-2">
-                              {pages.map((pg, idx) => (
-                                <div
-                                  key={pg.id}
-                                  className="rounded-[5px] border border-[#E5B869]/20 bg-[#1B120C] p-3 space-y-2"
-                                >
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="text-xs font-bold text-[#F1C97A]">
-                                      পৃষ্ঠা {toBengaliDigits(pg.pageNumber)} (
-                                      {toBengaliDigits(pg.segments.length)} বাক্য)
-                                    </span>
-                                    <span className="text-[10px] text-[#A89275] tabular-nums">
-                                      {formatBengaliTime(pg.segments[0]?.startTime ?? 0)} –{' '}
-                                      {formatBengaliTime(
-                                        pg.segments[pg.segments.length - 1]?.endTime ?? 0
-                                      )}
-                                    </span>
-                                  </div>
-
-                                  <p className="line-clamp-2 text-[11px] leading-relaxed text-[#D6C2A5]">
-                                    {pg.segments.map((s) => s.text).join(' ')}
-                                  </p>
-
-                                  <div className="flex items-center gap-2">
-                                    {pg.illustration.imageUrl ? (
-                                      <img
-                                        src={pg.illustration.imageUrl}
-                                        alt={pg.illustration.alt}
-                                        className="h-11 w-11 shrink-0 rounded-[3px] object-cover border border-[#E5B869]/35"
-                                      />
-                                    ) : (
-                                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[3px] border border-[#E5B869]/20 bg-[#251810] text-[#C8AE8A]">
-                                        <ImageIcon className="h-4 w-4" />
-                                      </div>
-                                    )}
-
-                                    <div className="flex-1 min-w-0 space-y-1">
-                                      <div className="flex items-center gap-1.5">
-                                        <label className="inline-flex items-center gap-1 rounded-[3px] border border-[#E5B869]/35 bg-[#3A2214] px-2 py-1 text-[10px] font-semibold text-[#F1C97A] hover:bg-[#4A2C1B] cursor-pointer">
-                                          <Upload className="h-3 w-3" />
-                                          <span>
-                                            {pageUploadPct[idx] !== undefined
-                                              ? `${toBengaliDigits(pageUploadPct[idx])}%`
-                                              : 'ছবি (Cloudinary)'}
-                                          </span>
-                                          <input
-                                            type="file"
-                                            accept="image/jpeg,image/png,image/webp"
-                                            onChange={(e) => {
-                                              const f = e.target.files?.[0];
-                                              e.target.value = '';
-                                              void handlePageImageUpload(idx, f);
-                                            }}
-                                            className="hidden"
-                                          />
-                                        </label>
-
-                                        <select
-                                          value={pg.illustration.woodcutSvgScene}
-                                          onChange={(e) => {
-                                            const scene = e.target
-                                              .value as WoodcutSceneId;
-                                            setPages((prev) =>
-                                              prev.map((item, i) =>
-                                                i === idx
-                                                  ? {
-                                                      ...item,
-                                                      illustration: {
-                                                        ...item.illustration,
-                                                        woodcutSvgScene: scene,
-                                                      },
-                                                    }
-                                                  : item
-                                              )
-                                            );
-                                          }}
-                                          className="flex-1 min-w-0 rounded-[3px] border border-[#E5B869]/20 bg-[#24170F] px-1.5 py-1 text-[10px] text-[#D6C2A5]"
-                                        >
-                                          {WOODCUT_OPTIONS.map((opt) => (
-                                            <option key={opt.id} value={opt.id}>
-                                              ফলব্যাক: {opt.label}
-                                            </option>
-                                          ))}
-                                        </select>
-                                      </div>
-
-                                      <input
-                                        type="text"
-                                        maxLength={280}
-                                        value={pg.illustration.caption}
-                                        onChange={(e) => {
-                                          const cap = e.target.value;
-                                          setPages((prev) =>
-                                            prev.map((item, i) =>
-                                              i === idx
-                                                ? {
-                                                    ...item,
-                                                    illustration: {
-                                                      ...item.illustration,
-                                                      caption: cap,
-                                                    },
-                                                  }
-                                                : item
-                                            )
-                                          );
-                                        }}
-                                        placeholder="চিত্রের ক্যাপশন"
-                                        className="w-full rounded-[3px] border border-[#E5B869]/15 bg-[#24170F] px-2 py-1 text-[10px] text-[#FAF0DE]"
-                                      />
-                                    </div>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Step 2: Audio Generation / DeeVox Upload -> Cloudinary Permanent Hosting */}
-                      <div className="rounded-[6px] border border-[#E5B869]/20 bg-[#24170F] p-4 space-y-3.5">
-                        <div>
-                          <h4 className="font-literary text-sm font-bold text-[#F1C97A]">
-                            ধাপ ২: অডিও যুক্ত / তৈরি করুন → Cloudinary স্থায়ী হোস্টিং
-                          </h4>
-                          <p className="text-[11px] text-[#C8AE8A]">
-                            DeeVox MP3 আপলোড করুন অথবা এক-ক্লিকে Gemini TTS / ফ্রি HD পুরুষ
-                            কণ্ঠ তৈরি করুন — স্বয়ংক্রিয়ভাবে Cloudinary-তে আপলোড হয়ে প্রতিটি
-                            বাক্যের টাইমস্ট্যাম্প সিঙ্ক হবে।
-                          </p>
-                        </div>
-
-                        {!activeCloudinary.isConfigured && (
-                          <div className="flex items-center justify-between gap-2 rounded-[4px] border border-amber-500/40 bg-amber-950/50 px-3 py-2 text-xs text-amber-200">
-                            <span>
-                              Cloudinary এখনো সেট করা নেই। অডিও/ছবি আপলোডের আগে Cloud Name
-                              ও Unsigned Upload Preset দিন।
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => setActiveTab('settings')}
-                              className="shrink-0 rounded-[3px] bg-amber-400 px-2.5 py-1 text-[11px] font-bold text-[#1B120C] cursor-pointer"
-                            >
-                              সেট করুন
-                            </button>
-                          </div>
-                        )}
-
-                        <div className="grid gap-3 md:grid-cols-3">
-                          {/* Option A: DeeVox / Local MP3 Upload */}
-                          <div className="rounded-[5px] border border-[#E5B869]/25 bg-[#1B120C] p-3 flex flex-col justify-between gap-2.5">
-                            <div>
-                              <div className="flex items-center gap-1.5 text-xs font-bold text-[#FAF0DE]">
-                                <FileAudio className="h-4 w-4 text-[#E5B869]" />
-                                <span>DeeVox / MP3 আপলোড</span>
-                              </div>
-                              <p className="mt-1 text-[11px] text-[#A89275]">
-                                আপনার স্টুডিও বা DeeVox থেকে তৈরি .mp3 / .wav ফাইল সরাসরি
-                                Cloudinary-তে আপলোড করুন।
-                              </p>
-                            </div>
-                            <div className="flex flex-col gap-1.5">
-                              <input
-                                ref={audioFileInputRef}
-                                type="file"
-                                accept="audio/mpeg,audio/mp3,audio/wav,audio/x-wav,audio/mp4,audio/ogg,.mp3,.wav,.m4a"
-                                onChange={handleDeeVoxAudioUpload}
-                                className="hidden"
-                              />
-                              <button
-                                type="button"
-                                disabled={Boolean(audioWorkingState)}
-                                onClick={() => audioFileInputRef.current?.click()}
-                                className="w-full inline-flex items-center justify-center gap-1.5 rounded-[4px] bg-[#E5B869] py-2 text-xs font-bold text-[#1B120C] hover:bg-[#F1C97A] disabled:opacity-50 cursor-pointer"
-                              >
-                                <CloudUpload className="h-3.5 w-3.5" />
-                                <span>MP3 / WAV আপলোড</span>
-                              </button>
-
-                              <input
-                                ref={subtitleFileInputRef}
-                                type="file"
-                                accept=".vtt,.srt,.json"
-                                onChange={handleSubtitleImport}
-                                className="hidden"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => subtitleFileInputRef.current?.click()}
-                                className="w-full rounded-[4px] border border-[#E5B869]/25 py-1 text-[10px] text-[#C8AE8A] hover:border-[#E5B869] cursor-pointer"
-                              >
-                                ঐচ্ছিক .vtt / .srt টাইমস্ট্যাম্প
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* Option B: Gemini TTS Auto-Generator */}
-                          <div className="rounded-[5px] border border-[#E5B869]/25 bg-[#1B120C] p-3 flex flex-col justify-between gap-2.5">
-                            <div>
-                              <div className="flex items-center gap-1.5 text-xs font-bold text-[#FAF0DE]">
-                                <Sparkles className="h-4 w-4 text-amber-400" />
-                                <span>Gemini TTS (পুরুষ কণ্ঠ)</span>
-                              </div>
-                              <p className="mt-1 text-[11px] text-[#A89275]">
-                                Gemini 3.8 TTS দিয়ে আবেগঘন পুরুষ কণ্ঠ তৈরি করে সরাসরি
-                                Cloudinary-তে সংরক্ষণ করুন।
-                              </p>
-                            </div>
-                            <div className="space-y-1.5">
-                              <select
-                                value={geminiVoice}
-                                onChange={(e) =>
-                                  setGeminiVoice(e.target.value as 'Charon' | 'Fenrir')
-                                }
-                                className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#24170F] px-2 py-1.5 text-[11px] text-[#FAF0DE]"
-                              >
-                                <option value="Charon">Charon — গভীর গল্পকার</option>
-                                <option value="Fenrir">Fenrir — নাটকীয় পুরুষ কণ্ঠ</option>
-                              </select>
-                              <button
-                                type="button"
-                                disabled={Boolean(audioWorkingState)}
-                                onClick={() => void handleGenerateGeminiTtsToCloudinary()}
-                                className="w-full inline-flex items-center justify-center gap-1.5 rounded-[4px] border border-[#E5B869]/50 bg-[#3A2214] py-2 text-xs font-bold text-[#F1C97A] hover:bg-[#4A2C1B] disabled:opacity-50 cursor-pointer"
-                              >
-                                <Sparkles className="h-3.5 w-3.5" />
-                                <span>Gemini অডিও তৈরি → Cloudinary</span>
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* Option C: Free Unlimited HD Neural (Pradeep / Bashkar) */}
-                          <div className="rounded-[5px] border border-emerald-500/30 bg-[#1B120C] p-3 flex flex-col justify-between gap-2.5">
-                            <div>
-                              <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-300">
-                                <Mic className="h-4 w-4 text-emerald-400" />
-                                <span>ফ্রি HD বাংলা (জিরো-কোটা)</span>
-                              </div>
-                              <p className="mt-1 text-[11px] text-[#A89275]">
-                                ১০০% ফ্রি, সীমাহীন বাংলাদেশি প্রদীপ/ভাস্কর HD 96kbps MP3
-                                তৈরি করে Cloudinary-তে আপলোড করুন।
-                              </p>
-                            </div>
-                            <div className="space-y-1.5">
-                              <select
-                                value={edgeVoice}
-                                onChange={(e) =>
-                                  setEdgeVoice(
-                                    e.target.value as
-                                      | 'bn-BD-PradeepNeural'
-                                      | 'bn-IN-BashkarNeural'
-                                  )
-                                }
-                                className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#24170F] px-2 py-1.5 text-[11px] text-[#FAF0DE]"
-                              >
-                                <option value="bn-BD-PradeepNeural">
-                                  প্রদীপ (bn-BD গভীর পুরুষ কণ্ঠ)
-                                </option>
-                                <option value="bn-IN-BashkarNeural">
-                                  ভাস্কর (bn-IN সাহিত্যিক কণ্ঠ)
-                                </option>
-                              </select>
-                              <button
-                                type="button"
-                                disabled={Boolean(audioWorkingState)}
-                                onClick={() => void handleGenerateEdgeNeuralToCloudinary()}
-                                className="w-full inline-flex items-center justify-center gap-1.5 rounded-[4px] border border-emerald-500/45 bg-emerald-950/60 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-900/60 disabled:opacity-50 cursor-pointer"
-                              >
-                                <Mic className="h-3.5 w-3.5" />
-                                <span>HD MP3 তৈরি → Cloudinary</span>
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Live Audio Processing Progress */}
-                        {audioWorkingState && (
-                          <div className="flex items-center gap-2.5 rounded-[4px] border border-[#E5B869]/35 bg-[#18100B] px-3 py-2.5 text-xs text-[#F1C97A]">
-                            <Loader2 className="h-4 w-4 animate-spin shrink-0" />
-                            <span className="flex-1">{audioWorkingState}</span>
-                            {audioUploadPct !== null && (
-                              <span className="font-bold tabular-nums">
-                                {toBengaliDigits(audioUploadPct)}%
-                              </span>
-                            )}
-                          </div>
-                        )}
-
-                        {/* Permanent Cloudinary Audio URL & Preview */}
-                        <div className="grid gap-2.5 sm:grid-cols-12 items-end">
-                          <div className="sm:col-span-9">
-                            <label className="block text-[11px] text-[#C8AE8A] mb-1">
-                              স্থায়ী Cloudinary অডিও URL (https://)
-                            </label>
-                            <input
-                              type="url"
-                              value={porboAudioUrl}
-                              onChange={(e) => setPorboAudioUrl(e.target.value)}
-                              placeholder="https://res.cloudinary.com/.../video/upload/..."
-                              className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#18100B] px-3 py-2 text-xs text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
-                            />
-                          </div>
-                          <div className="sm:col-span-3">
-                            <label className="block text-[11px] text-[#C8AE8A] mb-1">
-                              অডিও দৈর্ঘ্য (সেকেন্ড)
-                            </label>
-                            <input
-                              type="number"
-                              min={0}
-                              step={0.1}
-                              value={porboAudioDuration}
-                              onChange={(e) => {
-                                const dur = Math.max(0, Number(e.target.value) || 0);
-                                setPorboAudioDuration(dur);
-                                if (dur > 0 && pages.length > 0) {
-                                  setPages(
-                                    recalculatePageTimestampsForDuration(pages, dur)
-                                  );
-                                }
-                              }}
-                              className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#18100B] px-3 py-2 text-xs text-[#FAF0DE] tabular-nums"
-                            />
-                          </div>
-                        </div>
-
-                        {porboAudioUrl && (
-                          <div className="rounded-[4px] border border-emerald-500/30 bg-[#18100B] p-3 space-y-2">
-                            <div className="flex items-center justify-between gap-2 text-[11px]">
-                              <span className="font-semibold text-emerald-300">
-                                {audioSourceLabel || 'স্থায়ী Cloudinary অডিও প্রস্তুত'}
-                              </span>
-                              <span className="text-[#C8AE8A] tabular-nums">
-                                দৈর্ঘ্য: {formatBengaliTime(porboAudioDuration)}
-                              </span>
-                            </div>
-                            <audio
-                              controls
-                              src={porboAudioUrl}
-                              className="h-9 w-full"
-                            />
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Step 3: Publish Button */}
-                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-[#E5B869]/30 bg-[#24170F] p-4">
-                        <label className="flex items-center gap-2 text-xs text-[#EADBC4] cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={porboPublished}
-                            onChange={(e) => setPorboPublished(e.target.checked)}
-                            className="h-4 w-4 accent-[#E5B869]"
-                          />
-                          <span>সবার জন্য তাৎক্ষণিকভাবে প্রকাশ করুন</span>
-                        </label>
-
-                        <div className="flex items-center gap-2">
-                          {editingPorboId && (
-                            <button
-                              type="button"
-                              onClick={() => resetPorboForm()}
-                              className="rounded-[4px] border border-[#E5B869]/30 px-3 py-2 text-xs text-[#D6C2A5] hover:border-[#E5B869] cursor-pointer"
-                            >
-                              নতুন পর্ব শুরু
-                            </button>
-                          )}
-                          <button
-                            type="submit"
-                            disabled={publishingPorbo || Boolean(audioWorkingState)}
-                            className="inline-flex items-center gap-2 rounded-[5px] bg-[#E5B869] px-5 py-2.5 text-xs font-bold text-[#1B120C] shadow-md hover:bg-[#F1C97A] disabled:opacity-50 cursor-pointer"
-                          >
-                            {publishingPorbo ? (
-                              <Loader2 className="h-4 w-4 animate-spin" />
-                            ) : (
-                              <CheckCircle2 className="h-4 w-4" />
-                            )}
-                            <span>
-                              {editingPorboId
-                                ? 'পর্ব আপডেট করুন (Firestore)'
-                                : 'পর্ব পাবলিশ করুন (Firestore)'}
-                            </span>
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Existing Porbos for Selected Book */}
-                      {selectedBook && selectedBook.porbos.length > 0 && (
-                        <div className="rounded-[6px] border border-[#E5B869]/20 bg-[#24170F] p-4 space-y-2.5">
-                          <h4 className="font-literary text-sm font-bold text-[#FAF0DE]">
-                            «{selectedBook.title}»-এর প্রকাশিত পর্বসমূহ (
-                            {toBengaliDigits(selectedBook.porbos.length)})
-                          </h4>
-                          <div className="space-y-2">
-                            {selectedBook.porbos.map((p) => (
-                              <div
-                                key={p.id}
-                                className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-[#E5B869]/15 bg-[#1B120C] px-3 py-2 text-xs"
-                              >
-                                <div className="min-w-0">
-                                  <span className="font-bold text-[#F1C97A]">
-                                    পর্ব {toBengaliDigits(p.porboNumber)}:
-                                  </span>{' '}
-                                  <span className="text-[#FAF0DE]">{p.title}</span>
-                                  <span className="ml-2 text-[10px] text-[#A89275]">
-                                    {toBengaliDigits(p.pages.length)} পৃষ্ঠা •{' '}
-                                    {p.audioUrl
-                                      ? `Cloudinary (${formatBengaliTime(p.audioDuration)})`
-                                      : 'অডিও নেই'}
+                            {/* Porbo Top Row */}
+                            <div className="flex flex-wrap items-start justify-between gap-3">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="rounded-[3px] border border-[#E5B869]/30 bg-[#2C1C12] px-2 py-0.5 text-[11px] font-semibold text-[#E5B869]">
+                                    পর্ব {toBengaliDigits(porbo.porboNumber)}
                                   </span>
+                                  <h3 className="font-literary text-base font-bold text-[#FAF0DE]">
+                                    {porbo.title}
+                                  </h3>
+                                  {hasAudio ? (
+                                    <span className="inline-flex items-center gap-1 rounded-[3px] border border-emerald-500/40 bg-emerald-950/65 px-2 py-0.5 text-[11px] font-medium text-emerald-200">
+                                      <CheckCircle2 className="h-3 w-3 text-emerald-400" />
+                                      <span>
+                                        অডিও যুক্ত
+                                        {porbo.audioDuration > 0
+                                          ? ` (${formatBengaliTime(porbo.audioDuration)})`
+                                          : ''}
+                                      </span>
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 rounded-[3px] border border-[#E5B869]/25 bg-[#150E09] px-2 py-0.5 text-[11px] font-medium text-[#CBB799]">
+                                      <CircleDashed className="h-3 w-3" />
+                                      <span>অডিও বাকি</span>
+                                    </span>
+                                  )}
                                 </div>
-                                <div className="flex items-center gap-1.5">
-                                  {onOpenPublishedBook && (
+                                <p className="mt-1 text-[11px] text-[#B8A286]">
+                                  {toBengaliDigits(porbo.pages.length)}টি পৃষ্ঠা
+                                  • {toBengaliDigits(totalSentences)}টি বাক্য
+                                </p>
+                              </div>
+
+                              {/* Edit & Delete Porbo */}
+                              <div className="flex items-center gap-2 text-xs">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openTextBuilderForEdit(selectedBook, porbo)
+                                  }
+                                  className="inline-flex h-8 items-center gap-1 rounded-[4px] border border-[#E5B869]/20 bg-[#271910] px-2.5 text-[#D8C5A8] hover:border-[#E5B869] hover:text-[#FAF0DE] cursor-pointer"
+                                >
+                                  <Edit3 className="h-3.5 w-3.5" />
+                                  <span>পাঠ্য</span>
+                                </button>
+
+                                {confirmDeletePorboId === porbo.id ? (
+                                  <div className="flex items-center gap-1.5">
                                     <button
                                       type="button"
-                                      onClick={() => {
-                                        onClose();
-                                        onOpenPublishedBook(selectedBook.id, p.id);
-                                      }}
-                                      className="rounded-[3px] border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[10px] font-semibold text-emerald-300 cursor-pointer"
+                                      disabled={deletingBusy}
+                                      onClick={() =>
+                                        void handleDeletePorbo(
+                                          selectedBook,
+                                          porbo.id
+                                        )
+                                      }
+                                      className="h-8 rounded-[4px] bg-red-600 px-2.5 text-xs font-medium text-white hover:bg-red-500 cursor-pointer"
                                     >
-                                      পড়ুন
+                                      মুছুন
                                     </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => startEditPorbo(p)}
-                                    className="rounded-[3px] border border-[#E5B869]/30 px-2 py-1 text-[10px] text-[#EADBC4] hover:border-[#E5B869] cursor-pointer"
-                                  >
-                                    সম্পাদনা
-                                  </button>
-                                  {confirmDeletePorboId === p.id ? (
                                     <button
                                       type="button"
                                       onClick={() =>
-                                        void handleDeletePorbo(selectedBook, p.id)
+                                        setConfirmDeletePorboId(null)
                                       }
-                                      className="rounded-[3px] bg-red-600 px-2 py-1 text-[10px] font-bold text-white cursor-pointer"
+                                      className="h-8 rounded-[4px] border border-[#E5B869]/20 px-2 text-xs text-[#CBB799] cursor-pointer"
                                     >
-                                      মুছুন?
+                                      বাতিল
                                     </button>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmDeletePorboId(p.id)}
-                                      className="rounded-[3px] border border-red-500/30 p-1 text-red-300 hover:bg-red-900/40 cursor-pointer"
-                                    >
-                                      <Trash2 className="h-3 w-3" />
-                                    </button>
-                                  )}
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setConfirmDeletePorboId(porbo.id)
+                                    }
+                                    aria-label="পর্ব মুছুন"
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-[4px] border border-[#E5B869]/20 bg-[#271910] text-[#9A846B] hover:border-red-400/50 hover:text-red-300 cursor-pointer"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Inline Audio Preview when audio exists */}
+                            {hasAudio && (
+                              <div className="mt-3 rounded-[4px] border border-[#E5B869]/15 bg-[#150E09] p-2.5">
+                                <audio
+                                  controls
+                                  preload="none"
+                                  src={porbo.audioUrl}
+                                  className="h-9 w-full"
+                                />
+                              </div>
+                            )}
+
+                            {/* Live Upload or DeeVox Auto-Record Progress */}
+                            {uploadState && (
+                              <div className="mt-3 rounded-[4px] border border-[#E5B869]/30 bg-[#150E09] p-3 space-y-1.5">
+                                <div className="flex items-center justify-between text-xs text-[#F5CC7B]">
+                                  <span>{uploadState.stageBn}</span>
+                                  <span className="tabular-nums">
+                                    {toBengaliDigits(uploadState.percent)}%
+                                  </span>
+                                </div>
+                                <div className="h-2 w-full overflow-hidden rounded-[2px] bg-[#2D1D13]">
+                                  <div
+                                    className="h-full bg-[#E5B869] transition-all duration-200"
+                                    style={{ width: `${uploadState.percent}%` }}
+                                  />
                                 </div>
                               </div>
-                            ))}
+                            )}
+
+                            {isRecordingThis && recordingProgress && (
+                              <div className="mt-3 rounded-[4px] border border-[#E5B869]/40 bg-[#150E09] p-3 space-y-1.5">
+                                <div className="flex items-center justify-between gap-2 text-xs">
+                                  <span className="font-medium text-[#F5CC7B]">
+                                    {recordingProgress.stageBn}
+                                  </span>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <span className="tabular-nums text-[#D8C5A8]">
+                                      {toBengaliDigits(
+                                        recordingProgress.percent
+                                      )}
+                                      %
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        singleAbortRef.current?.abort()
+                                      }
+                                      className="rounded-[3px] bg-red-600/90 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-red-500 cursor-pointer"
+                                    >
+                                      বাতিল
+                                    </button>
+                                  </div>
+                                </div>
+                                <div className="h-2 w-full overflow-hidden rounded-[2px] bg-[#2D1D13]">
+                                  <div
+                                    className="h-full bg-[#E5B869] transition-all duration-300"
+                                    style={{
+                                      width: `${recordingProgress.percent}%`,
+                                    }}
+                                  />
+                                </div>
+                              </div>
+                            )}
+
+                            {/* 1-Click Actions Row: Manual Drag & Drop / File Picker + DeeVox Auto-Record */}
+                            <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                              {/* 1-Click Manual Audio Drag & Drop / Picker */}
+                              <label
+                                className={`flex h-10 items-center justify-center gap-2 rounded-[4px] border border-dashed px-3 text-xs font-medium transition-colors ${
+                                  uploadState || isAnyAudioJobRunning
+                                    ? 'cursor-not-allowed border-[#E5B869]/15 bg-[#19100A] text-[#7D6852]'
+                                    : 'cursor-pointer border-[#E5B869]/35 bg-[#18100A] text-[#FAF0DE] hover:border-[#E5B869] hover:bg-[#261910]'
+                                }`}
+                              >
+                                <Upload
+                                  className="h-3.5 w-3.5 text-[#E5B869]"
+                                  aria-hidden="true"
+                                />
+                                <span>
+                                  {hasAudio
+                                    ? 'নতুন MP3/WAV বদলান (ড্র্যাগ বা ক্লিক)'
+                                    : 'MP3/WAV আপলোড করুন (ড্র্যাগ বা ক্লিক)'}
+                                </span>
+                                <input
+                                  type="file"
+                                  accept="audio/*,.mp3,.wav,.m4a,.ogg"
+                                  disabled={
+                                    Boolean(uploadState) || isAnyAudioJobRunning
+                                  }
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    e.target.value = '';
+                                    if (file) {
+                                      void handleManualAudioForPorbo(
+                                        selectedBook,
+                                        porbo,
+                                        file
+                                      );
+                                    }
+                                  }}
+                                />
+                              </label>
+
+                              {/* 1-Click DeeVox Auto-Record */}
+                              <button
+                                type="button"
+                                disabled={
+                                  Boolean(uploadState) || isAnyAudioJobRunning
+                                }
+                                onClick={() =>
+                                  void handleAutoRecordSinglePorbo(
+                                    selectedBook,
+                                    porbo
+                                  )
+                                }
+                                className={`flex h-10 items-center justify-center gap-2 rounded-[4px] px-3 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-45 ${
+                                  hasAudio
+                                    ? 'border border-[#E5B869]/40 bg-[#2C1C12] text-[#F5CC7B] hover:border-[#E5B869]'
+                                    : 'bg-[#E5B869] text-[#1B110B] hover:bg-[#F3CB7F]'
+                                }`}
+                              >
+                                {isRecordingThis ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Mic
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                                <span>
+                                  {hasAudio
+                                    ? 'DeeVox দিয়ে পুনরায় অটো রেকর্ড'
+                                    : 'DeeVox অটো রেকর্ড'}
+                                </span>
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                      )}
-                    </form>
+                        );
+                      })}
+                    </div>
                   )}
-                </div>
+                </>
               )}
+            </section>
+          </div>
+        )}
 
-              {/* TAB 3: CLOUDINARY & FIREBASE SETTINGS */}
-              {activeTab === 'settings' && (
-                <div className="grid gap-5 lg:grid-cols-2">
-                  {/* Cloudinary Free Unsigned Upload Config */}
-                  <form
-                    onSubmit={handleSaveCloudinarySettings}
-                    className="rounded-[6px] border border-[#E5B869]/25 bg-[#24170F] p-5 space-y-4"
+        {/* ============================================================ */}
+        {/* TAB 2: টেক্সট বিল্ডার (Write Porbo & Auto-Record in 1 Click)  */}
+        {/* ============================================================ */}
+        {activeTab === 'text-builder' && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Left Form */}
+            <div className="lg:col-span-7 space-y-4 rounded-[5px] border border-[#E5B869]/20 bg-[#1F140D] p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5B869]/15 pb-3">
+                <div>
+                  <h2 className="font-literary text-lg font-bold text-[#FAF0DE]">
+                    {builderEditingPorboId
+                      ? 'বিদ্যমান পর্ব সম্পাদনা করুন'
+                      : 'নতুন পর্ব লিখুন ও অটো রেকর্ড করুন'}
+                  </h2>
+                  <p className="text-xs text-[#CBB799]">
+                    বাংলা গল্প পেস্ট করুন — স্বয়ংক্রিয়ভাবে পৃষ্ঠায় ভাগ হয়ে DeeVox দিয়ে অডিও তৈরি ও পাবলিশ হবে।
+                  </p>
+                </div>
+                {builderEditingPorboId && (
+                  <button
+                    type="button"
+                    onClick={() => openTextBuilderForNewPorbo()}
+                    className="rounded-[4px] border border-[#E5B869]/30 px-2.5 py-1 text-xs text-[#E5B869] hover:bg-[#2C1C12] cursor-pointer"
                   >
-                    <div className="flex items-center gap-2 text-[#F1C97A]">
-                      <Cloud className="h-5 w-5" />
-                      <h3 className="font-literary text-base font-bold text-[#FAF0DE]">
-                        Cloudinary ফ্রি আনসাইনড আপলোড সেটিংস
-                      </h3>
-                    </div>
-                    <p className="text-xs leading-relaxed text-[#C8AE8A]">
-                      Firebase Storage-এর বদলে Cloudinary ফ্রি প্ল্যানে (২৫ জিবি/মাস ফ্রি)
-                      বইয়ের কভার, পৃষ্ঠার চিত্র ও স্থায়ী MP3 অডিও সংরক্ষণ করা হয়। কোনো
-                      সিক্রেট API key প্রয়োজন নেই — শুধু পাবলিক Cloud Name ও Unsigned
-                      Upload Preset দিন।
-                    </p>
+                    + নতুন পর্ব ফর্ম
+                  </button>
+                )}
+              </div>
 
-                    <div>
-                      <label className="block text-[11px] text-[#C8AE8A] mb-1">
-                        Cloudinary Cloud Name (VITE_CLOUDINARY_CLOUD_NAME)
-                      </label>
-                      <input
-                        type="text"
-                        value={cloudNameInput}
-                        onChange={(e) => setCloudNameInput(e.target.value)}
-                        placeholder="যেমন: dxy123abc"
-                        className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#18100B] px-3 py-2 text-xs text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] text-[#C8AE8A] mb-1">
-                        Unsigned Upload Preset (VITE_CLOUDINARY_UPLOAD_PRESET)
-                      </label>
-                      <input
-                        type="text"
-                        value={uploadPresetInput}
-                        onChange={(e) => setUploadPresetInput(e.target.value)}
-                        placeholder="যেমন: puthighor_unsigned"
-                        className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#18100B] px-3 py-2 text-xs text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
-                      />
-                    </div>
-
-                    {cloudTestResult && (
-                      <div
-                        className={`rounded-[4px] border p-3 text-xs break-all ${
-                          cloudTestResult.ok
-                            ? 'border-emerald-500/40 bg-emerald-950/50 text-emerald-200'
-                            : 'border-red-500/40 bg-red-950/50 text-red-200'
-                        }`}
-                      >
-                        {cloudTestResult.message}
-                      </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs text-[#D8C5A8]">
+                    বই নির্বাচন করুন
+                  </label>
+                  <select
+                    value={builderBookId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setBuilderBookId(nextId);
+                      if (!builderEditingPorboId) {
+                        const bk = books.find((b) => b.id === nextId);
+                        const nextNum = bk
+                          ? Math.max(0, ...bk.porbos.map((p) => p.porboNumber)) +
+                            1
+                          : 1;
+                        setBuilderPorboNumber(nextNum);
+                      }
+                    }}
+                    className="h-10 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-sm text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
+                  >
+                    {books.length === 0 ? (
+                      <option value="">কোনো বই নেই — আগে নতুন বই তৈরি করুন</option>
+                    ) : (
+                      books.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.title} ({toBengaliDigits(b.porbos.length)} পর্ব)
+                        </option>
+                      ))
                     )}
+                  </select>
+                </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="submit"
-                        className="rounded-[4px] bg-[#E5B869] px-4 py-2 text-xs font-bold text-[#1B120C] hover:bg-[#F1C97A] cursor-pointer"
+                <div>
+                  <label className="mb-1 block text-xs text-[#D8C5A8]">
+                    পর্ব নম্বর
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={500}
+                    value={builderPorboNumber}
+                    onChange={(e) =>
+                      setBuilderPorboNumber(
+                        Math.max(1, Number(e.target.value) || 1)
+                      )
+                    }
+                    className="h-10 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-sm text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs text-[#D8C5A8]">
+                    পর্বের শিরোনাম *
+                  </label>
+                  <input
+                    type="text"
+                    value={builderPorboTitle}
+                    onChange={(e) => setBuilderPorboTitle(e.target.value)}
+                    placeholder="যেমন: কুয়াশাচ্ছন্ন নদীর বাঁকে"
+                    className="h-10 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-sm text-[#FAF0DE] placeholder:text-[#7D6852] focus:border-[#E5B869] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs text-[#D8C5A8]">
+                    উপশিরোনাম (ঐচ্ছিক)
+                  </label>
+                  <input
+                    type="text"
+                    value={builderPorboSubtitle}
+                    onChange={(e) => setBuilderPorboSubtitle(e.target.value)}
+                    placeholder="যেমন: রাতের প্রথম প্রহর"
+                    className="h-10 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-sm text-[#FAF0DE] placeholder:text-[#7D6852] focus:border-[#E5B869] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between text-xs">
+                  <label className="text-[#D8C5A8]">
+                    গল্পের বাংলা পাঠ্য *
+                  </label>
+                  <span className="text-[11px] text-[#9A846B]">
+                    নতুন পৃষ্ঠা করতে ফাঁকা লাইন বা <code className="text-[#E5B869]">---</code> ব্যবহার করুন
+                  </span>
+                </div>
+                <textarea
+                  rows={10}
+                  value={builderRawText}
+                  onChange={(e) => setBuilderRawText(e.target.value)}
+                  placeholder="এখানে পুরো পর্বের বাংলা গল্প পেস্ট করুন বা লিখুন। দাঁড়ি (।), প্রশ্নবোধক (?) ও বিস্ময়সূচক (!) চিহ্ন অনুযায়ী বাক্যগুলো স্বয়ংক্রিয়ভাবে সিঙ্ক হবে..."
+                  className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] p-3 text-sm leading-relaxed text-[#FAF0DE] placeholder:text-[#7D6852] focus:border-[#E5B869] focus:outline-none"
+                />
+              </div>
+
+              {/* DeeVox Auto-Record Toggle & Voice Options */}
+              <div className="rounded-[5px] border border-[#E5B869]/25 bg-[#18100A] p-4 space-y-3">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={builderAutoRecord}
+                    onChange={(e) => setBuilderAutoRecord(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#E5B869] cursor-pointer"
+                  />
+                  <div>
+                    <span className="text-xs sm:text-sm font-semibold text-[#FAF0DE]">
+                      পাবলিশ করার সাথে সাথে DeeVox দিয়ে অটো অডিও রেকর্ড ও যুক্ত করুন
+                    </span>
+                    <p className="text-[11px] text-[#B8A286]">
+                      চালু থাকলে টেক্সট স্বয়ংক্রিয়ভাবে অংশে ভাগ হয়ে DeeVox দিয়ে রেকর্ড, জোড়া, Cloudinary-তে আপলোড এবং বাক্য অনুযায়ী সিঙ্ক হবে।
+                    </p>
+                  </div>
+                </label>
+
+                {builderAutoRecord && !builderManualFile && (
+                  <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] text-[#CBB799]">
+                        DeeVox ভয়েস
+                      </label>
+                      <select
+                        value={deevoxOptions.voice}
+                        onChange={(e) =>
+                          setDeevoxOptions((prev) => ({
+                            ...prev,
+                            voice: e.target.value as DeeVoxVoice,
+                          }))
+                        }
+                        className="h-9 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-2.5 text-xs text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
                       >
-                        সংরক্ষণ করুন
-                      </button>
+                        {DEEVOX_VOICES.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.labelBn}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] text-[#CBB799]">
+                        মুড (Mood)
+                      </label>
+                      <select
+                        value={deevoxOptions.mood}
+                        onChange={(e) =>
+                          setDeevoxOptions((prev) => ({
+                            ...prev,
+                            mood: e.target.value as DeeVoxMood,
+                          }))
+                        }
+                        className="h-9 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-2.5 text-xs text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
+                      >
+                        {DEEVOX_MOODS.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.labelBn}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                )}
+
+                {/* Optional Manual MP3 Attachment */}
+                <div className="border-t border-[#E5B869]/15 pt-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs text-[#CBB799]">
+                    <FileAudio className="h-3.5 w-3.5 text-[#E5B869]" />
+                    <span>
+                      {builderManualFile
+                        ? `নির্বাচিত ফাইল: ${builderManualFile.name}`
+                        : 'অথবা আগে থেকে রেকর্ড করা MP3/WAV ফাইল যুক্ত করুন (ঐচ্ছিক)'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {builderManualFile && (
                       <button
                         type="button"
-                        disabled={cloudTestLoading}
-                        onClick={() => void handleTestCloudinary()}
-                        className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#E5B869]/45 bg-[#3A2214] px-3.5 py-2 text-xs font-semibold text-[#F1C97A] hover:bg-[#4A2C1B] disabled:opacity-50 cursor-pointer"
+                        onClick={() => setBuilderManualFile(null)}
+                        className="text-xs text-red-300 hover:underline cursor-pointer"
                       >
-                        {cloudTestLoading ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                        )}
-                        <span>সংযোগ পরীক্ষা করুন</span>
+                        সরান
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          clearStoredCloudinaryConfig();
-                          setCloudNameInput('');
-                          setUploadPresetInput('');
-                          setCloudTestResult(null);
+                    )}
+                    <label className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[#E5B869]/30 bg-[#25180F] px-3 text-xs text-[#FAF0DE] hover:border-[#E5B869] cursor-pointer">
+                      <Upload className="h-3 w-3" />
+                      <span>ফাইল বাছাই</span>
+                      <input
+                        type="file"
+                        accept="audio/*,.mp3,.wav,.m4a,.ogg"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] ?? null;
+                          e.target.value = '';
+                          setBuilderManualFile(file);
                         }}
-                        className="text-[11px] text-[#A89275] hover:text-red-300 cursor-pointer ml-auto"
-                      >
-                        রিসেট
-                      </button>
-                    </div>
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
 
-                    <div className="rounded-[4px] border border-[#E5B869]/15 bg-[#18100B] p-3 text-[11px] leading-relaxed text-[#C8AE8A] space-y-1">
-                      <p className="font-semibold text-[#FAF0DE]">
-                        ফ্রি Unsigned Preset তৈরির নিয়ম (১ মিনিট):
-                      </p>
-                      <p>১. cloudinary.com-এ ফ্রি অ্যাকাউন্ট খুলুন ও Dashboard থেকে Cloud Name কপি করুন।</p>
-                      <p>২. Settings → Upload → Upload presets → Add upload preset ক্লিক করুন।</p>
-                      <p>৩. Signing Mode হিসেবে <strong>Unsigned</strong> সিলেক্ট করে Save করুন এবং Preset নামটি উপরে বসান।</p>
-                    </div>
-                  </form>
-
-                  {/* Firebase Runtime Status (Read-Only) */}
-                  <div className="rounded-[6px] border border-[#E5B869]/25 bg-[#24170F] p-5 space-y-4">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 text-[#F1C97A]">
-                        <ShieldCheck className="h-5 w-5" />
-                        <h3 className="font-literary text-base font-bold text-[#FAF0DE]">
-                          Firebase Spark ব্যাকএন্ড স্ট্যাটাস
-                        </h3>
-                      </div>
+              {/* Builder Live Progress */}
+              {builderPublishing && builderProgress && (
+                <div className="rounded-[4px] border border-[#E5B869]/40 bg-[#150E09] p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-[#F5CC7B]">
+                      {builderProgress.stageBn}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="tabular-nums text-[#D8C5A8]">
+                        {toBengaliDigits(builderProgress.percent)}%
+                      </span>
                       <button
                         type="button"
-                        disabled={checkingFb}
-                        onClick={() => void handleRetestFirebase()}
-                        className="inline-flex items-center gap-1 rounded-[4px] border border-[#E5B869]/30 px-2.5 py-1 text-[11px] text-[#EADBC4] hover:border-[#E5B869] cursor-pointer"
+                        onClick={() => builderAbortRef.current?.abort()}
+                        className="rounded-[3px] bg-red-600/90 px-2 py-0.5 text-[11px] text-white hover:bg-red-500 cursor-pointer"
                       >
-                        <RefreshCw
-                          className={`h-3 w-3 ${checkingFb ? 'animate-spin' : ''}`}
-                        />
-                        <span>যাচাই করুন</span>
+                        বাতিল
                       </button>
                     </div>
-
-                    <div className="space-y-2 rounded-[4px] border border-[#E5B869]/15 bg-[#18100B] p-3.5 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[#A89275]">সংযোগ অবস্থা:</span>
-                        <span
-                          className={`font-semibold ${
-                            fbStatus.connectionState === 'connected'
-                              ? 'text-emerald-400'
-                              : 'text-amber-300'
-                          }`}
-                        >
-                          {fbStatus.connectionState === 'connected'
-                            ? 'সংযুক্ত (Firestore সক্রিয়)'
-                            : fbStatus.connectionState === 'checking'
-                              ? 'যাচাই চলছে...'
-                              : 'অফলাইন / ডেমো মোড'}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[#A89275]">Project ID:</span>
-                        <span className="font-mono text-[11px] text-[#FAF0DE]">
-                          {fbStatus.projectId || '—'}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[#A89275]">Firestore DB:</span>
-                        <span className="font-mono text-[11px] text-[#FAF0DE] truncate max-w-[200px]">
-                          {fbStatus.databaseId}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[#A89275]">অ্যাডমিন ইমেইল:</span>
-                        <span className="font-mono text-[11px] text-[#F1C97A] truncate max-w-[210px]">
-                          {fbStatus.adminEmail}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[#A89275]">কনফিগ উৎস:</span>
-                        <span className="text-[11px] text-[#EADBC4]">
-                          {fbStatus.source === 'env'
-                            ? 'Environment Variables (VITE_FIREBASE_*)'
-                            : `Live Spark Project (${fbStatus.projectId})`}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="rounded-[4px] border border-emerald-500/25 bg-emerald-950/30 p-3.5 text-[11px] leading-relaxed text-emerald-200 space-y-1">
-                      <p className="font-semibold">১০০% জিরো-কস্ট আর্কিটেকচার সক্রিয়:</p>
-                      <p>• বই ও পর্বের মেটাডেটা + টাইমস্ট্যাম্প: Firebase Firestore (Free Spark)</p>
-                      <p>• অ্যাডমিন নিরাপত্তা: Firebase Auth + কঠোর Firestore Security Rules</p>
-                      <p>• স্থায়ী MP3 অডিও ও চিত্র: Cloudinary Free Unsigned Upload (Firebase Storage ব্যবহৃত নয়)</p>
-                      <p>• পাঠক প্লেব্যাক: সরাসরি Cloudinary CDN থেকে — জিরো API খরচ, জিরো ৪২৯ ত্রুটি</p>
-                    </div>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-[2px] bg-[#2D1D13]">
+                    <div
+                      className="h-full bg-[#E5B869] transition-all duration-300"
+                      style={{ width: `${builderProgress.percent}%` }}
+                    />
                   </div>
                 </div>
               )}
+
+              {/* Primary + Secondary Submit Buttons */}
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  disabled={
+                    isAnyAudioJobRunning ||
+                    !builderBookId ||
+                    !builderPorboTitle.trim() ||
+                    builderPreviewPages.length === 0
+                  }
+                  onClick={() => void handlePublishFromBuilder('auto-or-manual')}
+                  className="inline-flex h-11 flex-1 min-w-[220px] items-center justify-center gap-2 rounded-[4px] bg-[#E5B869] px-5 text-sm font-bold text-[#1B110B] hover:bg-[#F3CB7F] disabled:opacity-45 transition-colors cursor-pointer"
+                >
+                  {builderPublishing ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-4 w-4" aria-hidden="true" />
+                  )}
+                  <span>
+                    {builderManualFile
+                      ? 'অডিও আপলোড ও পাবলিশ করুন'
+                      : builderAutoRecord
+                        ? 'অটো অডিও তৈরি ও পাবলিশ করুন'
+                        : 'পর্ব পাবলিশ করুন'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={
+                    isAnyAudioJobRunning ||
+                    !builderBookId ||
+                    !builderPorboTitle.trim() ||
+                    builderPreviewPages.length === 0
+                  }
+                  onClick={() => void handlePublishFromBuilder('text-only')}
+                  className="inline-flex h-11 items-center justify-center gap-2 rounded-[4px] border border-[#E5B869]/35 bg-[#2A1B12] px-4 text-xs sm:text-sm font-medium text-[#FAF0DE] hover:border-[#E5B869] disabled:opacity-45 transition-colors cursor-pointer"
+                >
+                  <span>শুধু টেক্সট সেভ করুন</span>
+                </button>
+              </div>
             </div>
-          </>
+
+            {/* Right Column: Live Page Preview & Optional Per-Page Illustrations */}
+            <div className="lg:col-span-5 space-y-3 rounded-[5px] border border-[#E5B869]/20 bg-[#1F140D] p-4 sm:p-5">
+              <div className="flex items-center justify-between border-b border-[#E5B869]/15 pb-3">
+                <h3 className="font-literary text-base font-bold text-[#FAF0DE]">
+                  লাইভ পৃষ্ঠা প্রিভিউ ({toBengaliDigits(builderPreviewPages.length)}
+                  )
+                </h3>
+                {builderChunkCount > 0 && (
+                  <span className="rounded-[3px] border border-[#E5B869]/25 bg-[#150E09] px-2 py-0.5 text-[11px] text-[#E5B869]">
+                    DeeVox অংশ: {toBengaliDigits(builderChunkCount)}টি
+                  </span>
+                )}
+              </div>
+
+              {builderPreviewPages.length === 0 ? (
+                <div className="rounded-[4px] border border-dashed border-[#E5B869]/20 bg-[#150E09] p-8 text-center text-xs text-[#9A846B]">
+                  বাম পাশে বাংলা গল্প লিখলে এখানে পৃষ্ঠা অনুযায়ী বিভাজন ও ইলাস্ট্রেশন আপলোডের অপশন দেখাবে।
+                </div>
+              ) : (
+                <div className="space-y-3 max-h-[68vh] overflow-y-auto pr-1">
+                  {builderPreviewPages.map((pg, idx) => (
+                    <div
+                      key={pg.id}
+                      className="rounded-[4px] border border-[#E5B869]/15 bg-[#160E09] p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[#E5B869]">
+                          পৃষ্ঠা {toBengaliDigits(pg.pageNumber)} (
+                          {toBengaliDigits(pg.segments.length)} বাক্য)
+                        </span>
+                        <label className="inline-flex h-7 items-center gap-1 rounded-[3px] border border-[#E5B869]/25 bg-[#25180F] px-2 text-[11px] text-[#D8C5A8] hover:border-[#E5B869] hover:text-[#FAF0DE] cursor-pointer">
+                          {builderPageUploading === idx ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <ImagePlus className="h-3 w-3" />
+                          )}
+                          <span>
+                            {pg.illustration.imageUrl
+                              ? 'ছবি বদলান'
+                              : 'চিত্র যুক্ত করুন'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              void handleBuilderPageImageUpload(idx, file);
+                            }}
+                          />
+                        </label>
+                      </div>
+
+                      {pg.illustration.imageUrl && (
+                        <div className="relative h-24 w-full overflow-hidden rounded-[3px] border border-[#E5B869]/20">
+                          <img
+                            src={pg.illustration.imageUrl}
+                            alt={pg.illustration.alt}
+                            className="h-full w-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setBuilderPageImages((prev) => {
+                                const next = { ...prev };
+                                delete next[idx];
+                                return next;
+                              })
+                            }
+                            aria-label="ছবি সরান"
+                            className="absolute top-1 right-1 rounded-[3px] bg-black/70 p-1 text-white hover:bg-red-600 cursor-pointer"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      )}
+
+                      <p className="text-xs leading-relaxed text-[#E7D8C3] line-clamp-4">
+                        {pg.segments.map((s) => s.text).join(' ')}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         )}
       </div>
+
+      {/* ============================================================ */}
+      {/* Inline Modal for "+ নতুন বই" / Edit Book                      */}
+      {/* ============================================================ */}
+      {bookFormOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-[6px] border border-[#E5B869]/30 bg-[#1F140D] p-5 sm:p-6 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between border-b border-[#E5B869]/15 pb-3">
+              <h2 className="font-literary text-lg font-bold text-[#FAF0DE]">
+                {editingBookId ? 'বইয়ের তথ্য সম্পাদনা' : 'নতুন বই তৈরি করুন'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setBookFormOpen(false)}
+                aria-label="বন্ধ করুন"
+                className="text-[#CBB799] hover:text-white cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveBook} className="space-y-3.5">
+              <div>
+                <label className="mb-1 block text-xs text-[#D8C5A8]">
+                  বইয়ের শিরোনাম *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={bookTitle}
+                  onChange={(e) => setBookTitle(e.target.value)}
+                  placeholder="যেমন: সুন্দরবনের নীল কুয়াশা"
+                  className="h-10 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-sm text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs text-[#D8C5A8]">
+                    লেখক *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={bookAuthor}
+                    onChange={(e) => setBookAuthor(e.target.value)}
+                    placeholder="লেখকের নাম"
+                    className="h-10 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-sm text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs text-[#D8C5A8]">
+                    বিভাগ
+                  </label>
+                  <select
+                    value={bookCategory}
+                    onChange={(e) =>
+                      setBookCategory(e.target.value as StoryCategory)
+                    }
+                    className="h-10 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-sm text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
+                  >
+                    {CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs text-[#D8C5A8]">
+                  উপশিরোনাম (ঐচ্ছিক)
+                </label>
+                <input
+                  type="text"
+                  value={bookSubtitle}
+                  onChange={(e) => setBookSubtitle(e.target.value)}
+                  placeholder="সংক্ষিপ্ত ট্যাগলাইন"
+                  className="h-10 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-sm text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs text-[#D8C5A8]">
+                  সংক্ষিপ্ত পরিচিতি
+                </label>
+                <textarea
+                  rows={3}
+                  value={bookDescription}
+                  onChange={(e) => setBookDescription(e.target.value)}
+                  placeholder="বইটির কাহিনী সংক্ষেপ..."
+                  className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] p-3 text-sm text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
+                />
+              </div>
+
+              {/* Cover Upload */}
+              <div>
+                <label className="mb-1 block text-xs text-[#D8C5A8]">
+                  কভার ছবি (Cloudinary আপলোড)
+                </label>
+                <div className="flex items-center gap-3">
+                  {bookCoverUrl && (
+                    <img
+                      src={bookCoverUrl}
+                      alt="Cover preview"
+                      className="h-16 w-12 rounded-[3px] border border-[#E5B869]/30 object-cover"
+                    />
+                  )}
+                  <label className="inline-flex h-10 items-center gap-2 rounded-[4px] border border-dashed border-[#E5B869]/35 bg-[#150E09] px-3.5 text-xs text-[#FAF0DE] hover:border-[#E5B869] cursor-pointer">
+                    {bookCoverUploadPct !== null ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#E5B869]" />
+                        <span>
+                          আপলোড হচ্ছে ({toBengaliDigits(bookCoverUploadPct)}%)
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <ImagePlus className="h-3.5 w-3.5 text-[#E5B869]" />
+                        <span>
+                          {bookCoverUrl ? 'কভার বদলান' : 'কভার ছবি আপলোড করুন'}
+                        </span>
+                      </>
+                    )}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        void handleBookCoverUpload(file);
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Spine & Ribbon Swatches */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <span className="mb-1.5 block text-xs text-[#D8C5A8]">
+                    স্পাইন রঙ
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {SPINE_SWATCHES.map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        onClick={() => setBookSpineColor(hex)}
+                        aria-label={`Spine ${hex}`}
+                        className={`h-6 w-6 rounded-full border-2 cursor-pointer ${
+                          bookSpineColor === hex
+                            ? 'border-[#E5B869] scale-110'
+                            : 'border-transparent'
+                        }`}
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <span className="mb-1.5 block text-xs text-[#D8C5A8]">
+                    রিবন রঙ
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {RIBBON_SWATCHES.map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        onClick={() => setBookRibbonColor(hex)}
+                        aria-label={`Ribbon ${hex}`}
+                        className={`h-6 w-6 rounded-full border-2 cursor-pointer ${
+                          bookRibbonColor === hex
+                            ? 'border-[#E5B869] scale-110'
+                            : 'border-transparent'
+                        }`}
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#E5B869]/15">
+                <button
+                  type="button"
+                  onClick={() => setBookFormOpen(false)}
+                  className="h-10 rounded-[4px] border border-[#E5B869]/25 px-4 text-xs font-medium text-[#D8C5A8] hover:text-white cursor-pointer"
+                >
+                  বাতিল
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingBook || bookCoverUploadPct !== null}
+                  className="inline-flex h-10 items-center gap-2 rounded-[4px] bg-[#E5B869] px-5 text-xs sm:text-sm font-bold text-[#1B110B] hover:bg-[#F3CB7F] disabled:opacity-50 cursor-pointer"
+                >
+                  {savingBook && <Loader2 className="h-4 w-4 animate-spin" />}
+                  <span>{editingBookId ? 'আপডেট করুন' : 'বই সংরক্ষণ করুন'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
-};
+}
+
+export const AdminPortalPage = AdminCreatorStudio;

@@ -20,6 +20,7 @@ import {
   ExternalLink,
   FileAudio,
   FileText,
+  Globe,
   ImagePlus,
   Loader2,
   Lock,
@@ -27,6 +28,7 @@ import {
   Mic,
   Pencil,
   RefreshCw,
+  Send,
   ShieldAlert,
   Sparkles,
   Square,
@@ -69,6 +71,7 @@ import {
   recalculatePageTimestampsForDuration,
   saveBookToFirestore,
   seedDemoBooksToFirestore,
+  setBookPublishedStatus,
   splitBengaliTextIntoPages,
   type AdminBookRecord,
   type FirestorePorboDoc,
@@ -188,6 +191,12 @@ export function AdminCreatorStudio({
   // Studio navigation & data
   const [activeTab, setActiveTab] = useState<StudioTab>('audio-manager');
   const [books, setBooks] = useState<AdminBookRecord[]>([]);
+  const [bookStatusFilter, setBookStatusFilter] = useState<
+    'all' | 'draft' | 'published'
+  >('all');
+  const [togglingPublishId, setTogglingPublishId] = useState<string | null>(
+    null
+  );
   const [loadingBooks, setLoadingBooks] = useState(false);
   const [selectedBookId, setSelectedBookId] = useState<string>('');
   const [banner, setBanner] = useState<{
@@ -327,6 +336,26 @@ export function AdminCreatorStudio({
       builderAbortRef.current?.abort();
     };
   }, []);
+
+  const draftBooksCount = useMemo(
+    () => books.filter((b) => !b.published).length,
+    [books]
+  );
+
+  const publishedBooksCount = useMemo(
+    () => books.filter((b) => b.published).length,
+    [books]
+  );
+
+  const filteredBooks = useMemo(() => {
+    if (bookStatusFilter === 'draft') {
+      return books.filter((b) => !b.published);
+    }
+    if (bookStatusFilter === 'published') {
+      return books.filter((b) => b.published);
+    }
+    return books;
+  }, [books, bookStatusFilter]);
 
   const selectedBook = useMemo(
     () => books.find((b) => b.id === selectedBookId) ?? books[0] ?? null,
@@ -474,6 +503,7 @@ export function AdminCreatorStudio({
       const existing = editingBookId
         ? books.find((b) => b.id === editingBookId)
         : undefined;
+      const isEditing = Boolean(editingBookId);
       const savedId = await saveBookToFirestore(
         {
           id: editingBookId ?? undefined,
@@ -485,7 +515,8 @@ export function AdminCreatorStudio({
           coverUrl: bookCoverUrl,
           spineColor: bookSpineColor,
           ribbonColor: bookRibbonColor,
-          published: true,
+          // New books always start in Draft (never published automatically); edits keep current status
+          published: isEditing ? (existing?.published ?? false) : false,
           existingTotalPorbos: existing?.porbos.length ?? 0,
         },
         user
@@ -494,13 +525,16 @@ export function AdminCreatorStudio({
       await loadBooks();
       setSelectedBookId(savedId);
       setBuilderBookId(savedId);
+      if (!isEditing && bookStatusFilter === 'published') {
+        setBookStatusFilter('draft');
+      }
       setBookFormOpen(false);
       await onCatalogUpdated();
       setBanner({
         type: 'success',
-        text: editingBookId
+        text: isEditing
           ? 'বইয়ের তথ্য আপডেট হয়েছে।'
-          : 'নতুন বই Firestore-এ যুক্ত হয়েছে!',
+          : 'নতুন বইটি ড্রাফট হিসেবে সংরক্ষিত হয়েছে! পর্ব ও অডিও যুক্ত করার পর ড্রাফট থেকে পাবলিশ করুন।',
       });
     } catch (err) {
       setBanner({
@@ -509,6 +543,33 @@ export function AdminCreatorStudio({
       });
     } finally {
       setSavingBook(false);
+    }
+  };
+
+  const handleToggleBookPublished = async (
+    book: AdminBookRecord,
+    nextPublished: boolean
+  ) => {
+    if (!authorized || togglingPublishId) return;
+    setTogglingPublishId(book.id);
+    setBanner(null);
+    try {
+      await setBookPublishedStatus(book.id, nextPublished);
+      await loadBooks();
+      await onCatalogUpdated();
+      setBanner({
+        type: 'success',
+        text: nextPublished
+          ? `“${book.title}” সফলভাবে পাবলিশ হয়েছে — এখন মূল ওয়েবসাইটে দেখা যাবে!`
+          : `“${book.title}” ড্রাফটে ফিরিয়ে নেওয়া হয়েছে — এটি আর পাবলিক ওয়েবসাইটে দেখা যাবে না।`,
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: extractFriendlyError(err),
+      });
+    } finally {
+      setTogglingPublishId(null);
     }
   };
 
@@ -1439,6 +1500,45 @@ export function AdminCreatorStudio({
                 </button>
               </div>
 
+              {/* Draft / Published Filter Tabs */}
+              {books.length > 0 && (
+                <div className="grid grid-cols-3 gap-1 rounded-[4px] border border-[#E5B869]/20 bg-[#1B110B] p-1 text-[11px] font-medium">
+                  <button
+                    type="button"
+                    onClick={() => setBookStatusFilter('all')}
+                    className={`rounded-[3px] py-1.5 transition-colors cursor-pointer ${
+                      bookStatusFilter === 'all'
+                        ? 'bg-[#E5B869] text-[#1B110B] font-semibold'
+                        : 'text-[#CBB799] hover:text-[#FAF0DE]'
+                    }`}
+                  >
+                    সব ({toBengaliDigits(books.length)})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBookStatusFilter('draft')}
+                    className={`rounded-[3px] py-1.5 transition-colors cursor-pointer ${
+                      bookStatusFilter === 'draft'
+                        ? 'bg-amber-400 text-[#1B110B] font-semibold'
+                        : 'text-[#CBB799] hover:text-[#FAF0DE]'
+                    }`}
+                  >
+                    ড্রাফট ({toBengaliDigits(draftBooksCount)})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBookStatusFilter('published')}
+                    className={`rounded-[3px] py-1.5 transition-colors cursor-pointer ${
+                      bookStatusFilter === 'published'
+                        ? 'bg-emerald-500 text-[#0B1912] font-semibold'
+                        : 'text-[#CBB799] hover:text-[#FAF0DE]'
+                    }`}
+                  >
+                    পাবলিশড ({toBengaliDigits(publishedBooksCount)})
+                  </button>
+                </div>
+              )}
+
               {loadingBooks && books.length === 0 ? (
                 <div className="flex items-center justify-center rounded-[5px] border border-[#E5B869]/15 bg-[#1F140D] p-10 text-xs text-[#CBB799]">
                   <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#E5B869]" />
@@ -1454,15 +1554,22 @@ export function AdminCreatorStudio({
                     “+ নতুন বই” ক্লিক করুন অথবা “Seed Demo Books to Firestore” দিয়ে শুরু করুন।
                   </p>
                 </div>
+              ) : filteredBooks.length === 0 ? (
+                <div className="rounded-[5px] border border-dashed border-[#E5B869]/25 bg-[#1F140D] p-6 text-center text-xs text-[#CBB799]">
+                  {bookStatusFilter === 'draft'
+                    ? 'কোনো ড্রাফট বই নেই।'
+                    : 'কোনো পাবলিশড বই নেই।'}
+                </div>
               ) : (
-                <div className="space-y-2.5 max-h-[72vh] overflow-y-auto pr-1">
-                  {books.map((book) => {
+                <div className="space-y-2.5 max-h-[68vh] overflow-y-auto pr-1">
+                  {filteredBooks.map((book) => {
                     const isSelected = selectedBook?.id === book.id;
                     const total = book.porbos.length;
                     const withAudio = book.porbos.filter((p) =>
                       Boolean(p.audioUrl?.trim())
                     ).length;
                     const allDone = total > 0 && withAudio === total;
+                    const isToggling = togglingPublishId === book.id;
 
                     return (
                       <div
@@ -1499,9 +1606,20 @@ export function AdminCreatorStudio({
                           </div>
 
                           <div className="min-w-0 flex-1">
-                            <p className="font-literary text-sm font-bold text-[#FAF0DE] truncate">
-                              {book.title}
-                            </p>
+                            <div className="flex items-center justify-between gap-1.5">
+                              <p className="font-literary text-sm font-bold text-[#FAF0DE] truncate">
+                                {book.title}
+                              </p>
+                              <span
+                                className={`shrink-0 rounded-[3px] px-1.5 py-0.5 text-[10px] font-semibold ${
+                                  book.published
+                                    ? 'border border-emerald-500/40 bg-emerald-950/75 text-emerald-300'
+                                    : 'border border-amber-400/45 bg-amber-950/75 text-amber-200'
+                                }`}
+                              >
+                                {book.published ? 'পাবলিশড' : 'ড্রাফট'}
+                              </span>
+                            </div>
                             <p className="text-[11px] text-[#B8A286] truncate">
                               {book.author} • {book.category}
                             </p>
@@ -1522,7 +1640,7 @@ export function AdminCreatorStudio({
 
                         {/* Quick book row actions */}
                         <div className="flex items-center justify-between border-t border-[#E5B869]/10 px-3 py-1.5 text-[11px]">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2.5">
                             <button
                               type="button"
                               onClick={() => openEditBookForm(book)}
@@ -1531,15 +1649,33 @@ export function AdminCreatorStudio({
                               <Pencil className="h-3 w-3" />
                               <span>সম্পাদনা</span>
                             </button>
-                            {onOpenPublishedBook && (
+                            {!book.published ? (
                               <button
                                 type="button"
-                                onClick={() => onOpenPublishedBook(book.id)}
-                                className="inline-flex items-center gap-1 text-[#CBB799] hover:text-[#E5B869] cursor-pointer"
+                                disabled={isToggling}
+                                onClick={() =>
+                                  void handleToggleBookPublished(book, true)
+                                }
+                                className="inline-flex items-center gap-1 font-semibold text-emerald-300 hover:text-emerald-200 disabled:opacity-50 cursor-pointer"
                               >
-                                <ExternalLink className="h-3 w-3" />
-                                <span>খুলুন</span>
+                                {isToggling ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <Send className="h-3 w-3" />
+                                )}
+                                <span>পাবলিশ করুন</span>
                               </button>
+                            ) : (
+                              onOpenPublishedBook && (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenPublishedBook(book.id)}
+                                  className="inline-flex items-center gap-1 text-[#CBB799] hover:text-[#E5B869] cursor-pointer"
+                                >
+                                  <ExternalLink className="h-3 w-3" />
+                                  <span>খুলুন</span>
+                                </button>
+                              )
                             )}
                           </div>
 
@@ -1587,25 +1723,97 @@ export function AdminCreatorStudio({
                 </div>
               ) : (
                 <>
-                  {/* Selected Book Summary + Add Porbo */}
-                  <div className="flex flex-col gap-3 rounded-[5px] border border-[#E5B869]/20 bg-[#1F140D] p-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="min-w-0">
-                      <h2 className="font-literary text-lg sm:text-xl font-bold text-[#FAF0DE] truncate">
-                        {selectedBook.title}
-                      </h2>
-                      <p className="text-xs text-[#CBB799]">
-                        লেখক: {selectedBook.author} • মোট{' '}
-                        {toBengaliDigits(selectedBook.porbos.length)}টি পর্ব
-                      </p>
+                  {/* Selected Book Summary + Draft/Publish Toggle + Add Porbo */}
+                  <div className="rounded-[5px] border border-[#E5B869]/20 bg-[#1F140D] p-4 space-y-3">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="font-literary text-lg sm:text-xl font-bold text-[#FAF0DE] truncate">
+                            {selectedBook.title}
+                          </h2>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-[3px] px-2 py-0.5 text-[11px] font-semibold ${
+                              selectedBook.published
+                                ? 'border border-emerald-500/40 bg-emerald-950/70 text-emerald-200'
+                                : 'border border-amber-400/45 bg-amber-950/75 text-amber-200'
+                            }`}
+                          >
+                            {selectedBook.published ? (
+                              <>
+                                <Globe className="h-3 w-3 text-emerald-400" />
+                                <span>পাবলিশড</span>
+                              </>
+                            ) : (
+                              <>
+                                <CircleDashed className="h-3 w-3 text-amber-300" />
+                                <span>ড্রাফট</span>
+                              </>
+                            )}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-[#CBB799]">
+                          লেখক: {selectedBook.author} • মোট{' '}
+                          {toBengaliDigits(selectedBook.porbos.length)}টি পর্ব
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {selectedBook.published ? (
+                          <button
+                            type="button"
+                            disabled={togglingPublishId === selectedBook.id}
+                            onClick={() =>
+                              void handleToggleBookPublished(
+                                selectedBook,
+                                false
+                              )
+                            }
+                            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[4px] border border-amber-400/40 bg-amber-950/50 px-3 text-xs font-medium text-amber-200 hover:border-amber-300 hover:bg-amber-950/80 disabled:opacity-50 transition-colors cursor-pointer"
+                          >
+                            {togglingPublishId === selectedBook.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <CircleDashed className="h-3.5 w-3.5" />
+                            )}
+                            <span>ড্রাফটে ফিরিয়ে নিন</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={togglingPublishId === selectedBook.id}
+                            onClick={() =>
+                              void handleToggleBookPublished(selectedBook, true)
+                            }
+                            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[4px] bg-emerald-500 px-3.5 text-xs font-bold text-[#091810] hover:bg-emerald-400 disabled:opacity-50 transition-colors cursor-pointer"
+                          >
+                            {togglingPublishId === selectedBook.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Send className="h-3.5 w-3.5" />
+                            )}
+                            <span>ড্রাফট থেকে পাবলিশ করুন</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => openTextBuilderForNewPorbo(selectedBook)}
+                          className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[4px] border border-[#E5B869]/40 bg-[#2C1C12] px-3.5 text-xs font-semibold text-[#F5CC7B] hover:border-[#E5B869] hover:bg-[#382417] transition-colors cursor-pointer"
+                        >
+                          <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>+ নতুন পর্ব লিখুন</span>
+                        </button>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => openTextBuilderForNewPorbo(selectedBook)}
-                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-[4px] border border-[#E5B869]/40 bg-[#2C1C12] px-3.5 text-xs font-semibold text-[#F5CC7B] hover:border-[#E5B869] hover:bg-[#382417] transition-colors cursor-pointer shrink-0"
-                    >
-                      <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>+ নতুন পর্ব লিখুন</span>
-                    </button>
+
+                    {!selectedBook.published && (
+                      <div className="flex items-start gap-2 rounded-[4px] border border-amber-400/30 bg-amber-950/35 px-3 py-2 text-xs text-amber-100">
+                        <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+                        <span>
+                          এই বইটি বর্তমানে <strong>ড্রাফট</strong> অবস্থায় আছে এবং পাবলিক ওয়েবসাইটে দেখা যাচ্ছে না। পর্ব ও অডিও যুক্ত করা শেষ হলে উপরের <strong>“ড্রাফট থেকে পাবলিশ করুন”</strong> বাটনে ক্লিক করুন।
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Compact DeeVox Voice & Mood Selector + Batch Auto-Record */}
@@ -2072,7 +2280,8 @@ export function AdminCreatorStudio({
                     ) : (
                       books.map((b) => (
                         <option key={b.id} value={b.id}>
-                          {b.title} ({toBengaliDigits(b.porbos.length)} পর্ব)
+                          {b.title} ({b.published ? 'পাবলিশড' : 'ড্রাফট'} •{' '}
+                          {toBengaliDigits(b.porbos.length)} পর্ব)
                         </option>
                       ))
                     )}
@@ -2609,6 +2818,15 @@ export function AdminCreatorStudio({
                 </div>
               </div>
 
+              {!editingBookId && (
+                <div className="flex items-start gap-2 rounded-[4px] border border-amber-400/30 bg-amber-950/35 px-3 py-2 text-xs text-amber-100">
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+                  <span>
+                    নতুন বই প্রথমে <strong>ড্রাফট</strong> হিসেবে সংরক্ষিত হবে—সরাসরি পাবলিশ হবে না। পর্ব ও অডিও যুক্ত করার পর ড্রাফট থেকে পাবলিশ করতে পারবেন।
+                  </span>
+                </div>
+              )}
+
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#E5B869]/15">
                 <button
                   type="button"
@@ -2623,7 +2841,9 @@ export function AdminCreatorStudio({
                   className="inline-flex h-10 items-center gap-2 rounded-[4px] bg-[#E5B869] px-5 text-xs sm:text-sm font-bold text-[#1B110B] hover:bg-[#F3CB7F] disabled:opacity-50 cursor-pointer"
                 >
                   {savingBook && <Loader2 className="h-4 w-4 animate-spin" />}
-                  <span>{editingBookId ? 'আপডেট করুন' : 'বই সংরক্ষণ করুন'}</span>
+                  <span>
+                    {editingBookId ? 'আপডেট করুন' : 'ড্রাফট হিসেবে সংরক্ষণ করুন'}
+                  </span>
                 </button>
               </div>
             </form>

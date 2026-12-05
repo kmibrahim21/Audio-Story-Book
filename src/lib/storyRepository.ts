@@ -4,9 +4,11 @@ import {
   deleteDoc,
   doc,
   getDocs,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import type {
@@ -348,7 +350,11 @@ export async function fetchPublishedFirestoreStories(): Promise<Story[]> {
   const booksPath = 'books';
   let bookSnapshots;
   try {
-    bookSnapshots = await getDocs(collection(db, booksPath));
+    const publishedBooksQuery = query(
+      collection(db, booksPath),
+      where('published', '==', true)
+    );
+    bookSnapshots = await getDocs(publishedBooksQuery);
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, booksPath);
   }
@@ -357,8 +363,8 @@ export async function fetchPublishedFirestoreStories(): Promise<Story[]> {
 
   for (const docSnap of bookSnapshots.docs) {
     const d = docSnap.data();
-    // Skip explicitly unpublished drafts on the public bookshelf
-    if (d.published === false) continue;
+    // Strictly skip drafts on the public bookshelf
+    if (d.published !== true) continue;
 
     const bookDoc: FirestoreBookDoc = {
       id: docSnap.id,
@@ -517,7 +523,7 @@ export async function saveBookToFirestore(
       0,
       Math.min(500, Math.round(input.existingTotalPorbos ?? 0))
     ),
-    published: input.published ?? true,
+    published: input.published ?? false,
     updatedAt: serverTimestamp(),
   };
 
@@ -540,6 +546,24 @@ export async function saveBookToFirestore(
   }
 
   return bookId;
+}
+
+/**
+ * Publishes a draft book or moves a published book back to Draft in Firestore.
+ */
+export async function setBookPublishedStatus(
+  bookId: string,
+  published: boolean
+): Promise<void> {
+  const bookPath = `books/${bookId}`;
+  try {
+    await updateDoc(doc(db, 'books', bookId), {
+      published: Boolean(published),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, bookPath);
+  }
 }
 
 /**

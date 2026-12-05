@@ -136,9 +136,9 @@ service cloud.firestore {
 
     match /books/{bookId} {
       allow get: if isValidId(bookId) && (
-        existing().published != false || isAdmin()
+        existing().published == true || isAdmin()
       );
-      allow list: if existing().published != false || isBootstrappedAdmin();
+      allow list: if existing().published == true || isBootstrappedAdmin();
 
       allow create: if isSignedIn() &&
         isValidId(bookId) &&

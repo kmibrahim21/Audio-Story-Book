@@ -71,10 +71,30 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
 
   const [flipState, setFlipState] = useState<FlipAnimationState | null>(null);
   const flipTimerRef = useRef<number | null>(null);
+  const rightPageScrollRef = useRef<HTMLDivElement | null>(null);
   const prevPageRef = useRef<{ porboId: string; pageIndex: number }>({
     porboId: porbo.id,
     pageIndex,
   });
+
+  // Gently keep active spoken sentence visible if right page scrolls at large font scales
+  useEffect(() => {
+    const container = rightPageScrollRef.current;
+    if (!container || !activeSegmentId) return;
+    const activeEl = container.querySelector<HTMLElement>(
+      '[data-active-segment="true"]'
+    );
+    if (activeEl) {
+      activeEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [activeSegmentId, pageIndex]);
+
+  // Reset right-page scroll position to top when changing pages
+  useEffect(() => {
+    if (rightPageScrollRef.current) {
+      rightPageScrollRef.current.scrollTop = 0;
+    }
+  }, [porbo.id, pageIndex]);
 
   // Live corner-drag / swipe preview state
   const dragOriginRef = useRef<{
@@ -227,10 +247,10 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
   };
 
   // Visual thickness of left vs right paper stacks shifts naturally with progress
-  const leftStackWidth = Math.max(4, Math.min(14, 4 + pageIndex * 2));
+  const leftStackWidth = Math.max(5, Math.min(13, 5 + pageIndex * 1.5));
   const rightStackWidth = Math.max(
-    4,
-    Math.min(14, 4 + (totalPages - 1 - pageIndex) * 2)
+    5,
+    Math.min(13, 5 + (totalPages - 1 - pageIndex) * 1.5)
   );
 
   // Determine which base pages sit underneath during an active 3D flip
@@ -240,9 +260,9 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
     flipState?.direction === 'prev' ? flipState.fromPage : currentPage;
 
   return (
-    <div className="relative mx-auto flex w-full max-w-[1160px] flex-col items-center px-3 sm:px-6">
-      {/* Desktop / Tablet: Realistic 2-Page Open Book Spread */}
-      <div className="hidden md:flex w-full items-center justify-center gap-3 lg:gap-5">
+    <div className="relative mx-auto flex w-full max-w-[1060px] flex-col items-center px-3 sm:px-5">
+      {/* Desktop / Tablet: Realistic 2-Page Hardbound Open Book Spread */}
+      <div className="hidden md:flex w-full items-center justify-center gap-3 lg:gap-4">
         {/* Previous Spread Button */}
         <button
           type="button"
@@ -250,47 +270,82 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
           disabled={isFirstPage}
           aria-label="আগের পৃষ্ঠা"
           title="আগের পৃষ্ঠা (←)"
-          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--desk-border)] bg-[var(--paper-bg)] text-[var(--ink-primary)] shadow-sm transition-all hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-30 disabled:pointer-events-none cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--desk-border)] bg-[var(--paper-bg)]/95 text-[var(--ink-primary)] shadow-sm transition-all hover:border-[var(--accent)] hover:text-[var(--accent)] hover:scale-105 disabled:opacity-25 disabled:pointer-events-none cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
         >
           <ChevronLeft className="h-5 w-5" />
         </button>
 
         {/* Physical Hardbound Book Shell */}
-        <div className="book-stage-3d relative w-full max-w-[1000px]">
-          <div
-            className="relative rounded-[7px] border border-[#2d2219]/30 bg-[#32261d] p-[6px] lg:p-[8px]"
-            style={{
-              boxShadow:
-                '0 24px 52px -14px var(--book-shadow), 0 8px 20px -6px var(--book-shadow)',
-            }}
-          >
+        <div className="book-stage-3d relative w-full max-w-[880px] xl:max-w-[920px]">
+          <div className="book-hardcover-board relative rounded-[8px] px-[7px] pt-[7px] pb-[11px] lg:px-[9px] lg:pt-[8px] lg:pb-[12px]">
+            {/* Subtle Gold-Foil Debossed Inner Cover Frame */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-[3px] rounded-[5px] border border-[#e5b869]/18"
+            />
+
+            {/* Woven Cloth Headband (Top Center of Spine) */}
+            <div
+              aria-hidden="true"
+              className="book-headband pointer-events-none absolute top-[2px] left-1/2 z-10 h-[5px] w-14 -translate-x-1/2 rounded-t-[2px]"
+            />
+
+            {/* Woven Cloth Tailband (Bottom Center of Spine) */}
+            <div
+              aria-hidden="true"
+              className="book-headband pointer-events-none absolute bottom-[3px] left-1/2 z-10 h-[5px] w-14 -translate-x-1/2 rounded-b-[2px]"
+            />
+
+            {/* Silk Bookmark Ribbon Draped From Top Spine */}
+            <button
+              type="button"
+              onClick={onToggleBookmark}
+              aria-label={
+                isBookmarked ? 'বুকমার্ক সরান' : 'এই পৃষ্ঠা বুকমার্ক করুন'
+              }
+              title={
+                isBookmarked ? 'বুকমার্ক করা আছে (সরাতে ক্লিক করুন)' : 'পৃষ্ঠা বুকমার্ক করুন'
+              }
+              className={`book-silk-ribbon absolute top-[2px] left-[calc(50%-22px)] z-30 w-[14px] cursor-pointer transition-all duration-300 focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${
+                isBookmarked
+                  ? 'h-12 opacity-100 hover:h-[52px]'
+                  : 'h-6 opacity-55 hover:h-9 hover:opacity-90'
+              }`}
+            />
+
             {/* Left Layered Paper Edge Thickness */}
             <div
               aria-hidden="true"
-              className="paper-stack-left absolute top-[8px] bottom-[8px] left-[4px] z-10 rounded-l-[2px] border-l border-[var(--desk-border)] transition-all duration-300"
+              className="paper-stack-left absolute top-[8px] bottom-[12px] left-[5px] z-10 rounded-l-[2px] border-l border-[var(--desk-border)] transition-all duration-300"
               style={{ width: `${leftStackWidth}px` }}
             />
 
             {/* Right Layered Paper Edge Thickness */}
             <div
               aria-hidden="true"
-              className="paper-stack-right absolute top-[8px] bottom-[8px] right-[4px] z-10 rounded-r-[2px] border-r border-[var(--desk-border)] transition-all duration-300"
+              className="paper-stack-right absolute top-[8px] bottom-[12px] right-[5px] z-10 rounded-r-[2px] border-r border-[var(--desk-border)] transition-all duration-300"
               style={{ width: `${rightStackWidth}px` }}
             />
 
-            {/* Two-Page Spread Canvas */}
+            {/* Bottom Layered Paper Fore-Edge Deck */}
             <div
-              className="relative grid grid-cols-2 min-h-[590px] lg:min-h-[630px] rounded-[3px] overflow-hidden"
+              aria-hidden="true"
+              className="paper-stack-bottom pointer-events-none absolute right-[10px] bottom-[5px] left-[10px] z-10 h-[6px] rounded-b-[2px] border-b border-black/25"
+            />
+
+            {/* Two-Page Spread Canvas (Viewport-Fitted for 100% Desktop Zoom) */}
+            <div
+              className="relative grid grid-cols-2 h-[clamp(380px,calc(100dvh-184px),545px)] rounded-[2px] overflow-hidden shadow-[0_1px_0_rgba(255,255,255,0.35),0_4px_10px_rgba(0,0,0,0.28)]"
               style={{
-                marginLeft: `${Math.max(0, leftStackWidth - 4)}px`,
-                marginRight: `${Math.max(0, rightStackWidth - 4)}px`,
+                marginLeft: `${Math.max(0, leftStackWidth - 3)}px`,
+                marginRight: `${Math.max(0, rightStackWidth - 3)}px`,
               }}
             >
               {/* LEFT PAGE: Archival Illustration Plate */}
-              <div className="paper-texture relative flex flex-col justify-between p-6 lg:p-8 border-r border-[var(--desk-border)]">
-                {/* Running Header + Bookmark Ribbon */}
-                <div className="relative z-10 flex items-center justify-between gap-2 pb-3 border-b border-[var(--desk-border)]">
-                  <span className="text-[11px] tracking-wide text-[var(--ink-muted)] truncate">
+              <div className="paper-texture book-page-left relative flex min-h-0 flex-col justify-between px-5 py-4 lg:px-7 lg:py-5 border-r border-[var(--desk-border)]">
+                {/* Running Header + Bookmark Control */}
+                <div className="relative z-10 shrink-0 flex items-center justify-between gap-2 pb-2 border-b border-[var(--desk-border)]">
+                  <span className="font-literary text-[11px] tracking-wide text-[var(--ink-muted)] truncate">
                     {story.title}
                   </span>
                   <button
@@ -302,49 +357,51 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                     title={
                       isBookmarked ? 'বুকমার্ক সরান' : 'এই পৃষ্ঠা বুকমার্ক করুন'
                     }
-                    className={`inline-flex items-center gap-1.5 rounded-[3px] px-2 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1 rounded-[3px] px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                       isBookmarked
                         ? 'text-[var(--accent)] bg-[var(--accent-soft)]'
                         : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                     }`}
                   >
                     <Bookmark
-                      className={`h-3.5 w-3.5 ${isBookmarked ? 'fill-current' : ''}`}
+                      className={`h-3 w-3 ${isBookmarked ? 'fill-current' : ''}`}
                       aria-hidden="true"
                     />
                     <span>{isBookmarked ? 'বুকমার্ক করা' : 'বুকমার্ক'}</span>
                   </button>
                 </div>
 
-                {/* Plate Artwork + Zoom Affordance */}
-                <div className="relative z-10 my-4 flex flex-1 flex-col items-center justify-center">
-                  <div className="group relative w-full max-w-[340px] aspect-[3/4]">
-                    <button
-                      type="button"
-                      onClick={() => onOpenLightbox(displayedLeftPage)}
-                      aria-label="চিত্রটি বড় করে দেখুন"
-                      className="block h-full w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                    >
-                      <WoodcutPlateArt
-                        imageUrl={displayedLeftPage.illustration.imageUrl}
-                        sceneId={displayedLeftPage.illustration.woodcutSvgScene}
-                        alt={displayedLeftPage.illustration.alt}
-                        className="h-full w-full shadow-xs"
-                      />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onOpenLightbox(displayedLeftPage)}
-                      aria-label="বড় করে দেখুন"
-                      className="absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-[3px] bg-[#161310]/78 px-2.5 py-1.5 text-[11px] font-medium text-[#FAF6EE] opacity-85 transition-opacity group-hover:opacity-100 cursor-pointer"
-                    >
-                      <Maximize2 className="h-3 w-3" aria-hidden="true" />
-                      <span>বড় করে দেখুন</span>
-                    </button>
+                {/* Matted Archival Illustration Plate + Caption */}
+                <div className="relative z-10 my-2.5 flex min-h-0 flex-1 flex-col items-center justify-center">
+                  <div className="group relative flex min-h-0 flex-1 w-full items-center justify-center">
+                    <div className="relative h-full max-h-[340px] aspect-[3/4] max-w-full rounded-[2px] border border-[var(--desk-border)] bg-[var(--paper-alt)] p-1.5 shadow-[inset_0_1px_3px_rgba(32,20,10,0.12),0_1px_2px_rgba(255,255,255,0.45)]">
+                      <button
+                        type="button"
+                        onClick={() => onOpenLightbox(displayedLeftPage)}
+                        aria-label="চিত্রটি বড় করে দেখুন"
+                        className="block h-full w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                      >
+                        <WoodcutPlateArt
+                          imageUrl={displayedLeftPage.illustration.imageUrl}
+                          sceneId={displayedLeftPage.illustration.woodcutSvgScene}
+                          alt={displayedLeftPage.illustration.alt}
+                          className="h-full w-full"
+                        />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenLightbox(displayedLeftPage)}
+                        aria-label="বড় করে দেখুন"
+                        className="absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-[3px] bg-[#161310]/80 px-2 py-1 text-[10.5px] font-medium text-[#FAF6EE] opacity-80 transition-opacity group-hover:opacity-100 cursor-pointer"
+                      >
+                        <Maximize2 className="h-3 w-3" aria-hidden="true" />
+                        <span>বড় করে দেখুন</span>
+                      </button>
+                    </div>
                   </div>
 
                   {/* Archival Figure Caption */}
-                  <p className="font-literary mt-3.5 max-w-[340px] text-center text-xs leading-relaxed text-[var(--ink-secondary)]">
+                  <p className="font-literary mt-2 shrink-0 max-w-[320px] text-center text-[11.5px] leading-snug text-[var(--ink-secondary)] line-clamp-2">
                     <span className="font-semibold text-[var(--ink-primary)]">
                       {displayedLeftPage.illustration.plateNumber}
                     </span>
@@ -353,16 +410,19 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                   </p>
                 </div>
 
-                {/* Left Footer */}
-                <div className="relative z-10 flex items-center justify-between pt-2.5 border-t border-[var(--desk-border)] text-[11px] text-[var(--ink-muted)] tabular-nums">
+                {/* Left Classical Folio Footer */}
+                <div className="relative z-10 shrink-0 flex items-center justify-between pt-2 border-t border-[var(--desk-border)] text-[11px] text-[var(--ink-muted)] tabular-nums">
                   <span>পর্ব {toBengaliDigits(porbo.number)}</span>
-                  <span>কাঠখোদাই প্লেট</span>
+                  <span aria-hidden="true" className="text-[9px] opacity-55">
+                    ❖
+                  </span>
+                  <span>চিত্রপ্লেট</span>
                 </div>
 
                 {/* Soft Inner Gutter Shadow along Right Edge */}
                 <div
                   aria-hidden="true"
-                  className="gutter-shadow-left pointer-events-none absolute inset-y-0 right-0 w-10"
+                  className="gutter-shadow-left pointer-events-none absolute inset-y-0 right-0 w-12"
                 />
 
                 {/* Left Outer Corner Drag/Click Hotzone */}
@@ -374,123 +434,128 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                     onPointerDown={(e) => handleCornerPointerDown('left', e)}
                     onPointerMove={handleCornerPointerMove}
                     onPointerUp={handleCornerPointerUp}
-                    className="group/corner absolute bottom-0 left-0 z-20 h-20 w-20 cursor-pointer touch-none"
+                    className="group/corner absolute bottom-0 left-0 z-20 h-16 w-16 cursor-pointer touch-none"
                     title="আগের পৃষ্ঠা উল্টাতে ক্লিক বা টানুন"
                   >
-                    <div className="corner-peel-left absolute bottom-0 left-0 h-5 w-5 opacity-45 group-hover/corner:h-10 group-hover/corner:w-10 group-hover/corner:opacity-90" />
+                    <div className="corner-peel-left absolute bottom-0 left-0 h-5 w-5 opacity-45 group-hover/corner:h-9 group-hover/corner:w-9 group-hover/corner:opacity-90" />
                   </div>
                 )}
               </div>
 
               {/* RIGHT PAGE: Typeset Bengali Story Prose */}
-              <div className="paper-texture relative flex flex-col justify-between p-6 lg:p-8">
+              <div className="paper-texture book-page-right relative flex min-h-0 flex-col justify-between px-5 py-4 lg:px-7 lg:py-5">
                 {/* Running Header */}
-                <div className="relative z-10 flex items-center justify-between gap-3 pb-3 border-b border-[var(--desk-border)]">
-                  <span className="text-[11px] font-medium text-[var(--accent)] truncate">
+                <div className="relative z-10 shrink-0 flex items-center justify-between gap-2 pb-2 border-b border-[var(--desk-border)]">
+                  <span className="font-literary text-[11px] font-medium text-[var(--accent)] truncate">
                     পর্ব {toBengaliDigits(porbo.number)} · {porbo.title}
                   </span>
-                  <span className="text-[11px] text-[var(--ink-muted)] whitespace-nowrap shrink-0">
-                    যেকোনো বাক্যে ক্লিক করে শুনুন
+                  <span className="text-[10.5px] text-[var(--ink-muted)] whitespace-nowrap shrink-0">
+                    বাক্যে ক্লিক করে শুনুন
                   </span>
                 </div>
 
-                {/* Story Body */}
-                <div className="relative z-10 my-4 flex-1 flex flex-col justify-center">
-                  {displayedRightPage.isPorboOpener && (
-                    <div className="mb-4 pb-3 border-b border-[var(--desk-border)]">
-                      {displayedRightPage.chapterMotif && (
-                        <p className="text-xs font-medium text-[var(--accent)]">
-                          {displayedRightPage.chapterMotif}
-                        </p>
-                      )}
-                      <h2
-                        className="font-literary mt-1 text-2xl font-bold text-[var(--ink-primary)]"
-                        style={{ textWrap: 'balance' }}
-                      >
-                        {porbo.title}
-                      </h2>
-                    </div>
-                  )}
-
-                  <InteractiveProse
-                    segments={displayedRightPage.segments}
-                    isPorboOpener={displayedRightPage.isPorboOpener}
-                    fontScale={fontScale}
-                    activeSegmentId={activeSegmentId}
-                    activeSegmentProgress={activeSegmentProgress}
-                    isPlaying={isPlaying}
-                    glossary={story.glossary}
-                    onSeekSegment={onSeekSegment}
-                    onSelectGlossary={onSelectGlossary}
-                  />
-
-                  {/* End-of-Porbo Archival Transition Card */}
-                  {displayedRightPage.pageNumber === totalPages && (
-                    <div className="mt-6 rounded-[4px] border border-[var(--desk-border)] bg-[var(--paper-alt)] p-4">
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div>
-                          <p className="text-xs font-medium text-[var(--accent)]">
-                            পর্ব {toBengaliDigits(porbo.number)} সমাপ্ত
+                {/* Story Body (Internally Scrollable if Large Font Overflows) */}
+                <div
+                  ref={rightPageScrollRef}
+                  className="book-page-scroll relative z-10 my-2.5 flex min-h-0 flex-1 flex-col overflow-y-auto pr-1.5"
+                >
+                  <div className="my-auto py-0.5">
+                    {displayedRightPage.isPorboOpener && (
+                      <div className="mb-3 pb-2 border-b border-[var(--desk-border)]">
+                        {displayedRightPage.chapterMotif && (
+                          <p className="text-[11px] font-medium text-[var(--accent)]">
+                            {displayedRightPage.chapterMotif}
                           </p>
-                          <p className="font-literary mt-0.5 text-sm font-semibold text-[var(--ink-primary)]">
-                            {nextPorbo
-                              ? `পরবর্তী: পর্ব ${toBengaliDigits(nextPorbo.number)} — ${nextPorbo.title}`
-                              : 'অভিনন্দন! আপনি সম্পূর্ণ উপাখ্যানটি পাঠ করেছেন।'}
-                          </p>
+                        )}
+                        <h2
+                          className="font-literary mt-0.5 text-xl font-bold text-[var(--ink-primary)]"
+                          style={{ textWrap: 'balance' }}
+                        >
+                          {porbo.title}
+                        </h2>
+                      </div>
+                    )}
+
+                    <InteractiveProse
+                      segments={displayedRightPage.segments}
+                      isPorboOpener={displayedRightPage.isPorboOpener}
+                      fontScale={fontScale}
+                      activeSegmentId={activeSegmentId}
+                      activeSegmentProgress={activeSegmentProgress}
+                      isPlaying={isPlaying}
+                      glossary={story.glossary}
+                      onSeekSegment={onSeekSegment}
+                      onSelectGlossary={onSelectGlossary}
+                    />
+
+                    {/* End-of-Porbo Archival Transition Card */}
+                    {displayedRightPage.pageNumber === totalPages && (
+                      <div className="mt-4 rounded-[4px] border border-[var(--desk-border)] bg-[var(--paper-alt)] p-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2.5">
+                          <div>
+                            <p className="text-[11px] font-medium text-[var(--accent)]">
+                              পর্ব {toBengaliDigits(porbo.number)} সমাপ্ত
+                            </p>
+                            <p className="font-literary mt-0.5 text-xs font-semibold text-[var(--ink-primary)]">
+                              {nextPorbo
+                                ? `পরবর্তী: পর্ব ${toBengaliDigits(nextPorbo.number)} — ${nextPorbo.title}`
+                                : 'অভিনন্দন! আপনি সম্পূর্ণ উপাখ্যানটি পাঠ করেছেন।'}
+                            </p>
+                          </div>
+
+                          {nextPorbo ? (
+                            <button
+                              type="button"
+                              onClick={onNextPorbo}
+                              className="inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              <span>পরবর্তী পর্ব পড়ুন</span>
+                              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={onBackToShelf}
+                              className="inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer whitespace-nowrap"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>গ্রন্থাগারে ফিরুন</span>
+                            </button>
+                          )}
                         </div>
 
-                        {nextPorbo ? (
-                          <button
-                            type="button"
-                            onClick={onNextPorbo}
-                            className="inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer whitespace-nowrap"
-                          >
-                            <span>পরবর্তী পর্ব পড়ুন</span>
-                            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={onBackToShelf}
-                            className="inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer whitespace-nowrap"
-                          >
-                            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>গ্রন্থাগারে ফিরুন</span>
-                          </button>
+                        {autoAdvanceSeconds !== null && nextPorbo && (
+                          <div className="mt-2.5 flex items-center justify-between border-t border-[var(--desk-border)] pt-2 text-[11px] text-[var(--ink-secondary)]">
+                            <span>
+                              {toBengaliDigits(autoAdvanceSeconds)} সেকেন্ডের মধ্যে পরবর্তী পর্ব স্বয়ংক্রিয়ভাবে শুরু হবে...
+                            </span>
+                            <button
+                              type="button"
+                              onClick={onCancelAutoAdvance}
+                              className="font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                            >
+                              বাতিল করুন
+                            </button>
+                          </div>
                         )}
                       </div>
-
-                      {autoAdvanceSeconds !== null && nextPorbo && (
-                        <div className="mt-3 flex items-center justify-between border-t border-[var(--desk-border)] pt-2.5 text-xs text-[var(--ink-secondary)]">
-                          <span>
-                            {toBengaliDigits(autoAdvanceSeconds)} সেকেন্ডের মধ্যে পরবর্তী পর্ব স্বয়ংক্রিয়ভাবে শুরু হবে...
-                          </span>
-                          <button
-                            type="button"
-                            onClick={onCancelAutoAdvance}
-                            className="font-medium text-[var(--accent)] hover:underline cursor-pointer"
-                          >
-                            বাতিল করুন
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
 
-                {/* Right Footer with Bengali Pagination */}
-                <div className="relative z-10 flex items-center justify-between pt-2.5 border-t border-[var(--desk-border)] text-xs text-[var(--ink-muted)] tabular-nums">
-                  <span>দাগানো শব্দে ক্লিক করে শব্দার্থ জানুন</span>
-                  <span className="font-medium text-[var(--ink-secondary)]">
-                    পৃষ্ঠা {toBengaliDigits(displayedRightPage.pageNumber)} /{' '}
-                    {toBengaliDigits(totalPages)}
+                {/* Right Classical Folio Footer */}
+                <div className="relative z-10 shrink-0 flex items-center justify-between pt-2 border-t border-[var(--desk-border)] text-[11px] text-[var(--ink-muted)] tabular-nums">
+                  <span>দাগানো শব্দে শব্দার্থ</span>
+                  <span className="font-literary font-semibold text-[var(--ink-secondary)]">
+                    — {toBengaliDigits(displayedRightPage.pageNumber)} /{' '}
+                    {toBengaliDigits(totalPages)} —
                   </span>
                 </div>
 
                 {/* Soft Inner Gutter Shadow along Left Spine Edge */}
                 <div
                   aria-hidden="true"
-                  className="gutter-shadow-right pointer-events-none absolute inset-y-0 left-0 w-10"
+                  className="gutter-shadow-right pointer-events-none absolute inset-y-0 left-0 w-12"
                 />
 
                 {/* Right Outer Corner Drag/Click Hotzone */}
@@ -502,18 +567,22 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                     onPointerDown={(e) => handleCornerPointerDown('right', e)}
                     onPointerMove={handleCornerPointerMove}
                     onPointerUp={handleCornerPointerUp}
-                    className="group/corner absolute right-0 bottom-0 z-20 h-20 w-20 cursor-pointer touch-none"
+                    className="group/corner absolute right-0 bottom-0 z-20 h-16 w-16 cursor-pointer touch-none"
                     title="পরবর্তী পৃষ্ঠা উল্টাতে ক্লিক বা টানুন"
                   >
-                    <div className="corner-peel-right absolute right-0 bottom-0 h-5 w-5 opacity-45 group-hover/corner:h-10 group-hover/corner:w-10 group-hover/corner:opacity-90" />
+                    <div className="corner-peel-right absolute right-0 bottom-0 h-5 w-5 opacity-45 group-hover/corner:h-9 group-hover/corner:w-9 group-hover/corner:opacity-90" />
                   </div>
                 )}
               </div>
 
-              {/* Center Spine Crease Hairline */}
+              {/* Center Spine Binding Valley (Deep Crease + Subtle Specular Fold) */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 left-1/2 z-20 w-px -translate-x-1/2 bg-black/20"
+                className="pointer-events-none absolute inset-y-0 left-1/2 z-20 w-[3px] -translate-x-1/2 bg-gradient-to-r from-black/25 via-black/45 to-black/20"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-[calc(50%+2px)] z-20 w-px bg-white/15"
               />
 
               {/* Live Corner-Drag 3D Preview Tilt */}
@@ -547,7 +616,7 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                   }`}
                 >
                   {/* Front Face of Turning Leaf */}
-                  <div className="book-leaf-face paper-texture absolute inset-0 border-x border-[var(--desk-border)] p-8 shadow-xl flex flex-col justify-between overflow-hidden">
+                  <div className="book-leaf-face paper-texture absolute inset-0 border-x border-[var(--desk-border)] p-6 shadow-xl flex flex-col justify-between overflow-hidden">
                     {flipState.direction === 'next' ? (
                       <>
                         <div className="text-[11px] text-[var(--ink-muted)] border-b border-[var(--desk-border)] pb-2">
@@ -564,7 +633,7 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                       </>
                     ) : (
                       <div className="flex h-full items-center justify-center p-4">
-                        <div className="aspect-[3/4] w-56 opacity-90">
+                        <div className="aspect-[3/4] h-full max-h-[300px] opacity-90">
                           <WoodcutPlateArt
                             imageUrl={flipState.fromPage.illustration.imageUrl}
                             sceneId={
@@ -579,17 +648,17 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                     <div
                       className={
                         flipState.direction === 'next'
-                          ? 'gutter-shadow-right absolute inset-y-0 left-0 w-10'
-                          : 'gutter-shadow-left absolute inset-y-0 right-0 w-10'
+                          ? 'gutter-shadow-right absolute inset-y-0 left-0 w-12'
+                          : 'gutter-shadow-left absolute inset-y-0 right-0 w-12'
                       }
                     />
                   </div>
 
                   {/* Back Face of Turning Leaf */}
-                  <div className="book-leaf-face book-leaf-back paper-texture absolute inset-0 border-x border-[var(--desk-border)] p-8 shadow-xl flex flex-col justify-between overflow-hidden">
+                  <div className="book-leaf-face book-leaf-back paper-texture absolute inset-0 border-x border-[var(--desk-border)] p-6 shadow-xl flex flex-col justify-between overflow-hidden">
                     {flipState.direction === 'next' ? (
                       <div className="flex h-full items-center justify-center p-4">
-                        <div className="aspect-[3/4] w-56 opacity-90">
+                        <div className="aspect-[3/4] h-full max-h-[300px] opacity-90">
                           <WoodcutPlateArt
                             imageUrl={flipState.toPage.illustration.imageUrl}
                             sceneId={
@@ -618,8 +687,8 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                     <div
                       className={
                         flipState.direction === 'next'
-                          ? 'gutter-shadow-left absolute inset-y-0 right-0 w-10'
-                          : 'gutter-shadow-right absolute inset-y-0 left-0 w-10'
+                          ? 'gutter-shadow-left absolute inset-y-0 right-0 w-12'
+                          : 'gutter-shadow-right absolute inset-y-0 left-0 w-12'
                       }
                     />
                   </div>
@@ -636,7 +705,7 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
           disabled={isLastPage}
           aria-label="পরবর্তী পৃষ্ঠা"
           title="পরবর্তী পৃষ্ঠা (→)"
-          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--desk-border)] bg-[var(--paper-bg)] text-[var(--ink-primary)] shadow-sm transition-all hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-30 disabled:pointer-events-none cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--desk-border)] bg-[var(--paper-bg)]/95 text-[var(--ink-primary)] shadow-sm transition-all hover:border-[var(--accent)] hover:text-[var(--accent)] hover:scale-105 disabled:opacity-25 disabled:pointer-events-none cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
         >
           <ChevronRight className="h-5 w-5" />
         </button>
@@ -821,7 +890,7 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
 
       {/* Quiet Page Indicator Dots Below Book */}
       <div
-        className="mt-4 flex items-center justify-center gap-2"
+        className="mt-2.5 flex items-center justify-center gap-1.5"
         role="tablist"
         aria-label="পৃষ্ঠা নির্বাচন"
       >
@@ -837,10 +906,10 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
               onClick={() =>
                 onGoToPage(idx, idx > pageIndex ? 'next' : 'prev')
               }
-              className={`h-2 rounded-full transition-all cursor-pointer ${
+              className={`h-1.5 rounded-full transition-all cursor-pointer ${
                 active
-                  ? 'w-7 bg-[var(--accent)]'
-                  : 'w-2 bg-[var(--ink-muted)]/35 hover:bg-[var(--ink-muted)]/70'
+                  ? 'w-6 bg-[var(--accent)]'
+                  : 'w-1.5 bg-[var(--ink-muted)]/35 hover:bg-[var(--ink-muted)]/70'
               }`}
             />
           );

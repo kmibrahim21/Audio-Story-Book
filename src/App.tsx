@@ -744,10 +744,10 @@ export default function App() {
           onToggleMyShelf={handleToggleMyShelf}
         />
       ) : (
-        <div className="flex min-h-screen flex-col bg-[var(--desk-bg)] text-[var(--ink-primary)] transition-colors duration-300">
+        <div className="flex min-h-screen md:h-dvh md:overflow-hidden flex-col reader-desk-surface text-[var(--ink-primary)] transition-colors duration-300">
           {/* Minimal Archival Reader Top Header */}
-          <header className="sticky top-0 z-30 border-b border-[var(--chrome-border)] bg-[var(--chrome-bg)] backdrop-blur-md">
-            <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-3 py-2.5 sm:px-6">
+          <header className="sticky top-0 z-30 shrink-0 border-b border-[var(--chrome-border)] bg-[var(--chrome-bg)] backdrop-blur-md">
+            <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-3 py-2 sm:px-6">
               {/* Left: Back to 3D Bookshelf */}
               <button
                 type="button"
@@ -832,7 +832,7 @@ export default function App() {
           </header>
 
           {/* Main 3D Open-Book Reading Stage */}
-          <main className="flex flex-1 flex-col items-center justify-center pt-5 pb-28 sm:pt-7 sm:pb-28">
+          <main className="flex flex-1 min-h-0 flex-col items-center justify-center pt-4 pb-24 sm:pt-5 sm:pb-24 md:pt-2 md:pb-[78px]">
             <OpenBookReader
               story={activeStory}
               porbo={activePorbo}

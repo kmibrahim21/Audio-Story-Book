@@ -111,10 +111,113 @@ body {
 .paper-texture {
   background-color: var(--paper-bg);
   background-image:
-    radial-gradient(rgba(120, 95, 65, 0.04) 1px, transparent 0),
-    radial-gradient(rgba(80, 62, 42, 0.03) 1px, transparent 0);
-  background-size: 24px 24px;
-  background-position: 0 0, 12px 12px;
+    radial-gradient(rgba(120, 95, 65, 0.045) 1px, transparent 0),
+    radial-gradient(rgba(80, 62, 42, 0.03) 1px, transparent 0),
+    linear-gradient(180deg, rgba(255, 252, 244, 0.24) 0%, transparent 18%, transparent 86%, rgba(65, 48, 30, 0.045) 100%);
+  background-size: 24px 24px, 24px 24px, 100% 100%;
+  background-position: 0 0, 12px 12px, 0 0;
+}
+
+/* Warm study-desk overhead lamp vignette behind the open book */
+.reader-desk-surface {
+  background-color: var(--desk-bg);
+  background-image:
+    radial-gradient(ellipse 68% 58% at 50% 44%, rgba(255, 246, 224, 0.34) 0%, transparent 72%),
+    radial-gradient(ellipse 95% 80% at 50% 50%, transparent 56%, rgba(28, 18, 10, 0.14) 100%);
+}
+
+[data-reader-theme="night"] .reader-desk-surface {
+  background-image:
+    radial-gradient(ellipse 64% 54% at 50% 44%, rgba(212, 162, 78, 0.07) 0%, transparent 70%),
+    radial-gradient(ellipse 95% 80% at 50% 50%, transparent 50%, rgba(0, 0, 0, 0.52) 100%);
+}
+
+/* Leather/cloth hardbound book cover shell */
+.book-hardcover-board {
+  background:
+    repeating-linear-gradient(
+      135deg,
+      rgba(255, 232, 195, 0.022) 0px,
+      rgba(255, 232, 195, 0.022) 1px,
+      transparent 1px,
+      transparent 5px
+    ),
+    linear-gradient(180deg, #432d1f 0%, #312117 48%, #261911 100%);
+  border: 1px solid rgba(226, 184, 118, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 226, 178, 0.18),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.45),
+    0 26px 48px -18px var(--book-shadow),
+    0 12px 22px -10px var(--book-shadow),
+    0 3px 6px rgba(0, 0, 0, 0.22);
+}
+
+[data-reader-theme="night"] .book-hardcover-board {
+  background:
+    repeating-linear-gradient(
+      135deg,
+      rgba(255, 232, 195, 0.018) 0px,
+      rgba(255, 232, 195, 0.018) 1px,
+      transparent 1px,
+      transparent 5px
+    ),
+    linear-gradient(180deg, #2b211a 0%, #1e1712 52%, #15100c 100%);
+  border-color: rgba(214, 174, 108, 0.18);
+}
+
+/* Curved open-page luminance gradients (simulates physical arched pages) */
+.book-page-left {
+  background-image:
+    linear-gradient(
+      to right,
+      rgba(48, 34, 20, 0.06) 0%,
+      rgba(255, 252, 246, 0.16) 14%,
+      rgba(255, 253, 248, 0.22) 58%,
+      rgba(42, 28, 16, 0.03) 84%,
+      rgba(34, 22, 12, 0.12) 95%,
+      var(--spine-shadow) 100%
+    ),
+    radial-gradient(rgba(120, 95, 65, 0.04) 1px, transparent 0);
+  background-size: 100% 100%, 24px 24px;
+}
+
+.book-page-right {
+  background-image:
+    linear-gradient(
+      to left,
+      rgba(48, 34, 20, 0.065) 0%,
+      rgba(255, 252, 246, 0.14) 14%,
+      rgba(255, 253, 248, 0.22) 56%,
+      rgba(42, 28, 16, 0.035) 84%,
+      rgba(34, 22, 12, 0.13) 95%,
+      var(--spine-shadow) 100%
+    ),
+    radial-gradient(rgba(120, 95, 65, 0.04) 1px, transparent 0);
+  background-size: 100% 100%, 24px 24px;
+}
+
+[data-reader-theme="night"] .book-page-left {
+  background-image:
+    linear-gradient(
+      to right,
+      rgba(0, 0, 0, 0.22) 0%,
+      rgba(255, 245, 225, 0.025) 18%,
+      rgba(255, 245, 225, 0.03) 60%,
+      rgba(0, 0, 0, 0.14) 88%,
+      var(--spine-shadow) 100%
+    );
+}
+
+[data-reader-theme="night"] .book-page-right {
+  background-image:
+    linear-gradient(
+      to left,
+      rgba(0, 0, 0, 0.24) 0%,
+      rgba(255, 245, 225, 0.025) 18%,
+      rgba(255, 245, 225, 0.03) 60%,
+      rgba(0, 0, 0, 0.14) 88%,
+      var(--spine-shadow) 100%
+    );
 }
 
 /* Realistic book spine gutter shadows */
@@ -122,8 +225,9 @@ body {
   background: linear-gradient(
     to left,
     var(--spine-shadow) 0%,
-    rgba(0, 0, 0, 0.08) 18%,
-    rgba(0, 0, 0, 0.02) 45%,
+    rgba(24, 15, 8, 0.15) 16%,
+    rgba(24, 15, 8, 0.05) 42%,
+    rgba(255, 252, 244, 0.1) 66%,
     transparent 100%
   );
 }
@@ -132,10 +236,36 @@ body {
   background: linear-gradient(
     to right,
     var(--spine-shadow) 0%,
-    rgba(0, 0, 0, 0.08) 18%,
-    rgba(0, 0, 0, 0.02) 45%,
+    rgba(24, 15, 8, 0.15) 16%,
+    rgba(24, 15, 8, 0.05) 42%,
+    rgba(255, 252, 244, 0.1) 66%,
     transparent 100%
   );
+}
+
+/* Woven cloth headband/tailband visible at top & bottom of hardcover spine */
+.book-headband {
+  background: repeating-linear-gradient(
+    90deg,
+    #8c2f24 0px,
+    #8c2f24 3px,
+    #dfc184 3px,
+    #dfc184 5px
+  );
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+/* Silk ribbon bookmark peeking from top spine */
+.book-silk-ribbon {
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%);
+  background: linear-gradient(
+    90deg,
+    #7f1f18 0%,
+    #a82c22 38%,
+    #bf392d 55%,
+    #89221a 100%
+  );
+  box-shadow: 1px 4px 8px rgba(0, 0, 0, 0.32);
 }
 
 /* Layered paper edge stacks for physical book thickness */
@@ -145,8 +275,9 @@ body {
     var(--paper-edge-deep) 0px,
     var(--paper-edge-deep) 1px,
     var(--paper-edge) 1px,
-    var(--paper-edge) 3px
+    var(--paper-edge) 2.5px
   );
+  box-shadow: inset -2px 0 4px rgba(38, 24, 12, 0.16);
 }
 
 .paper-stack-right {
@@ -155,8 +286,39 @@ body {
     var(--paper-edge-deep) 0px,
     var(--paper-edge-deep) 1px,
     var(--paper-edge) 1px,
-    var(--paper-edge) 3px
+    var(--paper-edge) 2.5px
   );
+  box-shadow: inset 2px 0 4px rgba(38, 24, 12, 0.16);
+}
+
+.paper-stack-bottom {
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--paper-edge) 0px,
+    var(--paper-edge) 1.5px,
+    var(--paper-edge-deep) 1.5px,
+    var(--paper-edge-deep) 2.5px
+  );
+  box-shadow: inset 0 2px 3px rgba(38, 24, 12, 0.14);
+}
+
+/* Subtle archival inner page scroll (only appears if large font scale overflows) */
+.book-page-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--paper-edge-deep) transparent;
+}
+
+.book-page-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.book-page-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.book-page-scroll::-webkit-scrollbar-thumb {
+  background-color: var(--paper-edge-deep);
+  border-radius: 999px;
 }
 
 /* 3D Perspective Stage & Leaf Turning */

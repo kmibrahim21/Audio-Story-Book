@@ -107,7 +107,7 @@ export const FloatingAudioBar: React.FC<FloatingAudioBarProps> = ({
         </div>
       )}
 
-      <div className="mx-auto max-w-6xl px-3 py-2 sm:px-6 sm:py-2.5">
+      <div className="mx-auto max-w-6xl px-3 py-1.5 sm:px-6 sm:py-2">
         {/* Top Micro Progress Bar (Scrubber) */}
         <div className="flex items-center gap-2.5 sm:gap-3">
           <span className="text-[11px] font-medium text-[var(--ink-secondary)] tabular-nums whitespace-nowrap">
@@ -138,7 +138,7 @@ export const FloatingAudioBar: React.FC<FloatingAudioBarProps> = ({
         </div>
 
         {/* Main Controls Row */}
-        <div className="mt-1.5 flex items-center justify-between gap-2 sm:gap-3">
+        <div className="mt-1 flex items-center justify-between gap-2 sm:gap-3">
           {/* Left: Current Porbo Label & Live Audio Engine Status Badge */}
           <div className="hidden lg:flex min-w-0 max-w-[260px] flex-col gap-0.5">
             <span className="text-xs font-semibold text-[var(--ink-primary)] truncate">
@@ -195,7 +195,7 @@ export const FloatingAudioBar: React.FC<FloatingAudioBarProps> = ({
               onClick={() => onSkip(-10)}
               aria-label="১০ সেকেন্ড পেছনে যান"
               title="১০ সেকেন্ড পেছনে"
-              className="inline-flex h-9 items-center gap-1 rounded-[4px] px-1.5 sm:px-2 text-xs font-medium text-[var(--ink-secondary)] hover:bg-[var(--paper-alt)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex h-8 sm:h-9 items-center gap-1 rounded-[4px] px-1.5 sm:px-2 text-xs font-medium text-[var(--ink-secondary)] hover:bg-[var(--paper-alt)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
             >
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
               <span className="tabular-nums">১০</span>
@@ -205,7 +205,7 @@ export const FloatingAudioBar: React.FC<FloatingAudioBarProps> = ({
               type="button"
               onClick={onTogglePlay}
               aria-label={audioState.isPlaying ? 'বিরতি দিন' : 'শুনুন'}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs hover:bg-[var(--accent-hover)] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs hover:bg-[var(--accent-hover)] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
             >
               {audioState.isBuffering ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

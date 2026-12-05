@@ -15,10 +15,10 @@ interface InteractiveProseProps {
 }
 
 const FONT_SIZE_CLASSES = [
-  'text-[15px] leading-[1.85]',
-  'text-[17px] leading-[1.9]',
-  'text-[19px] leading-[1.92]',
-  'text-[21px] leading-[1.94]',
+  'text-[14.5px] leading-[1.82]',
+  'text-[16px] leading-[1.86]',
+  'text-[18px] leading-[1.9]',
+  'text-[20px] leading-[1.92]',
 ];
 
 /**
@@ -87,7 +87,8 @@ export const InteractiveProse: React.FC<InteractiveProseProps> = ({
         return (
           <p
             key={segment.id}
-            className={`mb-3.5 last:mb-0 transition-colors duration-200 ${
+            data-active-segment={isActive ? 'true' : undefined}
+            className={`mb-2.5 last:mb-0 transition-colors duration-200 ${
               showDropCap ? 'clearfix' : ''
             }`}
           >

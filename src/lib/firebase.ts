@@ -1,11 +1,18 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import {
+  EmailAuthProvider,
   getAuth,
   GoogleAuthProvider,
+  linkWithCredential,
   onAuthStateChanged,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updatePassword,
+  updateProfile,
   type Auth,
   type User,
 } from 'firebase/auth';
@@ -234,3 +241,134 @@ export async function signInAdminWithEmailPassword(
 export async function signOutAdmin(): Promise<void> {
   await signOut(auth);
 }
+
+export interface AdminAuthProviders {
+  hasPassword: boolean;
+  hasGoogle: boolean;
+  providerIds: string[];
+}
+
+export function getAdminAuthProviders(
+  user: User | null | undefined
+): AdminAuthProviders {
+  if (!user) {
+    return { hasPassword: false, hasGoogle: false, providerIds: [] };
+  }
+  const providerIds = (user.providerData ?? [])
+    .map((p) => p.providerId)
+    .filter((id): id is string => Boolean(id));
+  return {
+    hasPassword: providerIds.includes('password'),
+    hasGoogle: providerIds.includes('google.com'),
+    providerIds,
+  };
+}
+
+/**
+ * Updates the Super Admin's Firebase Auth display name and optional HTTPS avatar URL.
+ */
+export async function updateAdminProfile(
+  user: User,
+  input: { displayName: string; photoURL?: string | null }
+): Promise<User> {
+  if (!isAdminUser(user)) {
+    throw new Error('অ্যাডমিন প্রোফাইল আপডেটের অনুমতি নেই।');
+  }
+
+  const displayName = input.displayName.trim().slice(0, 80);
+  if (!displayName) {
+    throw new Error('অ্যাডমিনের নাম আবশ্যক।');
+  }
+
+  let safePhotoUrl: string | null | undefined = undefined;
+  if (input.photoURL !== undefined) {
+    const trimmed = (input.photoURL ?? '').trim();
+    if (!trimmed) {
+      safePhotoUrl = '';
+    } else if (trimmed.startsWith('https://')) {
+      safePhotoUrl = trimmed.slice(0, 1000);
+    } else {
+      throw new Error('বৈধ HTTPS প্রোফাইল ছবির লিংক আবশ্যক।');
+    }
+  }
+
+  await updateProfile(user, {
+    displayName,
+    ...(safePhotoUrl !== undefined ? { photoURL: safePhotoUrl } : {}),
+  });
+  await user.reload();
+  return auth.currentUser ?? user;
+}
+
+/**
+ * Updates an existing Email/Password Super Admin's password (with mandatory current-password re-auth),
+ * or links a new Email/Password credential to a Google-only Super Admin account.
+ */
+export async function updateAdminPassword(
+  user: User,
+  input: { currentPassword?: string; newPassword: string }
+): Promise<{ mode: 'updated' | 'linked'; user: User }> {
+  if (!isAdminUser(user) || !user.email) {
+    throw new Error('পাসওয়ার্ড পরিবর্তনের অনুমতি নেই।');
+  }
+
+  const newPassword = input.newPassword;
+  if (!newPassword || newPassword.length < 8) {
+    throw new Error('নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।');
+  }
+  if (newPassword.length > 128) {
+    throw new Error('নতুন পাসওয়ার্ড ১২৮ অক্ষরের কম হতে হবে।');
+  }
+
+  const { hasPassword, hasGoogle } = getAdminAuthProviders(user);
+
+  if (hasPassword) {
+    const currentPassword = input.currentPassword ?? '';
+    if (!currentPassword) {
+      throw new Error('পাসওয়ার্ড পরিবর্তন করতে বর্তমান পাসওয়ার্ড দিন।');
+    }
+    if (currentPassword === newPassword) {
+      throw new Error('নতুন পাসওয়ার্ডটি বর্তমান পাসওয়ার্ডের চেয়ে আলাদা হতে হবে।');
+    }
+
+    const credential = EmailAuthProvider.credential(
+      user.email,
+      currentPassword
+    );
+    await reauthenticateWithCredential(user, credential);
+    await updatePassword(user, newPassword);
+    await user.reload();
+    return { mode: 'updated', user: auth.currentUser ?? user };
+  }
+
+  // Google-only Super Admin: link Email/Password login credential to this account
+  const emailCred = EmailAuthProvider.credential(user.email, newPassword);
+  try {
+    await linkWithCredential(user, emailCred);
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: string }).code)
+        : '';
+    if (code === 'auth/requires-recent-login' && hasGoogle) {
+      await reauthenticateWithPopup(user, googleProvider);
+      await linkWithCredential(user, emailCred);
+    } else {
+      throw err;
+    }
+  }
+
+  await user.reload();
+  return { mode: 'linked', user: auth.currentUser ?? user };
+}
+
+/**
+ * Sends a Firebase password reset email to the verified Super Admin email address.
+ */
+export async function sendAdminPasswordResetEmail(user: User): Promise<void> {
+  if (!isAdminUser(user) || !user.email) {
+    throw new Error('পাসওয়ার্ড রিসেট ইমেইল পাঠানোর অনুমতি নেই।');
+  }
+  await sendPasswordResetEmail(auth, user.email);
+}
+

@@ -32,9 +32,11 @@ import {
   Square,
   Trash2,
   Upload,
+  UserCircle2,
   Volume2,
   X,
 } from 'lucide-react';
+import { SuperAdminProfileTab } from './SuperAdminProfileTab';
 import { ALL_STORIES } from '../data/storyData';
 import {
   uploadAudioToCloudinary,
@@ -80,7 +82,7 @@ interface AdminCreatorStudioProps {
   onOpenPublishedBook?: (bookId: string, porboId?: string) => void;
 }
 
-type StudioTab = 'audio-manager' | 'text-builder';
+type StudioTab = 'audio-manager' | 'text-builder' | 'profile';
 
 const CATEGORIES: StoryCategory[] = [
   'অ্যাডভেঞ্চার',
@@ -175,6 +177,7 @@ export function AdminCreatorStudio({
 }: AdminCreatorStudioProps) {
   // Auth state
   const [user, setUser] = useState<User | null>(null);
+  const [profileRevision, setProfileRevision] = useState(0);
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -1107,9 +1110,33 @@ export function AdminCreatorStudio({
         <div className="flex items-center gap-2 shrink-0">
           {user && (
             <>
-              <span className="hidden md:inline-block max-w-[220px] truncate rounded-[4px] border border-[#E5B869]/20 bg-[#25170F] px-2.5 py-1 text-xs text-[#D8C5A8]">
-                {user.email}
-              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (authorized) setActiveTab('profile');
+                }}
+                title="সুপার অ্যাডমিন প্রোফাইল ও পাসওয়ার্ড সেটিংস"
+                className={`inline-flex h-9 items-center gap-2 rounded-[4px] border px-2.5 text-xs transition-colors ${
+                  authorized ? 'cursor-pointer' : 'cursor-default'
+                } ${
+                  activeTab === 'profile' && authorized
+                    ? 'border-[#E5B869] bg-[#312014] text-[#F5CC7B]'
+                    : 'border-[#E5B869]/20 bg-[#25170F] text-[#D8C5A8] hover:border-[#E5B869]/50 hover:text-[#FAF0DE]'
+                }`}
+              >
+                {user.photoURL ? (
+                  <img
+                    src={user.photoURL}
+                    alt={user.displayName || 'Admin'}
+                    className="h-5 w-5 rounded-full object-cover border border-[#E5B869]/40"
+                  />
+                ) : (
+                  <UserCircle2 className="h-4 w-4 text-[#E5B869]" aria-hidden="true" />
+                )}
+                <span className="hidden md:inline max-w-[180px] truncate">
+                  {user.displayName || user.email}
+                </span>
+              </button>
               <button
                 type="button"
                 onClick={handleSignOut}
@@ -1315,6 +1342,18 @@ export function AdminCreatorStudio({
             >
               <FileText className="h-4 w-4" aria-hidden="true" />
               <span>টেক্সট বিল্ডার (নতুন পর্ব)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('profile')}
+              className={`inline-flex items-center gap-2 rounded-[4px] px-4 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                activeTab === 'profile'
+                  ? 'bg-[#E5B869] text-[#1B110B]'
+                  : 'text-[#D8C5A8] hover:text-[#FAF0DE]'
+              }`}
+            >
+              <UserCircle2 className="h-4 w-4" aria-hidden="true" />
+              <span>অ্যাডমিন প্রোফাইল</span>
             </button>
           </div>
 
@@ -2368,6 +2407,21 @@ export function AdminCreatorStudio({
               )}
             </div>
           </div>
+        )}
+
+        {/* ============================================================ */}
+        {/* TAB 3: অ্যাডমিন প্রোফাইল ও পাসওয়ার্ড আপডেট                    */}
+        {/* ============================================================ */}
+        {activeTab === 'profile' && (
+          <SuperAdminProfileTab
+            user={user}
+            revision={profileRevision}
+            onUserRefreshed={(updatedUser) => {
+              setUser(updatedUser);
+              setProfileRevision((r) => r + 1);
+            }}
+            onNotify={setBanner}
+          />
         )}
       </div>
 

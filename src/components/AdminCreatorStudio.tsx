@@ -15,7 +15,6 @@ import {
   BookPlus,
   CheckCircle2,
   CircleDashed,
-  Database,
   Edit3,
   ExternalLink,
   FileAudio,
@@ -39,7 +38,6 @@ import {
   X,
 } from 'lucide-react';
 import { SuperAdminProfileTab } from './SuperAdminProfileTab';
-import { ALL_STORIES } from '../data/storyData';
 import {
   uploadAudioToCloudinary,
   uploadImageToCloudinary,
@@ -57,7 +55,6 @@ import {
   type DeeVoxVoice,
 } from '../lib/deevoxAutoRecorder';
 import {
-  getAllowedAdminEmails,
   isAdminUser,
   signInAdminWithEmailPassword,
   signInAdminWithGoogle,
@@ -71,7 +68,6 @@ import {
   publishPorboToFirestore,
   recalculatePageTimestampsForDuration,
   saveBookToFirestore,
-  seedDemoBooksToFirestore,
   setBookPublishedStatus,
   splitBengaliTextIntoPages,
   type AdminBookRecord,
@@ -209,9 +205,6 @@ export function AdminCreatorStudio({
   const [deevoxOptions, setDeevoxOptions] = useState<DeeVoxOptions>(
     DEFAULT_DEEVOX_OPTIONS
   );
-
-  // Seed demo books state
-  const [seedingDemo, setSeedingDemo] = useState(false);
 
   // Book Create/Edit inline modal drawer
   const [bookFormOpen, setBookFormOpen] = useState(false);
@@ -591,28 +584,6 @@ export function AdminCreatorStudio({
       });
     } finally {
       setDeletingBusy(false);
-    }
-  };
-
-  const handleSeedDemoBooks = async () => {
-    if (!user || !authorized) return;
-    setSeedingDemo(true);
-    setBanner(null);
-    try {
-      const result = await seedDemoBooksToFirestore(ALL_STORIES, user);
-      await loadBooks();
-      await onCatalogUpdated();
-      setBanner({
-        type: 'success',
-        text: `ডেমো বই সিড সম্পন্ন: ${toBengaliDigits(result.createdBooks)}টি নতুন বই ও ${toBengaliDigits(result.createdPorbos)}টি পর্ব যুক্ত হয়েছে (${toBengaliDigits(result.skippedBooks)}টি আগে থেকেই ছিল)।`,
-      });
-    } catch (err) {
-      setBanner({
-        type: 'error',
-        text: extractFriendlyError(err),
-      });
-    } finally {
-      setSeedingDemo(false);
     }
   };
 
@@ -1424,8 +1395,6 @@ export function AdminCreatorStudio({
   }
 
   // --- Authorized Super Admin Workspace ---
-  const allowedAdminCount = getAllowedAdminEmails().length;
-
   return (
     <div className="min-h-screen bg-[#150E09] text-[#FAF0DE]">
       {renderPortalHeader()}
@@ -1484,20 +1453,6 @@ export function AdminCreatorStudio({
                 aria-hidden="true"
               />
               <span>রিফ্রেশ</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleSeedDemoBooks}
-              disabled={seedingDemo || isAnyAudioJobRunning}
-              title={`Firestore-এ ডেমো বই যুক্ত করুন (${allowedAdminCount} অ্যাডমিন)`}
-              className="inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-[#E5B869]/30 bg-[#25180F] px-3 text-xs font-medium text-[#E5B869] hover:bg-[#312014] disabled:opacity-50 transition-colors cursor-pointer"
-            >
-              {seedingDemo ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Database className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              <span>Seed Demo Books to Firestore</span>
             </button>
           </div>
         </div>
@@ -1605,7 +1560,7 @@ export function AdminCreatorStudio({
                     Firestore-এ এখনো কোনো বই নেই
                   </p>
                   <p className="mt-1 text-xs text-[#CBB799]">
-                    “+ নতুন বই” ক্লিক করুন অথবা “Seed Demo Books to Firestore” দিয়ে শুরু করুন।
+                    উপরের “+ নতুন বই” বাটনে ক্লিক করে প্রথম বই যুক্ত করুন।
                   </p>
                 </div>
               ) : filteredBooks.length === 0 ? (
@@ -2180,8 +2135,10 @@ export function AdminCreatorStudio({
                               <div className="mt-3 rounded-[4px] border border-[#E5B869]/15 bg-[#150E09] p-2.5">
                                 <audio
                                   controls
+                                  controlsList="nodownload"
                                   preload="none"
                                   src={porbo.audioUrl}
+                                  onContextMenu={(e) => e.preventDefault()}
                                   className="h-9 w-full"
                                 />
                               </div>

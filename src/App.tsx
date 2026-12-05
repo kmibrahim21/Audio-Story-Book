@@ -11,6 +11,7 @@ import {
   ArrowLeft,
   Bookmark,
   List,
+  ShieldAlert,
   SlidersHorizontal,
 } from 'lucide-react';
 import {
@@ -18,6 +19,7 @@ import {
   type AudioSyncSnapshot,
 } from './audio/AudioSyncController';
 import { SoundEffectsEngine } from './audio/SoundEffectsEngine';
+import { useContentProtection } from './hooks/useContentProtection';
 import { BookshelfHomeView } from './components/BookshelfHomeView';
 
 const LazyAdminPortal = lazy(() =>
@@ -32,7 +34,6 @@ import { OpenBookReader } from './components/OpenBookReader';
 import { PorboDrawer } from './components/PorboDrawer';
 import { ReaderSettingsPopover } from './components/ReaderSettingsPopover';
 import { WoodcutPlateArt } from './components/WoodcutPlateArt';
-import { ALL_STORIES, PRIMARY_STORY } from './data/storyData';
 import { fetchPublishedFirestoreStories } from './lib/storyRepository';
 import type {
   BookPage,
@@ -66,7 +67,7 @@ const INITIAL_AUDIO_SNAPSHOT: AudioSyncSnapshot = {
   isPlaying: false,
   isBuffering: false,
   currentTime: 0,
-  duration: PRIMARY_STORY.porbos[0].totalDurationSec,
+  duration: 0,
   playbackRate: 1,
   volume: 0.85,
   mode: 'bengali-neural',
@@ -100,6 +101,7 @@ export default function App() {
   );
 
   const [firestoreStories, setFirestoreStories] = useState<Story[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState<boolean>(true);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -114,8 +116,9 @@ export default function App() {
       const live = await fetchPublishedFirestoreStories();
       setFirestoreStories(live);
     } catch (err) {
-      // Graceful fallback to demo books if Firestore is unconfigured or offline
-      console.warn('[Catalog] Using demo stories fallback:', err);
+      console.warn('[Catalog] Failed to load published books:', err);
+    } finally {
+      setCatalogLoading(false);
     }
   }, []);
 
@@ -123,27 +126,19 @@ export default function App() {
     void refreshFirestoreCatalog();
   }, [refreshFirestoreCatalog]);
 
-  const resolvedStories = useMemo<Story[]>(() => {
-    if (firestoreStories.length === 0) return ALL_STORIES;
-    const liveIds = new Set(firestoreStories.map((s) => s.id));
-    return [
-      ...firestoreStories,
-      ...ALL_STORIES.filter((s) => !liveIds.has(s.id)),
-    ];
-  }, [firestoreStories]);
+  const resolvedStories = firestoreStories;
 
-  const [activeStoryId, setActiveStoryId] = useState<string>(PRIMARY_STORY.id);
-  const activeStory = useMemo(
-    () => resolvedStories.find((s) => s.id === activeStoryId) ?? resolvedStories[0],
+  const [activeStoryId, setActiveStoryId] = useState<string>('');
+  const activeStory = useMemo<Story | null>(
+    () =>
+      resolvedStories.find((s) => s.id === activeStoryId) ??
+      resolvedStories[0] ??
+      null,
     [resolvedStories, activeStoryId]
   );
 
-  const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(() =>
-    loadBookmarks(PRIMARY_STORY.id)
-  );
-  const [activePorboId, setActivePorboId] = useState<string>(
-    PRIMARY_STORY.porbos[0].id
-  );
+  const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
+  const [activePorboId, setActivePorboId] = useState<string>('');
   const [pageIndex, setPageIndex] = useState<number>(0);
 
   const [audioState, setAudioState] = useState<AudioSyncSnapshot>(
@@ -166,16 +161,21 @@ export default function App() {
   );
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const activeStoryProgress = allProgress[activeStory.id] ?? null;
+  const activeStoryProgress = activeStory
+    ? (allProgress[activeStory.id] ?? null)
+    : null;
 
   const activePorboIndex = useMemo(() => {
+    if (!activeStory) return 0;
     const idx = activeStory.porbos.findIndex((p) => p.id === activePorboId);
     return idx >= 0 ? idx : 0;
-  }, [activeStory.porbos, activePorboId]);
+  }, [activeStory, activePorboId]);
 
-  const activePorbo = activeStory.porbos[activePorboIndex];
+  const activePorbo = activeStory
+    ? (activeStory.porbos[activePorboIndex] ?? activeStory.porbos[0] ?? null)
+    : null;
   const nextPorbo =
-    activePorboIndex < activeStory.porbos.length - 1
+    activeStory && activePorboIndex < activeStory.porbos.length - 1
       ? activeStory.porbos[activePorboIndex + 1]
       : null;
 
@@ -246,8 +246,8 @@ export default function App() {
 
   // Reload per-story bookmarks when switching books
   useEffect(() => {
-    setBookmarks(loadBookmarks(activeStory.id));
-  }, [activeStory.id]);
+    setBookmarks(activeStory ? loadBookmarks(activeStory.id) : []);
+  }, [activeStory?.id]);
 
   // Initialize SoundEffectsEngine and AudioSyncController once
   useEffect(() => {
@@ -263,24 +263,30 @@ export default function App() {
             sfxRef.current?.playPageFlip();
           }
           const snap = audioRef.current?.getSnapshot();
-          persistProgress(
-            activeStoryRef.current.id,
-            activePorboRef.current.id,
-            newPageIndex,
-            snap?.currentTime ?? 0
-          );
+          const curStory = activeStoryRef.current;
+          const curPorbo = activePorboRef.current;
+          if (curStory && curPorbo) {
+            persistProgress(
+              curStory.id,
+              curPorbo.id,
+              newPageIndex,
+              snap?.currentTime ?? 0
+            );
+          }
         }
       },
       onPorboEnded: () => {
         const curStory = activeStoryRef.current;
         const curPorbo = activePorboRef.current;
-        persistProgress(
-          curStory.id,
-          curPorbo.id,
-          curPorbo.pages.length - 1,
-          curPorbo.totalDurationSec,
-          curPorbo.id
-        );
+        if (curStory && curPorbo) {
+          persistProgress(
+            curStory.id,
+            curPorbo.id,
+            curPorbo.pages.length - 1,
+            curPorbo.totalDurationSec,
+            curPorbo.id
+          );
+        }
         if (nextPorboRef.current) {
           setAutoAdvanceSeconds(5);
         }
@@ -291,18 +297,28 @@ export default function App() {
     controller.setVolume(settingsRef.current.volume);
     controller.setNeuralVoice(settingsRef.current.neuralVoice);
     controller.setVoice(settingsRef.current.preferredVoiceURI);
-    controller.loadPorbo(activePorboRef.current, 0);
+    if (activePorboRef.current && activeStoryRef.current) {
+      controller.loadPorbo(
+        activePorboRef.current,
+        0,
+        activeStoryRef.current.id
+      );
+    }
 
     const unsubscribe = controller.subscribe((snap) => {
       setAudioState(snap);
+      const curStory = activeStoryRef.current;
+      const curPorbo = activePorboRef.current;
       if (
+        curStory &&
+        curPorbo &&
         snap.isPlaying &&
         Math.abs(snap.currentTime - lastSavedAudioTsRef.current) >= 2.5
       ) {
         lastSavedAudioTsRef.current = snap.currentTime;
         persistProgress(
-          activeStoryRef.current.id,
-          activePorboRef.current.id,
+          curStory.id,
+          curPorbo.id,
           snap.activePageIndex,
           snap.currentTime
         );
@@ -365,7 +381,7 @@ export default function App() {
       setPageIndex(clampedPage);
       setView('reader');
 
-      audioRef.current?.loadPorbo(targetPorbo, initialTime);
+      audioRef.current?.loadPorbo(targetPorbo, initialTime, targetStory.id);
       lastSavedAudioTsRef.current = initialTime;
       persistProgress(targetStory.id, targetPorbo.id, clampedPage, initialTime);
 
@@ -438,7 +454,7 @@ export default function App() {
     if (autoAdvanceSeconds === null) return;
     if (autoAdvanceSeconds <= 0) {
       setAutoAdvanceSeconds(null);
-      if (nextPorbo) {
+      if (activeStory && nextPorbo) {
         showToast(
           `পর্ব ${toBengaliDigits(nextPorbo.number)} শুরু হচ্ছে: ${nextPorbo.title}`
         );
@@ -459,14 +475,15 @@ export default function App() {
     setGlossarySelection(null);
     setSettingsOpen(false);
     setDrawerOpen(false);
-    if (snap) {
+    if (snap && activeStory && activePorbo) {
       persistProgress(activeStory.id, activePorbo.id, pageIndex, snap.currentTime);
     }
     setView('bookshelf');
-  }, [activeStory.id, activePorbo.id, pageIndex, persistProgress]);
+  }, [activeStory, activePorbo, pageIndex, persistProgress]);
 
   const handleGoToPage = useCallback(
     (newPageIndex: number) => {
+      if (!activeStory || !activePorbo) return;
       sfxRef.current?.unlock();
       const clamped = Math.max(
         0,
@@ -489,7 +506,7 @@ export default function App() {
       persistProgress(activeStory.id, activePorbo.id, clamped, startTime);
     },
     [
-      activeStory.id,
+      activeStory,
       activePorbo,
       pageIndex,
       settings.flipSoundEnabled,
@@ -506,6 +523,7 @@ export default function App() {
 
   const handleScrubAudio = useCallback(
     (timeSec: number) => {
+      if (!activeStory || !activePorbo) return;
       setAutoAdvanceSeconds(null);
       audioRef.current?.seek(timeSec);
       const snap = audioRef.current?.getSnapshot();
@@ -519,7 +537,7 @@ export default function App() {
         timeSec
       );
     },
-    [activeStory.id, activePorbo.id, pageIndex, persistProgress]
+    [activeStory, activePorbo, pageIndex, persistProgress]
   );
 
   const handleSkipAudio = useCallback(
@@ -542,13 +560,19 @@ export default function App() {
   }, []);
 
   // Bookmarking current page
-  const currentPage = activePorbo.pages[pageIndex] ?? activePorbo.pages[0];
-  const currentBookmarkId = `${activeStory.id}::${activePorbo.id}::${pageIndex}`;
-  const isCurrentPageBookmarked = bookmarks.some(
-    (b) => b.id === currentBookmarkId
+  const currentPage = activePorbo
+    ? (activePorbo.pages[pageIndex] ?? activePorbo.pages[0] ?? null)
+    : null;
+  const currentBookmarkId =
+    activeStory && activePorbo
+      ? `${activeStory.id}::${activePorbo.id}::${pageIndex}`
+      : '';
+  const isCurrentPageBookmarked = Boolean(
+    currentBookmarkId && bookmarks.some((b) => b.id === currentBookmarkId)
   );
 
   const handleToggleBookmark = useCallback(() => {
+    if (!activeStory || !activePorbo || !currentPage) return;
     setBookmarks((prev) => {
       const exists = prev.some((b) => b.id === currentBookmarkId);
       let updated: BookmarkItem[];
@@ -581,12 +605,13 @@ export default function App() {
     currentPage,
     activePorbo,
     pageIndex,
-    activeStory.id,
+    activeStory,
     showToast,
   ]);
 
   const handleRemoveBookmark = useCallback(
     (bookmarkId: string) => {
+      if (!activeStory) return;
       setBookmarks((prev) => {
         const updated = prev.filter((b) => b.id !== bookmarkId);
         saveBookmarks(activeStory.id, updated);
@@ -594,11 +619,11 @@ export default function App() {
       });
       showToast('বুকমার্ক মুছে ফেলা হয়েছে');
     },
-    [activeStory.id, showToast]
+    [activeStory, showToast]
   );
 
   const handleNextPorboClick = useCallback(() => {
-    if (!nextPorbo) return;
+    if (!activeStory || !activePorbo || !nextPorbo) return;
     persistProgress(
       activeStory.id,
       activePorbo.id,
@@ -648,6 +673,19 @@ export default function App() {
     [resolvedStories, openPorboForStory]
   );
 
+  const handleDevToolsChange = useCallback((isOpen: boolean) => {
+    if (isOpen) {
+      audioRef.current?.lockdownForProtection();
+    } else {
+      audioRef.current?.unlockFromProtection();
+    }
+  }, []);
+
+  const { devToolsBlocked } = useContentProtection({
+    enabled: !isAdminRoute,
+    onDevToolsChange: handleDevToolsChange,
+  });
+
   // Pause reader narration if navigated to /admin
   useEffect(() => {
     if (isAdminRoute) {
@@ -675,10 +713,31 @@ export default function App() {
   }
 
   return (
-    <>
-      {view === 'bookshelf' ? (
+    <div
+      className="protected-content-root"
+      onCopy={(e) => {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+          e.preventDefault();
+        }
+      }}
+      onCut={(e) => {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+          e.preventDefault();
+        }
+      }}
+      onContextMenu={(e) => {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+          e.preventDefault();
+        }
+      }}
+    >
+      {view === 'bookshelf' || !activeStory || !activePorbo ? (
         <BookshelfHomeView
           stories={resolvedStories}
+          isLoading={catalogLoading}
           allProgress={allProgress}
           myShelfIds={myShelfIds}
           onOpenStory={handleOpenStoryFromShelf}
@@ -855,19 +914,21 @@ export default function App() {
       )}
 
       {/* Porbo & Bookmarks Slide-Over Drawer */}
-      <PorboDrawer
-        isOpen={drawerOpen}
-        initialTab={drawerTab}
-        story={activeStory}
-        activePorboId={activePorbo.id}
-        progress={activeStoryProgress}
-        bookmarks={bookmarks}
-        onClose={() => setDrawerOpen(false)}
-        onSelectPorbo={(pId, pIdx = 0) =>
-          openPorboForStory(activeStory, pId, pIdx)
-        }
-        onRemoveBookmark={handleRemoveBookmark}
-      />
+      {activeStory && activePorbo && (
+        <PorboDrawer
+          isOpen={drawerOpen}
+          initialTab={drawerTab}
+          story={activeStory}
+          activePorboId={activePorbo.id}
+          progress={activeStoryProgress}
+          bookmarks={bookmarks}
+          onClose={() => setDrawerOpen(false)}
+          onSelectPorbo={(pId, pIdx = 0) =>
+            openPorboForStory(activeStory, pId, pIdx)
+          }
+          onRemoveBookmark={handleRemoveBookmark}
+        />
+      )}
 
       {/* High-Resolution Illustration Zoom Lightbox */}
       <IllustrationLightbox
@@ -892,6 +953,34 @@ export default function App() {
           {toastMessage}
         </div>
       )}
-    </>
+
+      {/* Full-Screen Security Shield if Browser Inspect / DevTools is Opened */}
+      {devToolsBlocked && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-label="কনটেন্ট সুরক্ষা সতর্কতা"
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-[#0E0805]/95 p-6 backdrop-blur-md"
+        >
+          <div className="max-w-md rounded-[6px] border border-[#E5B869]/35 bg-[#1B120C] p-6 text-center shadow-2xl">
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full border border-[#E5B869]/35 bg-[#2A1B12] text-[#E5B869]">
+              <ShieldAlert className="h-6 w-6" aria-hidden="true" />
+            </div>
+            <h2 className="font-literary text-lg font-bold text-[#FAF0DE]">
+              অডিও ও পাঠ্য সুরক্ষিত
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-[#D8C5A8]">
+              অননুমোদিত ডাউনলোড ও কপি প্রতিরোধে ব্রাউজারের Inspect / Developer
+              Tools চালু থাকা অবস্থায় অডিও এবং গল্পের পাঠ্য সাময়িকভাবে স্থগিত
+              রাখা হয়েছে।
+            </p>
+            <p className="mt-3 text-xs text-[#E5B869]">
+              অনুগ্রহ করে Inspect / DevTools বন্ধ করুন — পাতা স্বয়ংক্রিয়ভাবে
+              আবার চালু হয়ে যাবে।
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

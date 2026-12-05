@@ -3,6 +3,7 @@ import {
   Bookmark,
   BookOpen,
   Headphones,
+  Loader2,
   Play,
   Search,
   X,
@@ -20,6 +21,7 @@ type ShelfNavTab = 'home' | 'library' | 'my_shelf';
 
 interface BookshelfHomeViewProps {
   stories: Story[];
+  isLoading?: boolean;
   allProgress: Record<string, ReadingProgress>;
   myShelfIds: string[];
   onOpenStory: (story: Story, options?: { autoPlay?: boolean; resume?: boolean }) => void;
@@ -49,6 +51,7 @@ function useShelfColumns(): number {
 
 export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
   stories,
+  isLoading = false,
   allProgress,
   myShelfIds,
   onOpenStory,
@@ -305,7 +308,30 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
           aria-label="৩ডি কাঠের বইয়ের তাক"
           className="bookcase-frame rounded-[10px] overflow-hidden"
         >
-          {shelfRows.length === 0 ? (
+          {isLoading && stories.length === 0 ? (
+            <div className="wood-shelf-bay flex flex-col items-center justify-center px-6 py-24 text-center">
+              <Loader2
+                className="h-8 w-8 animate-spin text-[#E6B866]"
+                aria-hidden="true"
+              />
+              <p className="font-literary mt-3 text-base font-semibold text-[#F5EAD8]">
+                বইয়ের তাক লোড হচ্ছে...
+              </p>
+            </div>
+          ) : stories.length === 0 ? (
+            <div className="wood-shelf-bay flex flex-col items-center justify-center px-6 py-24 text-center">
+              <BookOpen
+                className="h-9 w-9 text-[#C8A46B]/60"
+                aria-hidden="true"
+              />
+              <p className="font-literary mt-3 text-lg font-semibold text-[#F5EAD8]">
+                এখনো কোনো বই প্রকাশিত হয়নি
+              </p>
+              <p className="mt-1 text-xs text-[#C7B194]">
+                নতুন বাংলা অডিও বই শীঘ্রই যুক্ত করা হবে।
+              </p>
+            </div>
+          ) : shelfRows.length === 0 ? (
             <div className="wood-shelf-bay flex flex-col items-center justify-center px-6 py-20 text-center">
               <BookOpen
                 className="h-9 w-9 text-[#C8A46B]/60"

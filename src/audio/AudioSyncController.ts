@@ -6,7 +6,32 @@ import type {
   SegmentMood,
 } from '../types/story';
 import { recalculatePageTimestampsForDuration } from '../lib/storyRepository';
+import {
+  AUDIO_STREAM_HEADER,
+  AUDIO_STREAM_HEADER_VALUE,
+  createStreamNonce,
+  formatCodeToMime,
+  transformAudioStreamChunk,
+} from '../lib/audioStreamProtection';
 import { resolveSentenceProsody } from '../utils/storyProsody';
+
+function hardenAudioElement(el: HTMLAudioElement): void {
+  el.preload = 'auto';
+  const extended = el as HTMLAudioElement & {
+    controlsList?: DOMTokenList;
+    disableRemotePlayback?: boolean;
+  };
+  try {
+    extended.controlsList?.add('nodownload', 'noplaybackrate');
+  } catch {
+    // Ignore unsupported browsers
+  }
+  try {
+    extended.disableRemotePlayback = true;
+  } catch {
+    // Ignore unsupported browsers
+  }
+}
 
 export type NarrationMode =
   | 'audio'
@@ -195,6 +220,7 @@ function scoreBengaliVoice(v: SpeechSynthesisVoice): number {
  *    with exact backend error reporting for instant diagnostics.
  */
 export class AudioSyncController {
+  private bookId: string | null = null;
   private porbo: Porbo | null = null;
   private flatSegments: FlattenedSegment[] = [];
   private hasExactSentenceTimings = false;
@@ -204,6 +230,13 @@ export class AudioSyncController {
 
   private porboAudioEl: HTMLAudioElement | null = null;
   private pageAudioEl: HTMLAudioElement | null = null;
+  private porboBlobUrl: string | null = null;
+  private pageBlobUrl: string | null = null;
+  private pageAudioSourceKey: string | null = null;
+  private porboFetchAbort: AbortController | null = null;
+  private porboAudioLoadPromise: Promise<boolean> | null = null;
+  private porboLoadToken = 0;
+  private isProtectedLocked = false;
 
   private neuralPageCache = new Map<string, NeuralPageAudioResult>();
   private neuralPageInFlight = new Map<
@@ -254,15 +287,85 @@ export class AudioSyncController {
     this.callbacks = callbacks;
     if (typeof Audio !== 'undefined') {
       this.pageAudioEl = new Audio();
-      this.pageAudioEl.preload = 'auto';
+      hardenAudioElement(this.pageAudioEl);
     }
     this.refreshBengaliVoices();
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.addEventListener?.(
-        'voiceschanged',
-        this.handleVoicesChanged
-      );
+    if (typeof window !== 'undefined') {
+      window.addEventListener('beforeunload', this.handleBeforeUnload);
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.addEventListener?.(
+          'voiceschanged',
+          this.handleVoicesChanged
+        );
+      }
     }
+  }
+
+  private handleBeforeUnload = () => {
+    this.revokePorboBlobUrl();
+    this.revokePageBlobUrl();
+  };
+
+  private revokePorboBlobUrl(): void {
+    if (this.porboBlobUrl) {
+      try {
+        URL.revokeObjectURL(this.porboBlobUrl);
+      } catch {
+        // Ignore
+      }
+      this.porboBlobUrl = null;
+    }
+  }
+
+  private revokePageBlobUrl(): void {
+    if (this.pageBlobUrl) {
+      try {
+        URL.revokeObjectURL(this.pageBlobUrl);
+      } catch {
+        // Ignore
+      }
+      this.pageBlobUrl = null;
+    }
+    this.pageAudioSourceKey = null;
+  }
+
+  /**
+   * Immediately halts playback and purges ephemeral audio blob URLs when
+   * inspection/DevTools lockdown activates.
+   */
+  public lockdownForProtection(): void {
+    this.isProtectedLocked = true;
+    this.pause();
+    this.porboLoadToken += 1;
+    if (this.porboFetchAbort) {
+      this.porboFetchAbort.abort();
+      this.porboFetchAbort = null;
+    }
+    this.porboAudioLoadPromise = null;
+    if (this.porboAudioEl) {
+      this.porboAudioEl.pause();
+      this.porboAudioEl.removeAttribute('src');
+      this.porboAudioEl.load();
+    }
+    this.revokePorboBlobUrl();
+    if (this.pageAudioEl) {
+      this.pageAudioEl.pause();
+      this.pageAudioEl.removeAttribute('src');
+      this.pageAudioEl.load();
+    }
+    this.revokePageBlobUrl();
+    this.emit();
+  }
+
+  /**
+   * Restores audio playback capability after DevTools lockdown is cleared.
+   * The next play() call transparently fetches a fresh protected stream.
+   */
+  public unlockFromProtection(): void {
+    if (!this.isProtectedLocked) return;
+    this.isProtectedLocked = false;
+    this.audioError = null;
+    this.emit();
   }
 
   private handleVoicesChanged = () => {
@@ -409,10 +512,11 @@ export class AudioSyncController {
     this.emit();
   }
 
-  public loadPorbo(porbo: Porbo, initialTime = 0): void {
+  public loadPorbo(porbo: Porbo, initialTime = 0, bookId?: string): void {
     this.pause();
     this.cleanupPorboAudioEl();
 
+    this.bookId = bookId ?? null;
     this.porbo = porbo;
     this.flatSegments = [];
     this.hasExactSentenceTimings = false;
@@ -494,12 +598,13 @@ export class AudioSyncController {
       : 'narration';
 
     if (porbo.audioUrl && typeof Audio !== 'undefined') {
-      const audio = new Audio(porbo.audioUrl);
-      audio.preload = 'metadata';
+      const audio = new Audio();
+      hardenAudioElement(audio);
       audio.playbackRate = this.playbackRate;
       audio.volume = this.volume;
-      audio.currentTime = this.currentTime;
+
       audio.addEventListener('loadedmetadata', () => {
+        if (this.porboAudioEl !== audio) return;
         if (Number.isFinite(audio.duration) && audio.duration > 0) {
           const prevDuration = this.duration;
           this.duration = audio.duration;
@@ -526,6 +631,16 @@ export class AudioSyncController {
             });
           }
 
+          if (
+            this.currentTime > 0 &&
+            Math.abs(audio.currentTime - this.currentTime) > 0.15
+          ) {
+            audio.currentTime = Math.max(
+              0,
+              Math.min(audio.duration - 0.05, this.currentTime)
+            );
+          }
+
           const updated = this.resolveTime(this.currentTime);
           this.activeFlatIndex = updated.flatIndex;
           this.activeSegmentProgress = updated.progress;
@@ -545,17 +660,218 @@ export class AudioSyncController {
         this.emit();
       });
       audio.addEventListener('ended', () => {
+        if (this.porboAudioEl !== audio) return;
         this.handlePlaybackEnded();
       });
       audio.addEventListener('error', () => {
+        if (this.porboAudioEl !== audio || !audio.getAttribute('src')) return;
         this.audioError =
-          'কাস্টম অডিও ফাইলটি লোড করা যায়নি। অডিও ফাইল বা লিংক যাচাই করুন।';
+          'অডিও স্ট্রিমটি লোড করা যায়নি। দয়া করে পুনরায় চেষ্টা করুন।';
         this.emit();
       });
       this.porboAudioEl = audio;
+
+      if (!this.isProtectedLocked) {
+        const token = ++this.porboLoadToken;
+        this.porboAudioLoadPromise = this.loadProtectedPorboAudio(
+          audio,
+          this.bookId,
+          porbo.id,
+          token
+        );
+      }
     }
 
     this.emit();
+  }
+
+  /**
+   * Fetches XOR-obfuscated audio bytes from same-origin `POST /api/audio-stream`,
+   * unmasks them in memory, and loads them into the private off-DOM `Audio`
+   * instance via an ephemeral `blob:` URL (never exposing the raw storage URL).
+   */
+  private async loadProtectedPorboAudio(
+    audio: HTMLAudioElement,
+    bookId: string | null,
+    porboId: string,
+    loadToken: number
+  ): Promise<boolean> {
+    if (this.isProtectedLocked || !bookId) {
+      if (!bookId) {
+        this.audioError = 'অডিও স্ট্রিমের তথ্য পাওয়া যায়নি।';
+        this.emit();
+      }
+      return false;
+    }
+
+    if (this.porboFetchAbort) {
+      this.porboFetchAbort.abort();
+    }
+    const controller = new AbortController();
+    this.porboFetchAbort = controller;
+
+    try {
+      const nonce = createStreamNonce();
+      const response = await fetch('/api/audio-stream', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          [AUDIO_STREAM_HEADER]: AUDIO_STREAM_HEADER_VALUE,
+        },
+        credentials: 'same-origin',
+        cache: 'no-store',
+        body: JSON.stringify({ bookId, porboId, nonce }),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        throw new Error(`Protected stream returned HTTP ${response.status}`);
+      }
+
+      const formatCode = response.headers.get('X-Stream-Format');
+      const rawBuffer = await response.arrayBuffer();
+
+      if (
+        loadToken !== this.porboLoadToken ||
+        this.porboAudioEl !== audio ||
+        this.isProtectedLocked
+      ) {
+        return false;
+      }
+
+      const bytes = new Uint8Array(rawBuffer);
+      transformAudioStreamChunk(bytes, nonce, 0, true);
+      const mime = formatCodeToMime(formatCode);
+      const blob = new Blob([bytes], { type: mime });
+
+      this.revokePorboBlobUrl();
+      const blobUrl = URL.createObjectURL(blob);
+      this.porboBlobUrl = blobUrl;
+
+      audio.src = blobUrl;
+      audio.load();
+      return true;
+    } catch (err) {
+      if (controller.signal.aborted) {
+        return false;
+      }
+      if (loadToken === this.porboLoadToken && this.porboAudioEl === audio) {
+        this.audioError =
+          'সুরক্ষিত অডিও স্ট্রিম লোড করা যায়নি। দয়া করে পুনরায় চেষ্টা করুন।';
+        this.emit();
+      }
+      console.warn('[AudioSyncController] Protected stream error:', err);
+      return false;
+    } finally {
+      if (this.porboFetchAbort === controller) {
+        this.porboFetchAbort = null;
+      }
+    }
+  }
+
+  private async startProtectedPorboPlayback(sessionId: number): Promise<void> {
+    const audio = this.porboAudioEl;
+    if (!audio || !this.porbo || this.isProtectedLocked) return;
+
+    this.activeDriver = 'porbo-mp3';
+    this.backendError = null;
+    audio.playbackRate = this.playbackRate;
+    audio.volume = this.volume;
+
+    if (!this.porboBlobUrl) {
+      if (!this.porboAudioLoadPromise) {
+        const token = ++this.porboLoadToken;
+        this.porboAudioLoadPromise = this.loadProtectedPorboAudio(
+          audio,
+          this.bookId,
+          this.porbo.id,
+          token
+        );
+      }
+      this.isBuffering = true;
+      this.emit();
+
+      const loaded = await this.porboAudioLoadPromise;
+      if (
+        sessionId !== this.playSessionId ||
+        !this.isPlaying ||
+        this.isProtectedLocked ||
+        this.porboAudioEl !== audio
+      ) {
+        return;
+      }
+      if (!loaded || !this.porboBlobUrl) {
+        this.isBuffering = false;
+        this.isPlaying = false;
+        this.emit();
+        return;
+      }
+    }
+
+    if (audio.readyState < 1) {
+      this.isBuffering = true;
+      this.emit();
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          audio.removeEventListener('loadedmetadata', done);
+          audio.removeEventListener('canplay', done);
+          audio.removeEventListener('error', done);
+          resolve();
+        };
+        audio.addEventListener('loadedmetadata', done, { once: true });
+        audio.addEventListener('canplay', done, { once: true });
+        audio.addEventListener('error', done, { once: true });
+        window.setTimeout(done, 4000);
+      });
+      if (
+        sessionId !== this.playSessionId ||
+        !this.isPlaying ||
+        this.isProtectedLocked ||
+        this.porboAudioEl !== audio
+      ) {
+        return;
+      }
+    }
+
+    audio.playbackRate = this.playbackRate;
+    audio.volume = this.volume;
+    if (Number.isFinite(audio.duration) && audio.duration > 0) {
+      const target = Math.max(
+        0,
+        Math.min(audio.duration - 0.05, this.currentTime)
+      );
+      if (Math.abs(audio.currentTime - target) > 0.12) {
+        audio.currentTime = target;
+      }
+    }
+
+    this.isBuffering = audio.readyState < 2;
+    this.emit();
+
+    try {
+      await audio.play();
+      if (
+        sessionId !== this.playSessionId ||
+        !this.isPlaying ||
+        this.isProtectedLocked
+      ) {
+        audio.pause();
+        return;
+      }
+      this.isBuffering = false;
+      this.startPorboAudioLoop(sessionId);
+      this.emit();
+    } catch {
+      if (sessionId !== this.playSessionId) return;
+      this.isBuffering = false;
+      this.isPlaying = false;
+      this.audioError =
+        'অডিও চালু করতে আবার প্লে বাটনে ক্লিক করুন বা ইন্টারনেট সংযোগ যাচাই করুন।';
+      this.emit();
+    }
   }
 
   /**
@@ -583,6 +899,12 @@ export class AudioSyncController {
 
   public play(): void {
     if (!this.porbo || this.flatSegments.length === 0) return;
+    if (this.isProtectedLocked) {
+      this.isPlaying = false;
+      this.isBuffering = false;
+      this.emit();
+      return;
+    }
 
     this.unlockPageAudioElement();
 
@@ -591,7 +913,7 @@ export class AudioSyncController {
       this.activeFlatIndex = 0;
       this.activeSegmentProgress = 0;
       this.isEnded = false;
-      if (this.porboAudioEl) {
+      if (this.porboAudioEl && this.porboAudioEl.readyState >= 1) {
         this.porboAudioEl.currentTime = 0;
       }
     }
@@ -610,31 +932,9 @@ export class AudioSyncController {
     this.playSessionId += 1;
     const sessionId = this.playSessionId;
 
-    // 1. Primary Mode: Direct HTML5 <audio> playback of pre-recorded Porbo MP3/WAV
+    // 1. Primary Mode: Protected off-DOM Audio playback of pre-recorded Porbo audio
     if (this.porboAudioEl && this.porbo.audioUrl) {
-      this.activeDriver = 'porbo-mp3';
-      this.backendError = null;
-      this.porboAudioEl.playbackRate = this.playbackRate;
-      this.porboAudioEl.volume = this.volume;
-      this.isBuffering = this.porboAudioEl.readyState < 2;
-      this.emit();
-
-      void this.porboAudioEl
-        .play()
-        .then(() => {
-          if (sessionId !== this.playSessionId) return;
-          this.isBuffering = false;
-          this.startPorboAudioLoop(sessionId);
-          this.emit();
-        })
-        .catch(() => {
-          if (sessionId !== this.playSessionId) return;
-          this.isBuffering = false;
-          this.isPlaying = false;
-          this.audioError =
-            'অডিও চালু করতে আবার প্লে বাটনে ক্লিক করুন বা অডিও ফাইলটি যাচাই করুন।';
-          this.emit();
-        });
+      void this.startProtectedPorboPlayback(sessionId);
       return;
     }
 
@@ -705,7 +1005,7 @@ export class AudioSyncController {
       this.callbacks.onPageCrossed?.(resolved.pageIndex);
     }
 
-    if (this.porboAudioEl) {
+    if (this.porboAudioEl && this.porboAudioEl.readyState >= 1) {
       this.porboAudioEl.currentTime = clamped;
     }
 
@@ -738,7 +1038,7 @@ export class AudioSyncController {
       this.callbacks.onPageCrossed?.(match.pageIndex);
     }
 
-    if (this.porboAudioEl) {
+    if (this.porboAudioEl && this.porboAudioEl.readyState >= 1) {
       this.porboAudioEl.currentTime = match.segment.startTime;
     }
 
@@ -762,7 +1062,7 @@ export class AudioSyncController {
     this.isEnded = false;
     this.lastEmittedPageIndex = pageIndex;
 
-    if (this.porboAudioEl) {
+    if (this.porboAudioEl && this.porboAudioEl.readyState >= 1) {
       this.porboAudioEl.currentTime = match.segment.startTime;
     }
 
@@ -972,8 +1272,43 @@ export class AudioSyncController {
       neuralData.audioUrl,
       window.location.origin
     ).href;
-    if (audio.src !== fullAudioUrl) {
-      audio.src = fullAudioUrl;
+    if (this.pageAudioSourceKey !== fullAudioUrl || !this.pageBlobUrl) {
+      try {
+        const audioResp = await fetch(fullAudioUrl, {
+          headers: {
+            [AUDIO_STREAM_HEADER]: AUDIO_STREAM_HEADER_VALUE,
+          },
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        if (!audioResp.ok) {
+          throw new Error(`HTTP ${audioResp.status}`);
+        }
+        const audioBytes = await audioResp.arrayBuffer();
+        if (
+          sessionId !== this.playSessionId ||
+          !this.isPlaying ||
+          this.isProtectedLocked
+        ) {
+          return;
+        }
+        this.revokePageBlobUrl();
+        const blobUrl = URL.createObjectURL(
+          new Blob([audioBytes], { type: 'audio/mpeg' })
+        );
+        this.pageBlobUrl = blobUrl;
+        this.pageAudioSourceKey = fullAudioUrl;
+        audio.src = blobUrl;
+      } catch (err) {
+        if (sessionId !== this.playSessionId || !this.isPlaying) return;
+        this.backendError =
+          err instanceof Error ? err.message : 'Neural stream load failed';
+        await this.startStrictBengaliBrowserFallback(
+          this.activeFlatIndex,
+          sessionId
+        );
+        return;
+      }
     }
     audio.volume = this.volume;
     audio.playbackRate = this.playbackRate;
@@ -1546,11 +1881,19 @@ export class AudioSyncController {
   }
 
   private cleanupPorboAudioEl(): void {
+    this.porboLoadToken += 1;
+    if (this.porboFetchAbort) {
+      this.porboFetchAbort.abort();
+      this.porboFetchAbort = null;
+    }
+    this.porboAudioLoadPromise = null;
     if (this.porboAudioEl) {
       this.porboAudioEl.pause();
-      this.porboAudioEl.src = '';
+      this.porboAudioEl.removeAttribute('src');
+      this.porboAudioEl.load();
       this.porboAudioEl = null;
     }
+    this.revokePorboBlobUrl();
   }
 
   private emit(): void {
@@ -1563,16 +1906,21 @@ export class AudioSyncController {
     this.cleanupPorboAudioEl();
     if (this.pageAudioEl) {
       this.pageAudioEl.pause();
-      this.pageAudioEl.src = '';
+      this.pageAudioEl.removeAttribute('src');
+      this.pageAudioEl.load();
       this.pageAudioEl = null;
     }
+    this.revokePageBlobUrl();
     this.neuralPageCache.clear();
     this.listeners.clear();
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.removeEventListener?.(
-        'voiceschanged',
-        this.handleVoicesChanged
-      );
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('beforeunload', this.handleBeforeUnload);
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.removeEventListener?.(
+          'voiceschanged',
+          this.handleVoicesChanged
+        );
+      }
     }
   }
 }

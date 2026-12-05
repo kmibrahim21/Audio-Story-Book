@@ -115,12 +115,6 @@ export interface PublishPorboInput {
   published?: boolean;
 }
 
-export interface SeedDemoBooksResult {
-  createdBooks: number;
-  skippedBooks: number;
-  createdPorbos: number;
-}
-
 function clampString(val: string | undefined, maxLen: number): string {
   return (val ?? '').trim().slice(0, maxLen);
 }
@@ -508,7 +502,10 @@ export async function fetchPublishedFirestoreStories(): Promise<Story[]> {
           title: typeof pd.title === 'string' ? pd.title : 'পর্ব',
           subtitle: typeof pd.subtitle === 'string' ? pd.subtitle : '',
           summary: typeof pd.summary === 'string' ? pd.summary : '',
-          audioUrl: typeof pd.audioUrl === 'string' ? pd.audioUrl : '',
+          audioUrl:
+            typeof pd.audioUrl === 'string' && pd.audioUrl.trim().length > 0
+              ? 'protected://stream'
+              : '',
           audioDuration:
             typeof pd.audioDuration === 'number' ? pd.audioDuration : 0,
           pages: normalizePages(pd.pages, pSnap.id),
@@ -808,93 +805,6 @@ export async function deletePorboFromFirestore(
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, porboPath);
   }
-}
-
-/**
- * One-click "Seed Demo Books to Firestore":
- * Populates Firestore with initial Bengali sample books & their Porbos (skips any book ID that already exists).
- */
-export async function seedDemoBooksToFirestore(
-  demoStories: Story[],
-  user: User
-): Promise<SeedDemoBooksResult> {
-  let existingIds = new Set<string>();
-  try {
-    const existingSnaps = await getDocs(collection(db, 'books'));
-    existingIds = new Set(existingSnaps.docs.map((d) => d.id));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, 'books');
-  }
-
-  let createdBooks = 0;
-  let skippedBooks = 0;
-  let createdPorbos = 0;
-
-  for (const story of demoStories) {
-    const safeBookId = story.id.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 120);
-    if (existingIds.has(safeBookId)) {
-      skippedBooks += 1;
-      continue;
-    }
-
-    const bookPath = `books/${safeBookId}`;
-    const bookRef = doc(db, 'books', safeBookId);
-    const primaryCat = normalizeCategory(story.categories[0]);
-
-    try {
-      await setDoc(bookRef, {
-        id: safeBookId,
-        title: clampString(story.title, 200),
-        subtitle: clampString(story.subtitle, 240),
-        author: clampString(story.author, 150),
-        illustrator: clampString(story.illustrator, 150),
-        category: primaryCat,
-        coverUrl: sanitizeAssetUrl(story.coverImage, 1000),
-        coverFallbackScene: story.coverFallbackScene,
-        description: clampString(story.synopsis, 2000),
-        spineColor: clampString(story.spineColor, 32) || '#4B2818',
-        ribbonColor: clampString(story.ribbonColor, 32) || '#B5382B',
-        totalPorbos: story.porbos.length,
-        published: true,
-        createdBy: user.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      createdBooks += 1;
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, bookPath);
-    }
-
-    const batch = writeBatch(db);
-    for (const porbo of story.porbos) {
-      const safePorboId = porbo.id.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 120);
-      const porboRef = doc(db, 'books', safeBookId, 'porbos', safePorboId);
-      batch.set(porboRef, {
-        id: safePorboId,
-        bookId: safeBookId,
-        porboNumber: porbo.number,
-        title: clampString(porbo.title, 200),
-        subtitle: clampString(porbo.subtitle, 240),
-        summary: clampString(porbo.summary, 1000),
-        audioUrl: sanitizeAssetUrl(porbo.audioUrl, 1500),
-        audioDuration: Number((porbo.totalDurationSec || 0).toFixed(2)),
-        pages: serializePagesForFirestore(porbo.pages, safePorboId),
-        published: true,
-        createdBy: user.uid,
-        publishedAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      createdPorbos += 1;
-    }
-
-    try {
-      await batch.commit();
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, `${bookPath}/porbos`);
-    }
-  }
-
-  return { createdBooks, skippedBooks, createdPorbos };
 }
 
 /**

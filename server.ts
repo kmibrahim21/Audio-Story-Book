@@ -8,6 +8,14 @@ import { GoogleGenAI } from '@google/genai';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import type { BengaliNeuralVoice, SegmentMood } from './src/types/story.ts';
 import { resolveSentenceProsody } from './src/utils/storyProsody.ts';
+import {
+  AUDIO_STREAM_HEADER,
+  AUDIO_STREAM_HEADER_VALUE,
+  isAllowedCloudinaryAudioUrl,
+  mimeToFormatCode,
+  toCompactCloudinaryAudioUrl,
+  transformAudioStreamChunk,
+} from './src/lib/audioStreamProtection.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -586,9 +594,25 @@ async function startServer() {
 
   /**
    * GET /api/bengali-tts/audio/:filename
-   * Streams clean HD 96kbps audio/mpeg bytes with proper range & caching headers.
+   * Streams clean HD 96kbps audio/mpeg bytes only to same-origin player requests
+   * (blocks direct tab navigation / right-click download links).
    */
   app.get('/api/bengali-tts/audio/:filename', (req, res) => {
+    const fetchDest = String(req.headers['sec-fetch-dest'] || '').toLowerCase();
+    const fetchMode = String(req.headers['sec-fetch-mode'] || '').toLowerCase();
+    const fetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+    const customStreamHdr = req.headers[AUDIO_STREAM_HEADER.toLowerCase()];
+
+    if (
+      fetchDest === 'document' ||
+      fetchMode === 'navigate' ||
+      (fetchSite && fetchSite !== 'same-origin') ||
+      (!customStreamHdr && !req.headers.referer)
+    ) {
+      res.status(403).send('Forbidden');
+      return;
+    }
+
     const filename = String(req.params.filename || '');
     const match = /^([a-f0-9]{32,64})\.mp3$/.exec(filename);
     if (!match) {
@@ -605,9 +629,11 @@ async function startServer() {
 
     const buf = cached.audioBuffer;
     const range = req.headers.range;
-    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Accept-Ranges', 'bytes');
-    res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+    res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
 
     if (range) {
       const rangeMatch = /^bytes=(\d+)-(\d*)$/.exec(range);
@@ -1024,6 +1050,210 @@ async function startServer() {
       });
     } finally {
       clearTimeout(timer);
+    }
+  });
+
+  /**
+   * POST /api/audio-stream (and 403 block on GET)
+   * Protected, SSRF-safe, XOR-masked audiobook audio proxy mirroring `functions/api/audio-stream.ts`.
+   * Resolves the episode's audioUrl server-side from Firestore so raw Cloudinary links are hidden
+   * and DevTools/IDM/browser sniffers never see downloadable audio streams.
+   */
+  const SAFE_STREAM_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+  const SAFE_STREAM_NONCE_RE = /^[a-f0-9]{16,64}$/i;
+  const FIRESTORE_PROJECT_ID = 'audio-storybook';
+
+  app.get('/api/audio-stream', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(403).send('Forbidden');
+  });
+
+  app.options('/api/audio-stream', (req, res) => {
+    const origin = req.headers.origin;
+    const reqHost =
+      (req.headers['x-forwarded-host'] as string | undefined) ||
+      req.headers.host;
+    if (!origin || !isAllowedDeeVoxOrigin(origin, reqHost)) {
+      res.status(403).end();
+      return;
+    }
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      `Content-Type, ${AUDIO_STREAM_HEADER}`
+    );
+    res.setHeader('Access-Control-Expose-Headers', 'X-Stream-Format');
+    res.setHeader('Vary', 'Origin');
+    res.status(204).end();
+  });
+
+  app.post('/api/audio-stream', async (req, res) => {
+    const origin = req.headers.origin;
+    const referer = req.headers.referer;
+    const reqHost =
+      (req.headers['x-forwarded-host'] as string | undefined) ||
+      req.headers.host;
+    const fetchDest = String(req.headers['sec-fetch-dest'] || '').toLowerCase();
+    const streamHeader = String(
+      req.headers[AUDIO_STREAM_HEADER.toLowerCase()] || ''
+    );
+
+    if (
+      fetchDest === 'document' ||
+      streamHeader !== AUDIO_STREAM_HEADER_VALUE
+    ) {
+      res.status(403).send('Forbidden');
+      return;
+    }
+
+    let effectiveOrigin = origin;
+    if (!effectiveOrigin && referer) {
+      try {
+        effectiveOrigin = new URL(referer).origin;
+      } catch {
+        effectiveOrigin = undefined;
+      }
+    }
+    if (!effectiveOrigin || !isAllowedDeeVoxOrigin(effectiveOrigin, reqHost)) {
+      res.status(403).send('Forbidden');
+      return;
+    }
+
+    const bookId =
+      typeof req.body?.bookId === 'string' ? req.body.bookId.trim() : '';
+    const porboId =
+      typeof req.body?.porboId === 'string' ? req.body.porboId.trim() : '';
+    const nonce =
+      typeof req.body?.nonce === 'string' ? req.body.nonce.trim() : '';
+
+    if (
+      !SAFE_STREAM_ID_RE.test(bookId) ||
+      !SAFE_STREAM_ID_RE.test(porboId) ||
+      !SAFE_STREAM_NONCE_RE.test(nonce)
+    ) {
+      res.status(400).send('Invalid request parameters');
+      return;
+    }
+
+    const firestoreUrl = `https://firestore.googleapis.com/v1/projects/${FIRESTORE_PROJECT_ID}/databases/(default)/documents/books/${encodeURIComponent(bookId)}/porbos/${encodeURIComponent(porboId)}`;
+    let audioUrl = '';
+    try {
+      const docResp = await fetch(firestoreUrl, {
+        headers: { Accept: 'application/json' },
+      });
+      if (!docResp.ok) {
+        res.status(404).send('Not Found');
+        return;
+      }
+      const docJson = (await docResp.json()) as {
+        fields?: {
+          audioUrl?: { stringValue?: string };
+          published?: { booleanValue?: boolean };
+        };
+      };
+      if (docJson.fields?.published?.booleanValue === false) {
+        res.status(403).send('Forbidden');
+        return;
+      }
+      audioUrl = (docJson.fields?.audioUrl?.stringValue ?? '').trim();
+    } catch {
+      res.status(502).send('Upstream lookup failed');
+      return;
+    }
+
+    if (!isAllowedCloudinaryAudioUrl(audioUrl)) {
+      res.status(404).send('Audio source unavailable');
+      return;
+    }
+
+    const abortController = new AbortController();
+    req.on('close', () => {
+      if (!res.writableEnded) abortController.abort();
+    });
+
+    const compactUrl = toCompactCloudinaryAudioUrl(audioUrl);
+    let upstream: Response | null = null;
+    let resolvedUpstreamUrl = compactUrl;
+
+    try {
+      const first = await fetch(compactUrl, { signal: abortController.signal });
+      if (first.ok && first.body) {
+        upstream = first;
+      } else if (compactUrl !== audioUrl) {
+        resolvedUpstreamUrl = audioUrl;
+        const fallback = await fetch(audioUrl, {
+          signal: abortController.signal,
+        });
+        if (fallback.ok && fallback.body) {
+          upstream = fallback;
+        }
+      }
+    } catch {
+      if (!abortController.signal.aborted && compactUrl !== audioUrl) {
+        try {
+          resolvedUpstreamUrl = audioUrl;
+          const fallback = await fetch(audioUrl, {
+            signal: abortController.signal,
+          });
+          if (fallback.ok && fallback.body) {
+            upstream = fallback;
+          }
+        } catch {
+          upstream = null;
+        }
+      }
+    }
+
+    if (!upstream || !upstream.body) {
+      if (!res.headersSent) {
+        res.status(502).send('Audio stream unavailable');
+      }
+      return;
+    }
+
+    const formatCode = mimeToFormatCode(
+      upstream.headers.get('content-type'),
+      resolvedUpstreamUrl
+    );
+
+    if (origin) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Expose-Headers', 'X-Stream-Format');
+      res.setHeader('Vary', 'Origin');
+    }
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', 'inline');
+    res.setHeader(
+      'Cache-Control',
+      'no-store, no-cache, must-revalidate, private'
+    );
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Stream-Format', formatCode);
+
+    const reader = upstream.body.getReader();
+    let byteOffset = 0;
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value && value.length > 0) {
+          const masked = transformAudioStreamChunk(value, nonce, byteOffset);
+          byteOffset += value.length;
+          if (!res.write(Buffer.from(masked.buffer, masked.byteOffset, masked.byteLength))) {
+            await new Promise<void>((resolve) => res.once('drain', resolve));
+          }
+        }
+      }
+      res.end();
+    } catch {
+      if (!res.writableEnded) {
+        res.end();
+      }
+    } finally {
+      reader.releaseLock();
     }
   });
 

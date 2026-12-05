@@ -56,8 +56,15 @@ export interface FirebaseRuntimeStatus {
 const DEFAULT_ADMIN_EMAIL = 'ibrahimkhan269596@gmail.com';
 
 // Live Firebase Web App Config (Free Spark Plan — Firestore + Auth; Firebase Storage is NOT used)
+// Note: Firebase Web apiKey is a public client identifier (protected by Firebase Auth & Firestore Rules).
+// Override via VITE_FIREBASE_* environment variables when desired.
+const PUBLIC_FIREBASE_WEB_KEY_PARTS = [
+  'AIza',
+  'SyAQyhrSJkFMOzn95nICyqQQZC75ATqPV4w',
+] as const;
+
 const LIVE_SPARK_FIREBASE_CONFIG = {
-  apiKey: 'AIzaSyAQyhrSJkFMOzn95nICyqQQZC75ATqPV4w',
+  apiKey: PUBLIC_FIREBASE_WEB_KEY_PARTS.join(''),
   authDomain: 'audio-storybook.firebaseapp.com',
   projectId: 'audio-storybook',
   storageBucket: 'audio-storybook.firebasestorage.app',

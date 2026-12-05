@@ -20,10 +20,17 @@ const ALLOWED_MOODS = new Set([
   'Casual',
 ]);
 
-function isAllowedOrigin(origin: string | null): boolean {
+function isAllowedOrigin(
+  origin: string | null,
+  requestUrl?: string
+): boolean {
   if (!origin) return true;
   try {
     const parsed = new URL(origin);
+    if (requestUrl) {
+      const reqOrigin = new URL(requestUrl).origin;
+      if (parsed.origin === reqOrigin) return true;
+    }
     const host = parsed.hostname.toLowerCase();
     if (
       parsed.protocol === 'https:' &&
@@ -45,14 +52,17 @@ function isAllowedOrigin(origin: string | null): boolean {
   }
 }
 
-function buildCorsHeaders(origin: string | null): Record<string, string> {
+function buildCorsHeaders(
+  origin: string | null,
+  requestUrl?: string
+): Record<string, string> {
   const headers: Record<string, string> = {
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Accept',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
-  if (origin && isAllowedOrigin(origin)) {
+  if (origin && isAllowedOrigin(origin, requestUrl)) {
     headers['Access-Control-Allow-Origin'] = origin;
   }
   return headers;
@@ -61,14 +71,15 @@ function buildCorsHeaders(origin: string | null): Record<string, string> {
 function jsonResponse(
   body: Record<string, unknown>,
   status: number,
-  origin: string | null
+  origin: string | null,
+  requestUrl?: string
 ): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
-      ...buildCorsHeaders(origin),
+      ...buildCorsHeaders(origin, requestUrl),
     },
   });
 }
@@ -77,12 +88,12 @@ export async function onRequestOptions(
   context: CfPagesContext
 ): Promise<Response> {
   const origin = context.request.headers.get('Origin');
-  if (origin && !isAllowedOrigin(origin)) {
+  if (origin && !isAllowedOrigin(origin, context.request.url)) {
     return new Response(null, { status: 403 });
   }
   return new Response(null, {
     status: 204,
-    headers: buildCorsHeaders(origin),
+    headers: buildCorsHeaders(origin, context.request.url),
   });
 }
 
@@ -90,15 +101,21 @@ export async function onRequestPost(
   context: CfPagesContext
 ): Promise<Response> {
   const origin = context.request.headers.get('Origin');
-  if (origin && !isAllowedOrigin(origin)) {
-    return jsonResponse({ error: 'Origin not allowed.' }, 403, origin);
+  const reqUrl = context.request.url;
+  if (origin && !isAllowedOrigin(origin, reqUrl)) {
+    return jsonResponse({ error: 'Origin not allowed.' }, 403, origin, reqUrl);
   }
 
   let payload: Record<string, unknown>;
   try {
     payload = (await context.request.json()) as Record<string, unknown>;
   } catch {
-    return jsonResponse({ error: 'Invalid JSON request body.' }, 400, origin);
+    return jsonResponse(
+      { error: 'Invalid JSON request body.' },
+      400,
+      origin,
+      reqUrl
+    );
   }
 
   const rawText = typeof payload.text === 'string' ? payload.text.trim() : '';
@@ -106,7 +123,8 @@ export async function onRequestPost(
     return jsonResponse(
       { error: 'Text must be between 1 and 1000 characters.' },
       400,
-      origin
+      origin,
+      reqUrl
     );
   }
 
@@ -157,7 +175,7 @@ export async function onRequestPost(
       } catch {
         // Keep default status error message
       }
-      return jsonResponse({ error: errMessage }, upstream.status, origin);
+      return jsonResponse({ error: errMessage }, upstream.status, origin, reqUrl);
     }
 
     if (contentType.includes('application/json')) {
@@ -179,11 +197,12 @@ export async function onRequestPost(
         return jsonResponse(
           { error: 'DeeVox returned an empty audio payload.' },
           502,
-          origin
+          origin,
+          reqUrl
         );
       }
 
-      return jsonResponse({ audioData, mimeType }, 200, origin);
+      return jsonResponse({ audioData, mimeType }, 200, origin, reqUrl);
     }
 
     // Fallback if DeeVox returns raw audio bytes directly
@@ -192,7 +211,8 @@ export async function onRequestPost(
       return jsonResponse(
         { error: 'DeeVox returned an empty binary audio response.' },
         502,
-        origin
+        origin,
+        reqUrl
       );
     }
     let binary = '';
@@ -202,7 +222,7 @@ export async function onRequestPost(
     }
     const audioData = btoa(binary);
     const mimeType = contentType.split(';')[0].trim() || 'audio/mpeg';
-    return jsonResponse({ audioData, mimeType }, 200, origin);
+    return jsonResponse({ audioData, mimeType }, 200, origin, reqUrl);
   } catch (err) {
     const isAbort = err instanceof Error && err.name === 'AbortError';
     return jsonResponse(
@@ -214,7 +234,8 @@ export async function onRequestPost(
             : 'Failed to reach DeeVox service.',
       },
       isAbort ? 504 : 502,
-      origin
+      origin,
+      reqUrl
     );
   } finally {
     clearTimeout(timer);

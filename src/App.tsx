@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ArrowLeft,
   Bookmark,
@@ -10,8 +18,13 @@ import {
   type AudioSyncSnapshot,
 } from './audio/AudioSyncController';
 import { SoundEffectsEngine } from './audio/SoundEffectsEngine';
-import { AdminCreatorStudio } from './components/AdminCreatorStudio';
 import { BookshelfHomeView } from './components/BookshelfHomeView';
+
+const LazyAdminPortal = lazy(() =>
+  import('./components/AdminCreatorStudio').then((m) => ({
+    default: m.AdminCreatorStudio,
+  }))
+);
 import { FloatingAudioBar } from './components/FloatingAudioBar';
 import { GlossaryPopover } from './components/GlossaryPopover';
 import { IllustrationLightbox } from './components/IllustrationLightbox';
@@ -645,11 +658,19 @@ export default function App() {
   // Dedicated full-page Super Admin Portal at `/admin` (never shown on public routes)
   if (isAdminRoute) {
     return (
-      <AdminCreatorStudio
-        onBackToSite={handleExitAdmin}
-        onCatalogUpdated={refreshFirestoreCatalog}
-        onOpenPublishedBook={handleOpenPublishedBookFromAdmin}
-      />
+      <Suspense
+        fallback={
+          <div className="flex min-h-screen items-center justify-center bg-[#150E09] text-sm text-[#E5B869]">
+            সুপার অ্যাডমিন পোর্টাল লোড হচ্ছে...
+          </div>
+        }
+      >
+        <LazyAdminPortal
+          onBackToSite={handleExitAdmin}
+          onCatalogUpdated={refreshFirestoreCatalog}
+          onOpenPublishedBook={handleOpenPublishedBookFromAdmin}
+        />
+      </Suspense>
     );
   }
 

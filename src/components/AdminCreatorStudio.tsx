@@ -46,10 +46,11 @@ import {
 } from '../lib/cloudinary';
 import {
   autoRecordAndPublishPorbo,
+  buildDeeVoxChunksFromPages,
   DEEVOX_MOODS,
   DEEVOX_VOICES,
   DEFAULT_DEEVOX_OPTIONS,
-  splitTextForDeeVox,
+  resyncPorboWithDeeVox,
   type DeeVoxMood,
   type DeeVoxOptions,
   type DeeVoxProgress,
@@ -389,10 +390,7 @@ export function AdminCreatorStudio({
 
   const builderChunkCount = useMemo(() => {
     if (!builderRawText.trim()) return 0;
-    const flat = builderPreviewPages
-      .flatMap((pg) => pg.segments.map((s) => s.text))
-      .join(' ');
-    return splitTextForDeeVox(flat, 820).length;
+    return buildDeeVoxChunksFromPages(builderPreviewPages, 760).length;
   }, [builderRawText, builderPreviewPages]);
 
   const isAnyAudioJobRunning =
@@ -771,6 +769,62 @@ export function AdminCreatorStudio({
       setBanner({
         type: 'success',
         text: `পর্ব ${toBengaliDigits(porbo.porboNumber)} (${porbo.title})-এর DeeVox অডিও রেকর্ড, আপলোড এবং সিঙ্ক সম্পন্ন হয়েছে!`,
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        text: extractFriendlyError(err),
+      });
+    } finally {
+      singleAbortRef.current = null;
+      setRecordingPorboId(null);
+      setRecordingProgress(null);
+    }
+  };
+
+  // --- Porbo 1-Click "Sync ঠিক করুন" (Regenerate exact sentenceTimings via DeeVox without touching text/pages/illustrations) ---
+  const handleResyncSinglePorbo = async (
+    book: AdminBookRecord,
+    porbo: FirestorePorboDoc
+  ) => {
+    if (!user || !authorized || isAnyAudioJobRunning) return;
+
+    const controller = new AbortController();
+    singleAbortRef.current = controller;
+    setRecordingPorboId(porbo.id);
+    setRecordingProgress({
+      currentChunk: 0,
+      totalChunks: 1,
+      percent: 4,
+      stageBn: 'প্রকৃত বাক্য-সিঙ্ক (Sync) পুনর্গঠন শুরু হচ্ছে...',
+    });
+    setBanner(null);
+
+    try {
+      const res = await resyncPorboWithDeeVox({
+        bookId: book.id,
+        porbo: {
+          id: porbo.id,
+          porboNumber: porbo.porboNumber,
+          title: porbo.title,
+          subtitle: porbo.subtitle,
+          summary: porbo.summary,
+          pages: porbo.pages,
+          published: porbo.published,
+          deevoxSettings: porbo.deevoxSettings,
+        },
+        totalPorbos: book.porbos.length,
+        user,
+        fallbackOptions: deevoxOptions,
+        onProgress: (prog) => setRecordingProgress(prog),
+        signal: controller.signal,
+      });
+
+      await loadBooks();
+      await onCatalogUpdated();
+      setBanner({
+        type: 'success',
+        text: `পর্ব ${toBengaliDigits(porbo.porboNumber)} (${porbo.title})-এর Sync ঠিক হয়েছে! মোট ${toBengaliDigits(res.sentenceTimings.length)}টি বাক্যের প্রকৃত টাইমস্ট্যাম্প সংরক্ষিত হয়েছে।`,
       });
     } catch (err) {
       setBanner({
@@ -1959,6 +2013,9 @@ export function AdminCreatorStudio({
                     <div className="space-y-3">
                       {selectedBook.porbos.map((porbo) => {
                         const hasAudio = Boolean(porbo.audioUrl?.trim());
+                        const hasExactSync =
+                          Array.isArray(porbo.sentenceTimings) &&
+                          porbo.sentenceTimings.length > 0;
                         const totalSentences = porbo.pages.reduce(
                           (acc, pg) => acc + pg.segments.length,
                           0
@@ -2001,15 +2058,31 @@ export function AdminCreatorStudio({
                                     {porbo.title}
                                   </h3>
                                   {hasAudio ? (
-                                    <span className="inline-flex items-center gap-1 rounded-[3px] border border-emerald-500/40 bg-emerald-950/65 px-2 py-0.5 text-[11px] font-medium text-emerald-200">
-                                      <CheckCircle2 className="h-3 w-3 text-emerald-400" />
-                                      <span>
-                                        অডিও যুক্ত
-                                        {porbo.audioDuration > 0
-                                          ? ` (${formatBengaliTime(porbo.audioDuration)})`
-                                          : ''}
+                                    <>
+                                      <span className="inline-flex items-center gap-1 rounded-[3px] border border-emerald-500/40 bg-emerald-950/65 px-2 py-0.5 text-[11px] font-medium text-emerald-200">
+                                        <CheckCircle2 className="h-3 w-3 text-emerald-400" />
+                                        <span>
+                                          অডিও যুক্ত
+                                          {porbo.audioDuration > 0
+                                            ? ` (${formatBengaliTime(porbo.audioDuration)})`
+                                            : ''}
+                                        </span>
                                       </span>
-                                    </span>
+                                      {hasExactSync ? (
+                                        <span
+                                          title={`মোট ${toBengaliDigits(porbo.sentenceTimings?.length ?? 0)}টি বাক্যের প্রকৃত টাইমস্ট্যাম্প সংরক্ষিত আছে`}
+                                          className="inline-flex items-center gap-1 rounded-[3px] border border-sky-500/40 bg-sky-950/65 px-2 py-0.5 text-[11px] font-medium text-sky-200"
+                                        >
+                                          <CheckCircle2 className="h-3 w-3 text-sky-400" />
+                                          <span>Exact Sync</span>
+                                        </span>
+                                      ) : (
+                                        <span className="inline-flex items-center gap-1 rounded-[3px] border border-amber-400/45 bg-amber-950/65 px-2 py-0.5 text-[11px] font-medium text-amber-200">
+                                          <AlertCircle className="h-3 w-3 text-amber-300" />
+                                          <span>Sync বাকি</span>
+                                        </span>
+                                      )}
+                                    </>
                                   ) : (
                                     <span className="inline-flex items-center gap-1 rounded-[3px] border border-[#E5B869]/25 bg-[#150E09] px-2 py-0.5 text-[11px] font-medium text-[#CBB799]">
                                       <CircleDashed className="h-3 w-3" />
@@ -2023,8 +2096,34 @@ export function AdminCreatorStudio({
                                 </p>
                               </div>
 
-                              {/* Edit & Delete Porbo */}
-                              <div className="flex items-center gap-2 text-xs">
+                              {/* Sync Fix, Edit & Delete Porbo */}
+                              <div className="flex flex-wrap items-center gap-2 text-xs">
+                                {hasAudio && !hasExactSync && (
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      Boolean(uploadState) || isAnyAudioJobRunning
+                                    }
+                                    title="পাঠ্য, পৃষ্ঠা বা ছবি পরিবর্তন না করে DeeVox পার্ট-ডিউরেশন থেকে প্রকৃত বাক্য-সিঙ্ক টাইমস্ট্যাম্প পুনর্গঠন করুন"
+                                    onClick={() =>
+                                      void handleResyncSinglePorbo(
+                                        selectedBook,
+                                        porbo
+                                      )
+                                    }
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-amber-400/55 bg-amber-500/15 px-2.5 text-xs font-semibold text-amber-200 hover:border-amber-300 hover:bg-amber-500/25 disabled:opacity-45 transition-colors cursor-pointer"
+                                  >
+                                    {isRecordingThis ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <RefreshCw
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                    <span>Sync ঠিক করুন</span>
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() =>

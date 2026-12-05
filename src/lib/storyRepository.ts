@@ -15,6 +15,8 @@ import type {
   AudioSegment,
   BookPage,
   Porbo,
+  PorboDeeVoxSettings,
+  SentenceTiming,
   Story,
   StoryCategory,
   WoodcutSceneId,
@@ -74,6 +76,8 @@ export interface FirestorePorboDoc {
   audioUrl: string;
   audioDuration: number;
   pages: BookPage[];
+  sentenceTimings?: SentenceTiming[];
+  deevoxSettings?: PorboDeeVoxSettings;
   published: boolean;
   createdBy: string;
 }
@@ -106,6 +110,8 @@ export interface PublishPorboInput {
   audioUrl: string;
   audioDuration: number;
   pages: BookPage[];
+  sentenceTimings?: SentenceTiming[];
+  deevoxSettings?: PorboDeeVoxSettings;
   published?: boolean;
 }
 
@@ -277,6 +283,83 @@ function serializePagesForFirestore(pages: BookPage[], porboId: string) {
   }));
 }
 
+function normalizeSentenceTimings(raw: unknown): SentenceTiming[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const cleaned: SentenceTiming[] = [];
+  for (const item of raw.slice(0, 1000)) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const pageIndex =
+      typeof rec.pageIndex === 'number' && Number.isInteger(rec.pageIndex)
+        ? rec.pageIndex
+        : -1;
+    const sentenceIndex =
+      typeof rec.sentenceIndex === 'number' &&
+      Number.isInteger(rec.sentenceIndex)
+        ? rec.sentenceIndex
+        : -1;
+    const start =
+      typeof rec.start === 'number' && Number.isFinite(rec.start)
+        ? Math.max(0, Number(rec.start.toFixed(3)))
+        : -1;
+    const end =
+      typeof rec.end === 'number' && Number.isFinite(rec.end)
+        ? Math.max(0, Number(rec.end.toFixed(3)))
+        : -1;
+    if (pageIndex < 0 || sentenceIndex < 0 || start < 0 || end <= start) {
+      continue;
+    }
+    cleaned.push({ pageIndex, sentenceIndex, start, end });
+  }
+  if (cleaned.length === 0) return undefined;
+  cleaned.sort((a, b) => a.start - b.start || a.pageIndex - b.pageIndex || a.sentenceIndex - b.sentenceIndex);
+  return cleaned;
+}
+
+function normalizeDeeVoxSettings(
+  raw: unknown
+): PorboDeeVoxSettings | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const rec = raw as Record<string, unknown>;
+  const voice = typeof rec.voice === 'string' ? rec.voice.trim().slice(0, 40) : '';
+  const mood = typeof rec.mood === 'string' ? rec.mood.trim().slice(0, 40) : '';
+  const accent =
+    typeof rec.accent === 'string' ? rec.accent.trim().slice(0, 40) : undefined;
+  if (!voice && !mood) return undefined;
+  return {
+    voice: voice || 'Charon',
+    mood: mood || 'Calm',
+    accent: accent || 'Bengali',
+  };
+}
+
+/**
+ * Applies exact per-sentence timings onto BookPage segments so page start/end and
+ * segment startTime/endTime stay strictly aligned with `sentenceTimings`.
+ */
+export function applySentenceTimingsToPages(
+  pages: BookPage[],
+  timings: SentenceTiming[]
+): BookPage[] {
+  if (!timings.length || !pages.length) return pages;
+  const lookup = new Map<string, SentenceTiming>();
+  for (const t of timings) {
+    lookup.set(`${t.pageIndex}:${t.sentenceIndex}`, t);
+  }
+  return pages.map((page, pageIndex) => ({
+    ...page,
+    segments: page.segments.map((seg, sentenceIndex) => {
+      const match = lookup.get(`${pageIndex}:${sentenceIndex}`);
+      if (!match) return seg;
+      return {
+        ...seg,
+        startTime: match.start,
+        endTime: match.end,
+      };
+    }),
+  }));
+}
+
 function mapBookAndPorbosToStory(
   book: FirestoreBookDoc,
   porboDocs: FirestorePorboDoc[]
@@ -288,15 +371,30 @@ function mapBookAndPorbosToStory(
   const porbos: Porbo[] =
     sortedPorbos.length > 0
       ? sortedPorbos.map((p) => {
-          const pages = normalizePages(p.pages, p.id);
-          const lastSeg =
-            pages[pages.length - 1]?.segments[
-              pages[pages.length - 1].segments.length - 1
-            ];
+          const normalizedPages = normalizePages(p.pages, p.id);
+          const timings = p.sentenceTimings;
           const computedDuration =
             p.audioDuration > 0
               ? p.audioDuration
-              : Math.max(10, lastSeg?.endTime ?? 30);
+              : timings && timings.length > 0
+                ? timings[timings.length - 1].end
+                : Math.max(
+                    10,
+                    normalizedPages[normalizedPages.length - 1]?.segments[
+                      normalizedPages[normalizedPages.length - 1].segments
+                        .length - 1
+                    ]?.endTime ?? 30
+                  );
+
+          const pages =
+            timings && timings.length > 0
+              ? applySentenceTimingsToPages(normalizedPages, timings)
+              : p.audioUrl && computedDuration > 0
+                ? recalculatePageTimestampsForDuration(
+                    normalizedPages,
+                    computedDuration
+                  )
+                : normalizedPages;
 
           return {
             id: p.id,
@@ -307,6 +405,10 @@ function mapBookAndPorbosToStory(
             audioUrl: p.audioUrl || undefined,
             totalDurationSec: Number(computedDuration.toFixed(2)),
             pages,
+            ...(timings && timings.length > 0
+              ? { sentenceTimings: timings }
+              : {}),
+            ...(p.deevoxSettings ? { deevoxSettings: p.deevoxSettings } : {}),
           };
         })
       : [
@@ -410,6 +512,8 @@ export async function fetchPublishedFirestoreStories(): Promise<Story[]> {
           audioDuration:
             typeof pd.audioDuration === 'number' ? pd.audioDuration : 0,
           pages: normalizePages(pd.pages, pSnap.id),
+          sentenceTimings: normalizeSentenceTimings(pd.sentenceTimings),
+          deevoxSettings: normalizeDeeVoxSettings(pd.deevoxSettings),
           published: pd.published !== false,
           createdBy: typeof pd.createdBy === 'string' ? pd.createdBy : '',
         };
@@ -461,6 +565,8 @@ export async function fetchAdminBooksWithPorbos(): Promise<AdminBookRecord[]> {
           audioDuration:
             typeof pd.audioDuration === 'number' ? pd.audioDuration : 0,
           pages: normalizePages(pd.pages, pSnap.id),
+          sentenceTimings: normalizeSentenceTimings(pd.sentenceTimings),
+          deevoxSettings: normalizeDeeVoxSettings(pd.deevoxSettings),
           published: pd.published !== false,
           createdBy: typeof pd.createdBy === 'string' ? pd.createdBy : '',
         };
@@ -620,6 +726,17 @@ export async function publishPorboToFirestore(
     Math.min(500, Math.round(input.porboNumber))
   );
 
+  const serializedTimings = normalizeSentenceTimings(input.sentenceTimings);
+  const serializedDeeVoxSettings = normalizeDeeVoxSettings(input.deevoxSettings);
+
+  const optionalTimingFields: Record<string, unknown> = {};
+  if (serializedTimings && serializedTimings.length > 0) {
+    optionalTimingFields.sentenceTimings = serializedTimings;
+  }
+  if (serializedDeeVoxSettings) {
+    optionalTimingFields.deevoxSettings = serializedDeeVoxSettings;
+  }
+
   const batch = writeBatch(db);
 
   if (input.id) {
@@ -632,6 +749,7 @@ export async function publishPorboToFirestore(
       audioUrl: sanitizeAssetUrl(input.audioUrl, 1500),
       audioDuration: safeDuration,
       pages: serializedPages,
+      ...optionalTimingFields,
       published: input.published ?? true,
       updatedAt: serverTimestamp(),
     });
@@ -646,6 +764,7 @@ export async function publishPorboToFirestore(
       audioUrl: sanitizeAssetUrl(input.audioUrl, 1500),
       audioDuration: safeDuration,
       pages: serializedPages,
+      ...optionalTimingFields,
       published: input.published ?? true,
       createdBy: user.uid,
       publishedAt: serverTimestamp(),
@@ -877,8 +996,30 @@ export function splitBengaliTextIntoPages(
 }
 
 /**
- * Proportionally recalculates startTime / endTime for every sentence across all pages
- * to exactly match the real `audioDuration` returned by Cloudinary or decoded audio.
+ * Computes a realistic Bengali speech-duration weight (in approximate speaking seconds)
+ * for a single sentence, accounting for characters, clauses (`,` / `—` / `;`), and end pauses.
+ */
+export function estimateBengaliSentenceSpeechWeight(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 1.2;
+  // Bengali narration runs ~10.5-12 chars/sec plus breath pauses at punctuation
+  const charUnits = Math.max(6, trimmed.replace(/\s+/g, ' ').length);
+  const commaCount = (trimmed.match(/[,،;]/g) ?? []).length;
+  const dashCount = (trimmed.match(/[—–\-]{1,}|…|\.\.\./g) ?? []).length;
+  const quoteCount = (trimmed.match(/[“”"‘’]/g) ?? []).length;
+  const endsWithDramatic = /[?!…]$/.test(trimmed);
+  const endsWithDanda = /[।.]$/.test(trimmed);
+
+  const spokenSec = charUnits / 11.2;
+  const internalPauseSec = commaCount * 0.28 + dashCount * 0.42 + Math.floor(quoteCount / 2) * 0.18;
+  const endPauseSec = endsWithDramatic ? 0.72 : endsWithDanda ? 0.62 : 0.35;
+  return Number(Math.max(1.1, spokenSec + internalPauseSec + endPauseSec).toFixed(3));
+}
+
+/**
+ * Fallback timing estimation for legacy episodes or manual MP3/WAV uploads without `sentenceTimings`.
+ * Calibrates page start/end windows per page first (accounting for page-turn pauses),
+ * then distributes sentence timings strictly inside each page's calibrated [pageStart, pageEnd] window.
  */
 export function recalculatePageTimestampsForDuration(
   pages: BookPage[],
@@ -892,41 +1033,59 @@ export function recalculatePageTimestampsForDuration(
     return pages;
   }
 
-  const allSegments = pages.flatMap((p) => p.segments);
-  if (allSegments.length === 0) return pages;
-
-  const weights = allSegments.map((seg) => {
-    const chars = Math.max(8, seg.text.trim().length);
-    const pauseBonus = /[.।?!…—]$/.test(seg.text.trim()) ? 5 : 2;
-    return chars + pauseBonus;
+  // Step 1: Estimate each page's speaking + page-turn breath weight
+  const pageModels = pages.map((page, pageIdx) => {
+    const segWeights = page.segments.map((seg) =>
+      estimateBengaliSentenceSpeechWeight(seg.text)
+    );
+    const segSum = segWeights.reduce((acc, w) => acc + w, 0) || 1;
+    // Slight natural page-turn/paragraph breath pause between pages
+    const pageTurnBreath = pageIdx < pages.length - 1 ? 0.35 : 0;
+    return {
+      page,
+      segWeights,
+      segSum,
+      pageWeight: segSum + pageTurnBreath,
+    };
   });
-  const totalWeight = weights.reduce((acc, w) => acc + w, 0) || 1;
 
-  let cursor = 0;
-  let segCursor = 0;
+  const totalPageWeight =
+    pageModels.reduce((acc, pm) => acc + pm.pageWeight, 0) || 1;
 
-  return pages.map((page) => {
-    const nextSegments = page.segments.map((seg) => {
-      const weight = weights[segCursor] ?? 10;
-      const isLast = segCursor === allSegments.length - 1;
-      segCursor += 1;
+  // Step 2: Allocate calibrated [pageStart, pageEnd] per page, then distribute inside each page
+  let pageCursor = 0;
 
-      const sliceSec = (weight / totalWeight) * audioDurationSec;
-      const startTime = Number(cursor.toFixed(2));
-      const endTime = isLast
-        ? Number(audioDurationSec.toFixed(2))
-        : Number(Math.min(audioDurationSec, cursor + sliceSec).toFixed(2));
-      cursor = endTime;
+  return pageModels.map((pm, pageIdx) => {
+    const isLastPage = pageIdx === pageModels.length - 1;
+    const pageStart = Number(pageCursor.toFixed(3));
+    const pageDuration = (pm.pageWeight / totalPageWeight) * audioDurationSec;
+    const pageEnd = isLastPage
+      ? Number(audioDurationSec.toFixed(3))
+      : Number(Math.min(audioDurationSec, pageStart + pageDuration).toFixed(3));
+    pageCursor = pageEnd;
+
+    const pageSpan = Math.max(0.25, pageEnd - pageStart);
+    let segCursor = pageStart;
+
+    const nextSegments = pm.page.segments.map((seg, segIdx) => {
+      const isLastSeg = segIdx === pm.page.segments.length - 1;
+      const segWeight = pm.segWeights[segIdx] ?? 1.5;
+      const sliceSec = (segWeight / pm.segSum) * pageSpan;
+      const startTime = Number(segCursor.toFixed(3));
+      const endTime = isLastSeg
+        ? pageEnd
+        : Number(Math.min(pageEnd, segCursor + sliceSec).toFixed(3));
+      segCursor = endTime;
 
       return {
         ...seg,
         startTime,
-        endTime: Math.max(startTime + 0.25, endTime),
+        endTime: Math.max(Number((startTime + 0.15).toFixed(3)), endTime),
       };
     });
 
     return {
-      ...page,
+      ...pm.page,
       segments: nextSegments,
     };
   });

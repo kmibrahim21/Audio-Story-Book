@@ -202,7 +202,18 @@ export async function onRequestPost(
         );
       }
 
-      return jsonResponse({ audioData, mimeType }, 200, origin, reqUrl);
+      const responsePayload: Record<string, unknown> = { audioData, mimeType };
+      if (Array.isArray(data.timestamps)) {
+        responsePayload.timestamps = data.timestamps;
+      }
+      if (Array.isArray(data.wordTimings)) {
+        responsePayload.wordTimings = data.wordTimings;
+      }
+      if (Array.isArray(data.sentenceTimings)) {
+        responsePayload.sentenceTimings = data.sentenceTimings;
+      }
+
+      return jsonResponse(responsePayload, 200, origin, reqUrl);
     }
 
     // Fallback if DeeVox returns raw audio bytes directly

@@ -82,6 +82,19 @@ export interface CustomPorboAudioOverride {
   updatedAt: number;
 }
 
+export interface SentenceTiming {
+  pageIndex: number;
+  sentenceIndex: number;
+  start: number;
+  end: number;
+}
+
+export interface PorboDeeVoxSettings {
+  voice: string;
+  mood: string;
+  accent?: string;
+}
+
 export interface Porbo {
   id: string;
   number: number;
@@ -95,6 +108,10 @@ export interface Porbo {
   audioUrl?: string;
   totalDurationSec: number;
   pages: BookPage[];
+  /** Optional real per-sentence audio timings in seconds captured during DeeVox recording/sync */
+  sentenceTimings?: SentenceTiming[];
+  /** Optional DeeVox narrator voice/mood settings stored with the episode */
+  deevoxSettings?: PorboDeeVoxSettings;
 }
 
 export interface GlossaryTerm {

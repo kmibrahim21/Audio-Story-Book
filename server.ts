@@ -982,8 +982,21 @@ async function startServer() {
             .json({ error: 'DeeVox returned an empty audio payload.' });
           return;
         }
+        const responsePayload: Record<string, unknown> = {
+          audioData,
+          mimeType,
+        };
+        if (Array.isArray(data.timestamps)) {
+          responsePayload.timestamps = data.timestamps;
+        }
+        if (Array.isArray(data.wordTimings)) {
+          responsePayload.wordTimings = data.wordTimings;
+        }
+        if (Array.isArray(data.sentenceTimings)) {
+          responsePayload.sentenceTimings = data.sentenceTimings;
+        }
         res.setHeader('Cache-Control', 'no-store');
-        res.json({ audioData, mimeType });
+        res.json(responsePayload);
         return;
       }
 

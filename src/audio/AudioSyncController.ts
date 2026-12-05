@@ -5,6 +5,7 @@ import type {
   Porbo,
   SegmentMood,
 } from '../types/story';
+import { recalculatePageTimestampsForDuration } from '../lib/storyRepository';
 import { resolveSentenceProsody } from '../utils/storyProsody';
 
 export type NarrationMode =
@@ -56,7 +57,61 @@ export interface AudioSyncSnapshot {
 interface FlattenedSegment {
   index: number;
   pageIndex: number;
+  sentenceIndex: number;
   segment: AudioSegment;
+}
+
+interface ExactTimingEntry {
+  flatIndex: number;
+  pageIndex: number;
+  start: number;
+  end: number;
+}
+
+/**
+ * O(log N) binary search resolving `audio.currentTime` strictly against sorted
+ * `{ start, end }` sentence timing windows.
+ *
+ * - Before first start: returns index 0, progress 0.
+ * - Inside `[start, end]`: returns exact matching sentence + linear progress in [0, 1].
+ * - Inside an inter-chunk gap `(entry[i].end, entry[i+1].start)`: holds cleanly on
+ *   sentence `i` (progress = 1) until `t >= entry[i+1].start`.
+ * - At an exact shared boundary `entry[i].end === entry[i+1].start === t`: advances
+ *   immediately to `i + 1` (progress = 0).
+ */
+export function findSentenceIndexByTime(
+  timings: ReadonlyArray<{ start: number; end: number }>,
+  t: number
+): { index: number; progress: number } {
+  const len = timings.length;
+  if (len === 0) return { index: 0, progress: 0 };
+  if (t <= timings[0].start) return { index: 0, progress: 0 };
+
+  const lastIdx = len - 1;
+  if (t >= timings[lastIdx].end) {
+    return { index: lastIdx, progress: 1 };
+  }
+
+  // Binary search for the rightmost index with timings[mid].start <= t
+  let lo = 0;
+  let hi = lastIdx;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (timings[mid].start <= t) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  const matched = timings[lo];
+  if (t >= matched.end) {
+    return { index: lo, progress: 1 };
+  }
+
+  const span = Math.max(0.05, matched.end - matched.start);
+  const progress = Math.max(0, Math.min(1, (t - matched.start) / span));
+  return { index: lo, progress };
 }
 
 interface NeuralPageSegmentTiming {
@@ -142,6 +197,8 @@ function scoreBengaliVoice(v: SpeechSynthesisVoice): number {
 export class AudioSyncController {
   private porbo: Porbo | null = null;
   private flatSegments: FlattenedSegment[] = [];
+  private hasExactSentenceTimings = false;
+  private exactTimings: ExactTimingEntry[] = [];
   private listeners = new Set<SyncListener>();
   private callbacks: AudioSyncCallbacks;
 
@@ -358,14 +415,66 @@ export class AudioSyncController {
 
     this.porbo = porbo;
     this.flatSegments = [];
+    this.hasExactSentenceTimings = false;
+    this.exactTimings = [];
+
     let idx = 0;
+    const flatIndexByCoord = new Map<string, number>();
     porbo.pages.forEach((page, pageIndex) => {
-      page.segments.forEach((segment) => {
-        this.flatSegments.push({ index: idx++, pageIndex, segment });
+      page.segments.forEach((segment, sentenceIndex) => {
+        const flatIdx = idx++;
+        this.flatSegments.push({
+          index: flatIdx,
+          pageIndex,
+          sentenceIndex,
+          segment: { ...segment },
+        });
+        flatIndexByCoord.set(`${pageIndex}:${sentenceIndex}`, flatIdx);
       });
     });
 
-    this.duration = Math.max(1, porbo.totalDurationSec);
+    // When explicit per-sentence timings exist (DeeVox exact sync), drive highlighting,
+    // seeking, and page auto-turns strictly from `porbo.sentenceTimings`.
+    if (Array.isArray(porbo.sentenceTimings) && porbo.sentenceTimings.length > 0) {
+      const built: ExactTimingEntry[] = [];
+      for (const timing of porbo.sentenceTimings) {
+        const flatIdx = flatIndexByCoord.get(
+          `${timing.pageIndex}:${timing.sentenceIndex}`
+        );
+        if (flatIdx === undefined) continue;
+        if (
+          !Number.isFinite(timing.start) ||
+          !Number.isFinite(timing.end) ||
+          timing.end <= timing.start
+        ) {
+          continue;
+        }
+        const entry: ExactTimingEntry = {
+          flatIndex: flatIdx,
+          pageIndex: timing.pageIndex,
+          start: Math.max(0, timing.start),
+          end: timing.end,
+        };
+        built.push(entry);
+        // Keep flattened segment startTime/endTime in lockstep for seekToPage / seekToSegment
+        this.flatSegments[flatIdx].segment.startTime = entry.start;
+        this.flatSegments[flatIdx].segment.endTime = entry.end;
+      }
+
+      if (built.length > 0) {
+        built.sort(
+          (a, b) => a.start - b.start || a.flatIndex - b.flatIndex
+        );
+        this.exactTimings = built;
+        this.hasExactSentenceTimings = true;
+      }
+    }
+
+    const lastTimingEnd =
+      this.exactTimings.length > 0
+        ? this.exactTimings[this.exactTimings.length - 1].end
+        : 0;
+    this.duration = Math.max(1, porbo.totalDurationSec, lastTimingEnd);
     this.currentTime = Math.max(0, Math.min(this.duration, initialTime));
     this.isEnded = false;
     this.audioError = null;
@@ -392,9 +501,48 @@ export class AudioSyncController {
       audio.currentTime = this.currentTime;
       audio.addEventListener('loadedmetadata', () => {
         if (Number.isFinite(audio.duration) && audio.duration > 0) {
+          const prevDuration = this.duration;
           this.duration = audio.duration;
+
+          // For legacy episodes or manual MP3/WAV uploads without `sentenceTimings`,
+          // calibrate per-page fallback windows against the real decoded audio duration.
+          if (
+            !this.hasExactSentenceTimings &&
+            this.porbo &&
+            Math.abs(audio.duration - prevDuration) > 0.25
+          ) {
+            const recalibrated = recalculatePageTimestampsForDuration(
+              this.porbo.pages,
+              audio.duration
+            );
+            recalibrated.forEach((pg, pageIndex) => {
+              pg.segments.forEach((seg, sentenceIndex) => {
+                const fi = flatIndexByCoord.get(`${pageIndex}:${sentenceIndex}`);
+                if (fi !== undefined && this.flatSegments[fi]) {
+                  this.flatSegments[fi].segment.startTime = seg.startTime;
+                  this.flatSegments[fi].segment.endTime = seg.endTime;
+                }
+              });
+            });
+          }
+
+          const updated = this.resolveTime(this.currentTime);
+          this.activeFlatIndex = updated.flatIndex;
+          this.activeSegmentProgress = updated.progress;
           this.emit();
         }
+      });
+      audio.addEventListener('seeked', () => {
+        if (this.porboAudioEl !== audio) return;
+        this.currentTime = audio.currentTime;
+        const updated = this.resolveTime(this.currentTime);
+        this.activeFlatIndex = updated.flatIndex;
+        this.activeSegmentProgress = updated.progress;
+        if (updated.pageIndex !== this.lastEmittedPageIndex) {
+          this.lastEmittedPageIndex = updated.pageIndex;
+          this.callbacks.onPageCrossed?.(updated.pageIndex);
+        }
+        this.emit();
       });
       audio.addEventListener('ended', () => {
         this.handlePlaybackEnded();
@@ -552,7 +700,10 @@ export class AudioSyncController {
     const resolved = this.resolveTime(clamped);
     this.activeFlatIndex = resolved.flatIndex;
     this.activeSegmentProgress = resolved.progress;
-    this.lastEmittedPageIndex = resolved.pageIndex;
+    if (resolved.pageIndex !== this.lastEmittedPageIndex) {
+      this.lastEmittedPageIndex = resolved.pageIndex;
+      this.callbacks.onPageCrossed?.(resolved.pageIndex);
+    }
 
     if (this.porboAudioEl) {
       this.porboAudioEl.currentTime = clamped;
@@ -582,7 +733,10 @@ export class AudioSyncController {
     this.activeSegmentProgress = 0;
     this.currentTime = match.segment.startTime;
     this.isEnded = false;
-    this.lastEmittedPageIndex = match.pageIndex;
+    if (match.pageIndex !== this.lastEmittedPageIndex) {
+      this.lastEmittedPageIndex = match.pageIndex;
+      this.callbacks.onPageCrossed?.(match.pageIndex);
+    }
 
     if (this.porboAudioEl) {
       this.porboAudioEl.currentTime = match.segment.startTime;
@@ -1296,8 +1450,16 @@ export class AudioSyncController {
       }
       this.currentTime = this.porboAudioEl.currentTime;
       const resolved = this.resolveTime(this.currentTime);
+      const changedSegment = resolved.flatIndex !== this.activeFlatIndex;
       this.activeFlatIndex = resolved.flatIndex;
       this.activeSegmentProgress = resolved.progress;
+      if (changedSegment && resolved.segment) {
+        this.activeMood = resolveSentenceProsody(
+          resolved.segment.text,
+          resolved.segment.mood,
+          this.neuralVoice
+        ).mood;
+      }
       if (resolved.pageIndex !== this.lastEmittedPageIndex) {
         this.lastEmittedPageIndex = resolved.pageIndex;
         this.callbacks.onPageCrossed?.(resolved.pageIndex);
@@ -1318,54 +1480,32 @@ export class AudioSyncController {
       return { flatIndex: 0, pageIndex: 0, segment: null, progress: 0 };
     }
 
-    for (let i = 0; i < this.flatSegments.length; i++) {
-      const item = this.flatSegments[i];
-      if (t >= item.segment.startTime && t <= item.segment.endTime) {
-        const span = Math.max(
-          0.1,
-          item.segment.endTime - item.segment.startTime
-        );
-        const progress = Math.max(
-          0,
-          Math.min(1, (t - item.segment.startTime) / span)
-        );
-        return {
-          flatIndex: i,
-          pageIndex: item.pageIndex,
-          segment: item.segment,
-          progress,
-        };
-      }
+    // 1. Primary path: O(log N) binary search strictly against `porbo.sentenceTimings`
+    if (this.hasExactSentenceTimings && this.exactTimings.length > 0) {
+      const { index, progress } = findSentenceIndexByTime(this.exactTimings, t);
+      const matched = this.exactTimings[index];
+      const flat = this.flatSegments[matched.flatIndex];
+      return {
+        flatIndex: matched.flatIndex,
+        pageIndex: matched.pageIndex,
+        segment: flat?.segment ?? null,
+        progress,
+      };
     }
 
-    for (let i = 0; i < this.flatSegments.length; i++) {
-      const item = this.flatSegments[i];
-      if (t < item.segment.startTime) {
-        if (i === 0) {
-          return {
-            flatIndex: 0,
-            pageIndex: item.pageIndex,
-            segment: item.segment,
-            progress: 0,
-          };
-        }
-        const prev = this.flatSegments[i - 1];
-        return {
-          flatIndex: i - 1,
-          pageIndex: prev.pageIndex,
-          segment: prev.segment,
-          progress: 1,
-        };
-      }
-    }
-
-    const lastIdx = this.flatSegments.length - 1;
-    const last = this.flatSegments[lastIdx];
+    // 2. Fallback path (legacy episodes & manual MP3/WAV uploads): O(log N) binary search
+    //    against per-page calibrated segment start/end times
+    const fallbackWindows = this.flatSegments.map((item) => ({
+      start: item.segment.startTime,
+      end: item.segment.endTime,
+    }));
+    const { index, progress } = findSentenceIndexByTime(fallbackWindows, t);
+    const matched = this.flatSegments[index];
     return {
-      flatIndex: lastIdx,
-      pageIndex: last.pageIndex,
-      segment: last.segment,
-      progress: 1,
+      flatIndex: matched.index,
+      pageIndex: matched.pageIndex,
+      segment: matched.segment,
+      progress,
     };
   }
 

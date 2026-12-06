@@ -90,7 +90,17 @@ import {
   type AdminBookRecord,
   type FirestorePorboDoc,
 } from '../lib/storyRepository';
-import type { BookPage, StoryCategory } from '../types/story';
+import {
+  ADMIN_CATEGORY_OPTIONS,
+  getCategoryLabel,
+  SAHABA_SUBCATEGORIES,
+} from '../data/storyData';
+import {
+  SAHABA_CATEGORY_VALUE,
+  type BookPage,
+  type SahabaSubcategory,
+  type StoryCategory,
+} from '../types/story';
 import { formatBengaliTime, toBengaliDigits } from '../utils/bengali';
 
 interface AdminCreatorStudioProps {
@@ -100,15 +110,6 @@ interface AdminCreatorStudioProps {
 }
 
 type StudioTab = 'audio-manager' | 'text-builder' | 'profile';
-
-const CATEGORIES: StoryCategory[] = [
-  'অ্যাডভেঞ্চার',
-  'রহস্য',
-  'ভৌতিক',
-  'রূপকথা',
-  'ইতিহাস',
-  'আমার উপন্যাস',
-];
 
 const SPINE_SWATCHES = [
   '#4B2818',
@@ -232,6 +233,9 @@ export function AdminCreatorStudio({
   const [bookSubtitle, setBookSubtitle] = useState('');
   const [bookAuthor, setBookAuthor] = useState('');
   const [bookCategory, setBookCategory] = useState<StoryCategory>('অ্যাডভেঞ্চার');
+  const [bookSubcategory, setBookSubcategory] = useState<
+    SahabaSubcategory | ''
+  >('');
   const [bookDescription, setBookDescription] = useState('');
   const [bookCoverUrl, setBookCoverUrl] = useState('');
   const [bookSpineColor, setBookSpineColor] = useState(SPINE_SWATCHES[0]);
@@ -508,6 +512,7 @@ export function AdminCreatorStudio({
     setBookSubtitle('');
     setBookAuthor('');
     setBookCategory('অ্যাডভেঞ্চার');
+    setBookSubcategory('');
     setBookDescription('');
     setBookCoverUrl('');
     setBookSpineColor(SPINE_SWATCHES[0]);
@@ -522,6 +527,9 @@ export function AdminCreatorStudio({
     setBookSubtitle(book.subtitle);
     setBookAuthor(book.author);
     setBookCategory(book.category);
+    setBookSubcategory(
+      book.category === SAHABA_CATEGORY_VALUE ? (book.subcategory ?? '') : ''
+    );
     setBookDescription(book.description);
     setBookCoverUrl(book.coverUrl);
     setBookSpineColor(book.spineColor || SPINE_SWATCHES[0]);
@@ -568,6 +576,13 @@ export function AdminCreatorStudio({
       });
       return;
     }
+    if (bookCategory === SAHABA_CATEGORY_VALUE && !bookSubcategory) {
+      setBanner({
+        type: 'error',
+        text: 'সাহাবিদের স্মৃতিকথা বিভাগের জন্য একটি সাব-ক্যাটাগরি নির্বাচন করুন।',
+      });
+      return;
+    }
 
     setSavingBook(true);
     setBanner(null);
@@ -583,6 +598,10 @@ export function AdminCreatorStudio({
           subtitle: bookSubtitle,
           author: bookAuthor,
           category: bookCategory,
+          subcategory:
+            bookCategory === SAHABA_CATEGORY_VALUE && bookSubcategory
+              ? bookSubcategory
+              : undefined,
           description: bookDescription,
           coverUrl: bookCoverUrl,
           spineColor: bookSpineColor,
@@ -2099,7 +2118,8 @@ export function AdminCreatorStudio({
                               </span>
                             </div>
                             <p className="text-[11px] text-[#B8A286] truncate">
-                              {book.author} • {book.category}
+                              {book.author} • {getCategoryLabel(book.category)}
+                              {book.subcategory ? ` · ${book.subcategory}` : ''}
                             </p>
                             <div className="mt-1.5 flex items-center gap-1.5">
                               <span
@@ -3280,19 +3300,52 @@ export function AdminCreatorStudio({
                   </label>
                   <select
                     value={bookCategory}
-                    onChange={(e) =>
-                      setBookCategory(e.target.value as StoryCategory)
-                    }
+                    onChange={(e) => {
+                      const nextCat = e.target.value as StoryCategory;
+                      setBookCategory(nextCat);
+                      if (nextCat === SAHABA_CATEGORY_VALUE) {
+                        setBookSubcategory((prev) =>
+                          prev || SAHABA_SUBCATEGORIES[0]
+                        );
+                      } else {
+                        setBookSubcategory('');
+                      }
+                    }}
                     className="h-10 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-sm text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
                   >
-                    {CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
+                    {ADMIN_CATEGORY_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
                       </option>
                     ))}
                   </select>
                 </div>
               </div>
+
+              {bookCategory === SAHABA_CATEGORY_VALUE && (
+                <div>
+                  <label className="mb-1 block text-xs text-[#D8C5A8]">
+                    সাব-ক্যাটাগরি *
+                  </label>
+                  <select
+                    required
+                    value={bookSubcategory}
+                    onChange={(e) =>
+                      setBookSubcategory(e.target.value as SahabaSubcategory)
+                    }
+                    className="h-10 w-full rounded-[4px] border border-[#E5B869]/40 bg-[#150E09] px-3 text-sm text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
+                  >
+                    <option value="" disabled>
+                      সাব-ক্যাটাগরি নির্বাচন করুন
+                    </option>
+                    {SAHABA_SUBCATEGORIES.map((sub) => (
+                      <option key={sub} value={sub}>
+                        {sub}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div>
                 <label className="mb-1 block text-xs text-[#D8C5A8]">

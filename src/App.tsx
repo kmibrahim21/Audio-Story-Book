@@ -154,7 +154,12 @@ export default function App() {
 
   useEffect(() => {
     const syncAdminRoute = () => {
-      setIsAdminRoute(isAdminPath());
+      const admin = isAdminPath();
+      setIsAdminRoute(admin);
+      if (!admin && viewRef.current === 'reader') {
+        audioRef.current?.pause();
+        setView('bookshelf');
+      }
     };
     const handleSecretShortcut = (e: KeyboardEvent) => {
       if (

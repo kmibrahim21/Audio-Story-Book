@@ -12,19 +12,32 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import type {
-  BookCategory,
-  ReadingProgress,
-  Story,
+import {
+  SAHABA_CATEGORY_LABEL,
+  SAHABA_CATEGORY_VALUE,
+  type BookCategory,
+  type ReadingProgress,
+  type SahabaSubcategory,
+  type Story,
 } from '../types/story';
-import { BOOK_CATEGORIES } from '../data/storyData';
+import { BOOK_CATEGORIES, SAHABA_FILTER_OPTIONS } from '../data/storyData';
 import { toBengaliDigits } from '../utils/bengali';
 import { WoodcutPlateArt } from './WoodcutPlateArt';
 
-type ShelfNavTab = 'home' | 'library' | 'my_shelf';
+type ShelfNavTab = 'home' | 'library' | 'my_shelf' | 'sahabider_smritikotha';
+type SahabaFilterOption = 'সব' | SahabaSubcategory;
 
+const SAHABA_ROUTE_HASH = '#/sahabider-smritikotha';
 const INITIAL_VISIBLE_ROWS = 2;
 const ROWS_INCREMENT = 2;
+
+function isSahabaRouteHash(): boolean {
+  if (typeof window === 'undefined') return false;
+  const hash = window.location.hash.trim().toLowerCase();
+  return (
+    hash === SAHABA_ROUTE_HASH || hash.startsWith(`${SAHABA_ROUTE_HASH}/`)
+  );
+}
 
 interface BookshelfHomeViewProps {
   stories: Story[];
@@ -37,23 +50,27 @@ interface BookshelfHomeViewProps {
   onSecretAdminTrigger?: () => void;
 }
 
-function useShelfColumns(): number {
-  const [cols, setCols] = useState<number>(() => {
-    if (typeof window === 'undefined') return 4;
+function useShelfColumns(compact: boolean): number {
+  const compute = () => {
+    if (typeof window === 'undefined') return compact ? 6 : 4;
+    if (compact) {
+      if (window.innerWidth >= 1024) return 6;
+      if (window.innerWidth >= 640) return 4;
+      return 3;
+    }
     if (window.innerWidth >= 1024) return 4;
     if (window.innerWidth >= 640) return 3;
     return 2;
-  });
+  };
+
+  const [cols, setCols] = useState<number>(compute);
 
   useEffect(() => {
-    const update = () => {
-      if (window.innerWidth >= 1024) setCols(4);
-      else if (window.innerWidth >= 640) setCols(3);
-      else setCols(2);
-    };
+    const update = () => setCols(compute());
+    update();
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
-  }, []);
+  }, [compact]);
 
   return cols;
 }
@@ -68,19 +85,54 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
   onPrefetchStory,
   onSecretAdminTrigger,
 }) => {
-  const [navTab, setNavTab] = useState<ShelfNavTab>('home');
+  const [navTab, setNavTab] = useState<ShelfNavTab>(() =>
+    isSahabaRouteHash() ? 'sahabider_smritikotha' : 'home'
+  );
   const [activeCategory, setActiveCategory] = useState<BookCategory>('সব');
+  const [activeSubcategory, setActiveSubcategory] =
+    useState<SahabaFilterOption>('সব');
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleRowCount, setVisibleRowCount] = useState<number>(
     INITIAL_VISIBLE_ROWS
   );
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   const logoTapTimestampsRef = useRef<number[]>([]);
-  const shelfCols = useShelfColumns();
+  const isSahabaTab = navTab === 'sahabider_smritikotha';
+  const shelfCols = useShelfColumns(isSahabaTab);
+
+  // Keep navTab synchronized with URL hash (#/sahabider-smritikotha) on direct link or back/forward
+  useEffect(() => {
+    const syncFromHash = () => {
+      if (isSahabaRouteHash()) {
+        setNavTab('sahabider_smritikotha');
+      } else {
+        setNavTab((prev) => (prev === 'sahabider_smritikotha' ? 'home' : prev));
+      }
+    };
+    window.addEventListener('hashchange', syncFromHash);
+    window.addEventListener('popstate', syncFromHash);
+    return () => {
+      window.removeEventListener('hashchange', syncFromHash);
+      window.removeEventListener('popstate', syncFromHash);
+    };
+  }, []);
+
+  const selectNavTab = (tab: ShelfNavTab) => {
+    setNavTab(tab);
+    if (tab === 'sahabider_smritikotha') {
+      setActiveSubcategory('সব');
+      if (typeof window !== 'undefined' && !isSahabaRouteHash()) {
+        window.location.hash = SAHABA_ROUTE_HASH;
+      }
+    } else if (typeof window !== 'undefined' && isSahabaRouteHash()) {
+      window.history.pushState({}, '', '/');
+    }
+  };
 
   const handleLogoTap = () => {
-    setNavTab('home');
+    selectNavTab('home');
     setActiveCategory('সব');
+    setActiveSubcategory('সব');
     setSearchQuery('');
 
     if (!onSecretAdminTrigger) return;
@@ -113,31 +165,63 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
     return null;
   }, [allProgress, stories]);
 
+  const sahabaStoriesCount = useMemo(
+    () =>
+      stories.filter((s) => s.categories.includes(SAHABA_CATEGORY_VALUE))
+        .length,
+    [stories]
+  );
+
   const filteredStories = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return stories.filter((story) => {
-      if (navTab === 'my_shelf') {
+      const isSahabaBook = story.categories.includes(SAHABA_CATEGORY_VALUE);
+
+      if (navTab === 'sahabider_smritikotha') {
+        if (!isSahabaBook) return false;
+        if (
+          activeSubcategory !== 'সব' &&
+          story.subcategory !== activeSubcategory
+        ) {
+          return false;
+        }
+      } else if (navTab === 'my_shelf') {
         const inShelf =
           myShelfIds.includes(story.id) || Boolean(allProgress[story.id]);
         if (!inShelf) return false;
-      }
-
-      if (
-        activeCategory !== 'সব' &&
-        !story.categories.includes(activeCategory)
-      ) {
-        return false;
+        if (
+          activeCategory !== 'সব' &&
+          !story.categories.includes(activeCategory)
+        ) {
+          return false;
+        }
+      } else {
+        if (isSahabaBook) return false;
+        if (
+          activeCategory !== 'সব' &&
+          !story.categories.includes(activeCategory)
+        ) {
+          return false;
+        }
       }
 
       if (q) {
         const haystack =
-          `${story.title} ${story.subtitle} ${story.author} ${story.genre} ${story.categories.join(' ')} ${story.synopsis}`.toLowerCase();
+          `${story.title} ${story.subtitle} ${story.author} ${story.genre} ${story.subcategory ?? ''} ${story.categories.join(' ')} ${story.synopsis}`.toLowerCase();
         if (!haystack.includes(q)) return false;
       }
 
       return true;
     });
-  }, [stories, navTab, activeCategory, searchQuery, myShelfIds, allProgress]);
+  }, [
+    stories,
+    navTab,
+    activeCategory,
+    activeSubcategory,
+    searchQuery,
+    myShelfIds,
+    allProgress,
+  ]);
 
   // Chunk stories neatly into realistic horizontal wooden shelves
   const shelfRows = useMemo(() => {
@@ -151,7 +235,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
   // Reset visible rows when filter/search/tab changes so rendering stays lightweight
   useEffect(() => {
     setVisibleRowCount(INITIAL_VISIBLE_ROWS);
-  }, [navTab, activeCategory, searchQuery, shelfCols]);
+  }, [navTab, activeCategory, activeSubcategory, searchQuery, shelfCols]);
 
   const hasMoreRows = visibleRowCount < shelfRows.length;
   const renderedShelfRows = useMemo(
@@ -198,16 +282,17 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
             </span>
           </button>
 
-          {/* Navigation Links: হোম, লাইব্রেরি, আমার তাক */}
+          {/* Navigation Links: হোম, লাইব্রেরি, আমার তাক, সাহাবিদের স্মৃতিকথা */}
           <nav
             aria-label="প্রধান নেভিগেশন"
-            className="flex items-center gap-5 sm:gap-7 text-sm font-medium"
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-x-6 text-[13px] sm:text-sm font-medium"
           >
             {(
               [
                 { id: 'home', label: 'হোম' },
                 { id: 'library', label: 'লাইব্রেরি' },
                 { id: 'my_shelf', label: 'আমার তাক' },
+                { id: 'sahabider_smritikotha', label: SAHABA_CATEGORY_LABEL },
               ] as { id: ShelfNavTab; label: string }[]
             ).map((item) => {
               const active = navTab === item.id;
@@ -215,7 +300,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setNavTab(item.id)}
+                  onClick={() => selectNavTab(item.id)}
                   className={`relative py-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     active
                       ? 'text-[#F3C978] font-semibold'
@@ -331,50 +416,86 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
           </div>
         )}
 
-        {/* Section Heading + Category Filter Pills */}
-        <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+        {/* Section Heading + Category / Subcategory Filter Pills */}
+        <div
+          className={`mb-6 flex flex-col gap-4 ${
+            isSahabaTab ? '' : 'md:flex-row md:items-end md:justify-between'
+          }`}
+        >
           <div>
             <h1 className="font-literary text-2xl sm:text-3xl font-bold text-[#FAF0DE]">
-              {navTab === 'my_shelf'
-                ? 'আমার ব্যক্তিগত বইয়ের তাক'
-                : navTab === 'library'
-                  ? 'সম্পূর্ণ বাংলা অডিও গ্রন্থাগার'
-                  : 'বাংলা চিত্রিত অডিও বইয়ের তাক'}
+              {isSahabaTab
+                ? SAHABA_CATEGORY_LABEL
+                : navTab === 'my_shelf'
+                  ? 'আমার ব্যক্তিগত বইয়ের তাক'
+                  : navTab === 'library'
+                    ? 'সম্পূর্ণ বাংলা অডিও গ্রন্থাগার'
+                    : 'বাংলা চিত্রিত অডিও বইয়ের তাক'}
             </h1>
             <p className="mt-1 text-xs sm:text-sm text-[#C8B294]">
-              যেকোনো বইয়ে মাউস রাখুন বা ক্লিক করে ৩ডি পাতা উল্টে পড়া ও শোনা শুরু করুন ·{' '}
+              {isSahabaTab
+                ? 'সাহাবিদের ঈমানদীপ্ত জীবনঘটনা ও স্মৃতিগাথা — যেকোনো বইয়ে ক্লিক করে পড়া ও শোনা শুরু করুন · '
+                : 'যেকোনো বইয়ে মাউস রাখুন বা ক্লিক করে ৩ডি পাতা উল্টে পড়া ও শোনা শুরু করুন · '}
               <span className="text-[#E6B866] tabular-nums">
                 {toBengaliDigits(filteredStories.length)}টি বই
               </span>
             </p>
           </div>
 
-          {/* Interactive Category Filter Pills */}
-          <div
-            role="tablist"
-            aria-label="গল্পের বিভাগ নির্বাচন"
-            className="flex flex-wrap items-center gap-2"
-          >
-            {BOOK_CATEGORIES.map((category) => {
-              const active = activeCategory === category;
-              return (
-                <button
-                  key={category}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setActiveCategory(category)}
-                  className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-[#D9A148] text-[#1A1009] font-semibold shadow-sm'
-                      : 'border border-[#E5B869]/22 bg-[#26170E]/85 text-[#DFCCB1] hover:border-[#E5B869]/55 hover:text-[#FAF0DE]'
-                  }`}
-                >
-                  {category}
-                </button>
-              );
-            })}
-          </div>
+          {/* Interactive Category or Subcategory Filter Pills */}
+          {isSahabaTab ? (
+            <div
+              role="tablist"
+              aria-label="সাহাবিদের স্মৃতিকথার সাব-ক্যাটাগরি নির্বাচন"
+              className="flex flex-wrap items-center gap-2"
+            >
+              {SAHABA_FILTER_OPTIONS.map((sub) => {
+                const active = activeSubcategory === sub;
+                return (
+                  <button
+                    key={sub}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setActiveSubcategory(sub)}
+                    className={`rounded-full px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-[#D9A148] text-[#1A1009] font-semibold shadow-sm'
+                        : 'border border-[#E5B869]/22 bg-[#26170E]/85 text-[#DFCCB1] hover:border-[#E5B869]/55 hover:text-[#FAF0DE]'
+                    }`}
+                  >
+                    {sub}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div
+              role="tablist"
+              aria-label="গল্পের বিভাগ নির্বাচন"
+              className="flex flex-wrap items-center gap-2"
+            >
+              {BOOK_CATEGORIES.map((category) => {
+                const active = activeCategory === category;
+                return (
+                  <button
+                    key={category}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setActiveCategory(category)}
+                    className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-[#D9A148] text-[#1A1009] font-semibold shadow-sm'
+                        : 'border border-[#E5B869]/22 bg-[#26170E]/85 text-[#DFCCB1] hover:border-[#E5B869]/55 hover:text-[#FAF0DE]'
+                    }`}
+                  >
+                    {category}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Realistic 3D Wooden Bookcase */}
@@ -384,9 +505,19 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
         >
           {isLoading && stories.length === 0 ? (
             <div className="relative" aria-busy="true" aria-label="বইয়ের তাক লোড হচ্ছে">
-              <div className="wood-shelf-bay px-4 pt-9 pb-0 sm:px-8 sm:pt-11">
+              <div
+                className={`wood-shelf-bay pb-0 ${
+                  isSahabaTab
+                    ? 'px-3 pt-7 sm:px-6 sm:pt-9'
+                    : 'px-4 pt-9 sm:px-8 sm:pt-11'
+                }`}
+              >
                 <div
-                  className="relative z-10 grid items-end gap-x-5 gap-y-6 sm:gap-x-7 md:gap-x-8"
+                  className={`relative z-10 grid items-end ${
+                    isSahabaTab
+                      ? 'gap-x-3 gap-y-5 sm:gap-x-4 md:gap-x-5'
+                      : 'gap-x-5 gap-y-6 sm:gap-x-7 md:gap-x-8'
+                  }`}
                   style={{
                     gridTemplateColumns: `repeat(${shelfCols}, minmax(0, 1fr))`,
                   }}
@@ -394,18 +525,24 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                   {Array.from({ length: shelfCols }).map((_, idx) => (
                     <div
                       key={idx}
-                      className="mx-auto w-full max-w-[228px] pb-[2px]"
+                      className={`mx-auto w-full pb-[2px] ${
+                        isSahabaTab ? 'max-w-[148px]' : 'max-w-[228px]'
+                      }`}
                     >
                       <div className="flex aspect-[3/4.25] w-full animate-pulse rounded-r-[5px] rounded-l-[3px] border border-[#E5B869]/15 bg-[#261810]/85 shadow-lg">
-                        <div className="w-[13px] shrink-0 rounded-l-[3px] bg-[#362216]" />
-                        <div className="flex flex-1 flex-col justify-between p-3">
+                        <div
+                          className={`shrink-0 rounded-l-[3px] bg-[#362216] ${
+                            isSahabaTab ? 'w-[9px]' : 'w-[13px]'
+                          }`}
+                        />
+                        <div className="flex flex-1 flex-col justify-between p-2.5 sm:p-3">
                           <div className="flex justify-between">
-                            <span className="h-4 w-12 rounded-[3px] bg-[#3A2619]" />
-                            <span className="h-5 w-5 rounded-full bg-[#3A2619]" />
+                            <span className="h-3.5 w-10 rounded-[3px] bg-[#3A2619]" />
+                            <span className="h-4 w-4 rounded-full bg-[#3A2619]" />
                           </div>
-                          <div className="space-y-2">
-                            <span className="block h-2.5 w-1/2 rounded bg-[#3A2619]" />
-                            <span className="block h-4 w-4/5 rounded bg-[#462F20]" />
+                          <div className="space-y-1.5">
+                            <span className="block h-2 w-1/2 rounded bg-[#3A2619]" />
+                            <span className="block h-3.5 w-4/5 rounded bg-[#462F20]" />
                           </div>
                         </div>
                       </div>
@@ -417,6 +554,34 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                 <div className="wood-shelf-deck" />
                 <div className="wood-shelf-lip" />
               </div>
+            </div>
+          ) : isSahabaTab && shelfRows.length === 0 ? (
+            <div className="wood-shelf-bay flex flex-col items-center justify-center px-6 py-20 text-center">
+              <BookOpen
+                className="h-9 w-9 text-[#C8A46B]/65"
+                aria-hidden="true"
+              />
+              <p className="font-literary mt-3 text-xl font-semibold text-[#F5EAD8]">
+                শীঘ্রই আসছে ইনশাআল্লাহ
+              </p>
+              <p className="mt-1.5 max-w-md text-xs sm:text-sm text-[#C7B194]">
+                {sahabaStoriesCount > 0
+                  ? 'এই সাব-ক্যাটাগরি বা অনুসন্ধানে এখনো কোনো বই যুক্ত হয়নি।'
+                  : 'সাহাবিদের স্মৃতিকথার নতুন চিত্রিত অডিও বই খুব শীঘ্রই এই তাকে যুক্ত হবে।'}
+              </p>
+              {sahabaStoriesCount > 0 &&
+                (activeSubcategory !== 'সব' || Boolean(searchQuery.trim())) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveSubcategory('সব');
+                      setSearchQuery('');
+                    }}
+                    className="mt-5 rounded-[5px] bg-[#D49B42] px-4 py-2 text-xs font-semibold text-[#1B110A] hover:bg-[#E3AC54] transition-colors cursor-pointer"
+                  >
+                    সব স্মৃতিকথা দেখুন
+                  </button>
+                )}
             </div>
           ) : stories.length === 0 ? (
             <div className="wood-shelf-bay flex flex-col items-center justify-center px-6 py-24 text-center">
@@ -448,7 +613,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                 onClick={() => {
                   setActiveCategory('সব');
                   setSearchQuery('');
-                  setNavTab('home');
+                  selectNavTab('home');
                 }}
                 className="mt-5 rounded-[5px] bg-[#D49B42] px-4 py-2 text-xs font-semibold text-[#1B110A] hover:bg-[#E3AC54] transition-colors cursor-pointer"
               >
@@ -460,7 +625,13 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
               {renderedShelfRows.map((rowStories, rowIdx) => (
                 <div key={rowIdx} className="relative">
                   {/* Recessed Walnut Cubby Bay with Top Warm Spotlights */}
-                  <div className="wood-shelf-bay px-4 pt-9 pb-0 sm:px-8 sm:pt-11">
+                  <div
+                    className={`wood-shelf-bay pb-0 ${
+                      isSahabaTab
+                        ? 'px-3 pt-7 sm:px-6 sm:pt-9'
+                        : 'px-4 pt-9 sm:px-8 sm:pt-11'
+                    }`}
+                  >
                     {/* Recessed Ceiling Spotlight Lamps */}
                     <div
                       aria-hidden="true"
@@ -480,7 +651,11 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
 
                     {/* Row of 3D Hardcover Books Standing Directly on Shelf */}
                     <div
-                      className="relative z-10 grid items-end gap-x-5 gap-y-6 sm:gap-x-7 md:gap-x-8"
+                      className={`relative z-10 grid items-end ${
+                        isSahabaTab
+                          ? 'gap-x-3 gap-y-5 sm:gap-x-4 md:gap-x-5'
+                          : 'gap-x-5 gap-y-6 sm:gap-x-7 md:gap-x-8'
+                      }`}
                       style={{
                         gridTemplateColumns: `repeat(${shelfCols}, minmax(0, 1fr))`,
                       }}
@@ -519,6 +694,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                           <HardcoverShelfBook
                             key={story.id}
                             story={story}
+                            compact={isSahabaTab}
                             isPinned={isPinned}
                             progressPct={completedPct}
                             hasProgress={Boolean(prog)}
@@ -699,6 +875,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
 
 interface HardcoverShelfBookProps {
   story: Story;
+  compact?: boolean;
   isPinned: boolean;
   progressPct: number;
   hasProgress: boolean;
@@ -711,6 +888,7 @@ interface HardcoverShelfBookProps {
 
 const HardcoverShelfBook: React.FC<HardcoverShelfBookProps> = ({
   story,
+  compact = false,
   isPinned,
   progressPct,
   hasProgress,
@@ -725,7 +903,9 @@ const HardcoverShelfBook: React.FC<HardcoverShelfBookProps> = ({
   return (
     <div
       onMouseEnter={onPrefetch}
-      className="hardcover-3d-stage group relative mx-auto w-full max-w-[228px] pb-[2px]"
+      className={`hardcover-3d-stage group relative mx-auto w-full pb-[2px] ${
+        compact ? 'max-w-[148px]' : 'max-w-[228px]'
+      }`}
     >
       {/* Contact shadow directly on the wooden deck */}
       <div
@@ -736,7 +916,11 @@ const HardcoverShelfBook: React.FC<HardcoverShelfBookProps> = ({
       {/* Hanging Silk Bookmark Ribbon peeking below the hardcover */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute right-6 -bottom-3.5 z-0 h-6 w-3.5 shadow-md transition-transform duration-300 group-hover:translate-y-[-10px]"
+        className={`pointer-events-none absolute z-0 shadow-md transition-transform duration-300 group-hover:translate-y-[-10px] ${
+          compact
+            ? 'right-4 -bottom-2.5 h-4 w-2.5'
+            : 'right-6 -bottom-3.5 h-6 w-3.5'
+        }`}
         style={{
           backgroundColor: story.ribbonColor,
           clipPath: 'polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%)',
@@ -761,16 +945,34 @@ const HardcoverShelfBook: React.FC<HardcoverShelfBookProps> = ({
         {/* Left 3D Hardcover Cloth/Leather Spine */}
         <div
           aria-hidden="true"
-          className="relative w-[13px] shrink-0 rounded-l-[3px] border-r border-black/45"
+          className={`relative shrink-0 rounded-l-[3px] border-r border-black/45 ${
+            compact ? 'w-[9px]' : 'w-[13px]'
+          }`}
           style={{
             background: `linear-gradient(90deg, rgba(0,0,0,0.45) 0%, ${story.spineColor} 36%, rgba(255,255,255,0.14) 76%, rgba(0,0,0,0.35) 100%)`,
           }}
         >
           {/* Decorative gold foil spine bands */}
-          <span className="absolute inset-x-0 top-5 h-[1.5px] bg-[#E8C074]/45" />
-          <span className="absolute inset-x-0 top-7 h-[1px] bg-[#E8C074]/30" />
-          <span className="absolute inset-x-0 bottom-7 h-[1px] bg-[#E8C074]/30" />
-          <span className="absolute inset-x-0 bottom-5 h-[1.5px] bg-[#E8C074]/45" />
+          <span
+            className={`absolute inset-x-0 h-[1.5px] bg-[#E8C074]/45 ${
+              compact ? 'top-3.5' : 'top-5'
+            }`}
+          />
+          <span
+            className={`absolute inset-x-0 h-[1px] bg-[#E8C074]/30 ${
+              compact ? 'top-5' : 'top-7'
+            }`}
+          />
+          <span
+            className={`absolute inset-x-0 h-[1px] bg-[#E8C074]/30 ${
+              compact ? 'bottom-5' : 'bottom-7'
+            }`}
+          />
+          <span
+            className={`absolute inset-x-0 h-[1.5px] bg-[#E8C074]/45 ${
+              compact ? 'bottom-3.5' : 'bottom-5'
+            }`}
+          />
         </div>
 
         {/* Front Cover Plate */}
@@ -784,7 +986,7 @@ const HardcoverShelfBook: React.FC<HardcoverShelfBookProps> = ({
             sceneId={story.coverFallbackScene}
             alt={story.title}
             showFrame={false}
-            thumbnailWidth={420}
+            thumbnailWidth={compact ? 280 : 420}
             priority={priorityImage}
             className="h-full w-full"
           />
@@ -796,8 +998,16 @@ const HardcoverShelfBook: React.FC<HardcoverShelfBookProps> = ({
           />
 
           {/* Top Bar on Book Cover: Porbo Count + Audio Headphone Badge + Pin */}
-          <div className="absolute inset-x-2 top-2 z-20 flex items-center justify-between gap-1">
-            <span className="rounded-[3px] border border-[#F3D28B]/35 bg-[#19110B]/82 px-2 py-0.5 text-[10.5px] font-semibold text-[#F6D794] backdrop-blur-xs tabular-nums">
+          <div
+            className={`absolute z-20 flex items-center justify-between gap-1 ${
+              compact ? 'inset-x-1.5 top-1.5' : 'inset-x-2 top-2'
+            }`}
+          >
+            <span
+              className={`rounded-[3px] border border-[#F3D28B]/35 bg-[#19110B]/82 font-semibold text-[#F6D794] backdrop-blur-xs tabular-nums ${
+                compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-0.5 text-[10.5px]'
+              }`}
+            >
               {toBengaliDigits(porboCount)} পর্ব
             </span>
 
@@ -814,38 +1024,71 @@ const HardcoverShelfBook: React.FC<HardcoverShelfBookProps> = ({
                 title={
                   isPinned ? 'আমার তাক থেকে সরান' : 'আমার তাকে সংরক্ষণ করুন'
                 }
-                className={`inline-flex h-6 w-6 items-center justify-center rounded-full border transition-colors cursor-pointer ${
+                className={`inline-flex items-center justify-center rounded-full border transition-colors cursor-pointer ${
+                  compact ? 'h-5 w-5' : 'h-6 w-6'
+                } ${
                   isPinned
                     ? 'border-[#F3D28B]/60 bg-[#D49B42] text-[#1A1009]'
                     : 'border-white/20 bg-[#19110B]/75 text-[#E8D5B7] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[#2F1E12]'
                 }`}
               >
                 <Bookmark
-                  className={`h-3 w-3 ${isPinned ? 'fill-current' : ''}`}
+                  className={`${compact ? 'h-2.5 w-2.5' : 'h-3 w-3'} ${
+                    isPinned ? 'fill-current' : ''
+                  }`}
                 />
               </button>
 
               <span
                 title="অডিও বুক উপলব্ধ"
-                className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-[#F3D28B]/40 bg-[#19110B]/82 text-[#F3C978] backdrop-blur-xs"
+                className={`inline-flex items-center justify-center rounded-full border border-[#F3D28B]/40 bg-[#19110B]/82 text-[#F3C978] backdrop-blur-xs ${
+                  compact ? 'h-5 w-5' : 'h-6 w-6'
+                }`}
               >
-                <Headphones className="h-3 w-3" aria-hidden="true" />
+                <Headphones
+                  className={compact ? 'h-2.5 w-2.5' : 'h-3 w-3'}
+                  aria-hidden="true"
+                />
               </span>
             </div>
           </div>
 
           {/* Lower Cover Scrim: Bengali Book Title, Author & Hover Quick Actions */}
-          <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#120C08]/96 via-[#120C08]/78 to-transparent px-3 pt-12 pb-3 text-[#FAF0DE]">
-            <p className="text-[10.5px] text-[#E3C89A]/90 truncate">
-              {story.author}
-            </p>
-            <h2 className="font-literary mt-0.5 text-sm sm:text-[15.5px] font-bold leading-snug text-[#FAF2E3] line-clamp-2">
+          <div
+            className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#120C08]/96 via-[#120C08]/82 to-transparent text-[#FAF0DE] ${
+              compact ? 'px-2 pt-8 pb-2' : 'px-3 pt-12 pb-3'
+            }`}
+          >
+            {compact && story.subcategory ? (
+              <p className="text-[9px] font-medium text-[#E6B866] truncate">
+                {story.subcategory}
+              </p>
+            ) : (
+              <p
+                className={`text-[#E3C89A]/90 truncate ${
+                  compact ? 'text-[9px]' : 'text-[10.5px]'
+                }`}
+              >
+                {story.author}
+              </p>
+            )}
+            <h2
+              className={`font-literary mt-0.5 font-bold leading-snug text-[#FAF2E3] line-clamp-2 ${
+                compact
+                  ? 'text-[11.5px] sm:text-xs'
+                  : 'text-sm sm:text-[15.5px]'
+              }`}
+            >
               {story.title}
             </h2>
 
             {/* Reading Progress Hairline if started */}
             {hasProgress && progressPct > 0 && (
-              <div className="mt-2 h-[3px] w-full overflow-hidden rounded-full bg-white/15">
+              <div
+                className={`w-full overflow-hidden rounded-full bg-white/15 ${
+                  compact ? 'mt-1.5 h-[2.5px]' : 'mt-2 h-[3px]'
+                }`}
+              >
                 <div
                   className="h-full rounded-full bg-[#E5B354]"
                   style={{ width: `${Math.max(8, progressPct)}%` }}
@@ -853,18 +1096,29 @@ const HardcoverShelfBook: React.FC<HardcoverShelfBookProps> = ({
               </div>
             )}
 
-            {/* Quick Hover Actions: বই খুলুন & শুনুন */}
-            <div className="mt-2.5 grid grid-cols-2 gap-1.5 opacity-95 sm:opacity-0 sm:translate-y-1.5 transition-all duration-200 group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0">
+            {/* Quick Hover Actions: বই খুলুন / পড়ুন & শুনুন */}
+            <div
+              className={`grid grid-cols-2 opacity-95 sm:opacity-0 sm:translate-y-1.5 transition-all duration-200 group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0 ${
+                compact ? 'mt-1.5 gap-1' : 'mt-2.5 gap-1.5'
+              }`}
+            >
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   onOpen();
                 }}
-                className="inline-flex items-center justify-center gap-1 rounded-[3px] bg-[#D8A046] px-2 py-1.5 text-[11px] font-semibold text-[#1A1009] hover:bg-[#E7B158] transition-colors cursor-pointer whitespace-nowrap"
+                className={`inline-flex items-center justify-center rounded-[3px] bg-[#D8A046] font-semibold text-[#1A1009] hover:bg-[#E7B158] transition-colors cursor-pointer whitespace-nowrap ${
+                  compact
+                    ? 'gap-0.5 px-1.5 py-1 text-[9.5px]'
+                    : 'gap-1 px-2 py-1.5 text-[11px]'
+                }`}
               >
-                <BookOpen className="h-3 w-3 shrink-0" aria-hidden="true" />
-                <span>বই খুলুন</span>
+                <BookOpen
+                  className={compact ? 'h-2.5 w-2.5 shrink-0' : 'h-3 w-3 shrink-0'}
+                  aria-hidden="true"
+                />
+                <span>{compact ? 'পড়ুন' : 'বই খুলুন'}</span>
               </button>
               <button
                 type="button"
@@ -872,10 +1126,16 @@ const HardcoverShelfBook: React.FC<HardcoverShelfBookProps> = ({
                   e.stopPropagation();
                   onListen();
                 }}
-                className="inline-flex items-center justify-center gap-1 rounded-[3px] border border-[#E5B869]/45 bg-[#24160D]/92 px-2 py-1.5 text-[11px] font-semibold text-[#F5D48E] hover:bg-[#352013] transition-colors cursor-pointer whitespace-nowrap"
+                className={`inline-flex items-center justify-center rounded-[3px] border border-[#E5B869]/45 bg-[#24160D]/92 font-semibold text-[#F5D48E] hover:bg-[#352013] transition-colors cursor-pointer whitespace-nowrap ${
+                  compact
+                    ? 'gap-0.5 px-1.5 py-1 text-[9.5px]'
+                    : 'gap-1 px-2 py-1.5 text-[11px]'
+                }`}
               >
                 <Play
-                  className="h-3 w-3 shrink-0 fill-current"
+                  className={`shrink-0 fill-current ${
+                    compact ? 'h-2.5 w-2.5' : 'h-3 w-3'
+                  }`}
                   aria-hidden="true"
                 />
                 <span>শুনুন</span>
@@ -887,13 +1147,17 @@ const HardcoverShelfBook: React.FC<HardcoverShelfBookProps> = ({
         {/* Right Layered Cream Page Block Thickness */}
         <div
           aria-hidden="true"
-          className="hardcover-pages-edge-right my-[3px] w-[7px] shrink-0 rounded-r-[2px] border-y border-r border-[#8A775D]/50"
+          className={`hardcover-pages-edge-right my-[3px] shrink-0 rounded-r-[2px] border-y border-r border-[#8A775D]/50 ${
+            compact ? 'w-[5px]' : 'w-[7px]'
+          }`}
         />
 
         {/* Bottom Layered Page Edge */}
         <div
           aria-hidden="true"
-          className="hardcover-pages-edge-bottom pointer-events-none absolute right-[5px] -bottom-[4px] left-[12px] h-[4px] rounded-b-[2px] border-x border-b border-[#7B6950]/55"
+          className={`hardcover-pages-edge-bottom pointer-events-none absolute -bottom-[4px] h-[4px] rounded-b-[2px] border-x border-b border-[#7B6950]/55 ${
+            compact ? 'right-[4px] left-[8px]' : 'right-[5px] left-[12px]'
+          }`}
         />
       </div>
     </div>

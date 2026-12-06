@@ -30,7 +30,30 @@
         "category": {
           "type": "string",
           "description": "Primary story category",
-          "enum": ["অ্যাডভেঞ্চার", "রহস্য", "ভৌতিক", "রূপকথা", "ইতিহাস"]
+          "enum": [
+            "অ্যাডভেঞ্চার",
+            "রহস্য",
+            "ভৌতিক",
+            "রূপকথা",
+            "ইতিহাস",
+            "আমার উপন্যাস",
+            "sahabider-smritikotha"
+          ]
+        },
+        "subcategory": {
+          "type": "string",
+          "description": "Optional subcategory used when category is sahabider-smritikotha",
+          "maxLength": 80,
+          "enum": [
+            "মুসলমান হওয়ার ঘটনা",
+            "কষ্ট ও ধৈর্য",
+            "ত্যাগ ও কুরবানি",
+            "দোয়া ও কবুল",
+            "অনুতাপ ও ফিরে আসা",
+            "ভ্রাতৃত্ব ও দান",
+            "যুদ্ধের ঘটনা",
+            "শাহাদাত"
+          ]
         },
         "coverUrl": {
           "type": "string",

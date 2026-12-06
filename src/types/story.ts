@@ -1,5 +1,18 @@
 export type ReaderTheme = 'warm' | 'sepia' | 'night';
 
+export const SAHABA_CATEGORY_VALUE = 'sahabider-smritikotha' as const;
+export const SAHABA_CATEGORY_LABEL = 'সাহাবিদের স্মৃতিকথা' as const;
+
+export type SahabaSubcategory =
+  | 'মুসলমান হওয়ার ঘটনা'
+  | 'কষ্ট ও ধৈর্য'
+  | 'ত্যাগ ও কুরবানি'
+  | 'দোয়া ও কবুল'
+  | 'অনুতাপ ও ফিরে আসা'
+  | 'ভ্রাতৃত্ব ও দান'
+  | 'যুদ্ধের ঘটনা'
+  | 'শাহাদাত';
+
 export type BookCategory =
   | 'সব'
   | 'অ্যাডভেঞ্চার'
@@ -7,7 +20,8 @@ export type BookCategory =
   | 'ভৌতিক'
   | 'রূপকথা'
   | 'ইতিহাস'
-  | 'আমার উপন্যাস';
+  | 'আমার উপন্যাস'
+  | typeof SAHABA_CATEGORY_VALUE;
 
 export type StoryCategory = Exclude<BookCategory, 'সব'>;
 
@@ -130,6 +144,7 @@ export interface Story {
   illustrator: string;
   genre: string;
   categories: StoryCategory[];
+  subcategory?: SahabaSubcategory;
   editionYear: string;
   synopsis: string;
   coverImage: string;

@@ -2,6 +2,7 @@ import type { User } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDocs,
   query,
@@ -11,16 +12,19 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import type {
-  AudioSegment,
-  BookPage,
-  Porbo,
-  PorboDeeVoxSettings,
-  SentenceTiming,
-  Story,
-  StoryCategory,
-  WoodcutSceneId,
+import {
+  SAHABA_CATEGORY_VALUE,
+  type AudioSegment,
+  type BookPage,
+  type Porbo,
+  type PorboDeeVoxSettings,
+  type SahabaSubcategory,
+  type SentenceTiming,
+  type Story,
+  type StoryCategory,
+  type WoodcutSceneId,
 } from '../types/story';
+import { getCategoryLabel, SAHABA_SUBCATEGORIES } from '../data/storyData';
 import { toBengaliDigits } from '../utils/bengali';
 import { resolveSentenceProsody } from '../utils/storyProsody';
 import {
@@ -37,6 +41,7 @@ const ALLOWED_CATEGORIES: StoryCategory[] = [
   'রূপকথা',
   'ইতিহাস',
   'আমার উপন্যাস',
+  SAHABA_CATEGORY_VALUE,
 ];
 
 const DEFAULT_FALLBACK_SCENES: WoodcutSceneId[] = [
@@ -57,6 +62,7 @@ export interface FirestoreBookDoc {
   author: string;
   illustrator: string;
   category: StoryCategory;
+  subcategory?: SahabaSubcategory;
   coverUrl: string;
   coverFallbackScene?: WoodcutSceneId;
   description: string;
@@ -94,6 +100,7 @@ export interface SaveBookInput {
   author: string;
   illustrator?: string;
   category: StoryCategory;
+  subcategory?: SahabaSubcategory;
   coverUrl?: string;
   description: string;
   spineColor?: string;
@@ -148,6 +155,20 @@ function normalizeCategory(raw: unknown): StoryCategory {
     return raw as StoryCategory;
   }
   return 'অ্যাডভেঞ্চার';
+}
+
+function normalizeSubcategory(
+  category: StoryCategory,
+  raw: unknown
+): SahabaSubcategory | undefined {
+  if (category !== SAHABA_CATEGORY_VALUE || typeof raw !== 'string') {
+    return undefined;
+  }
+  const trimmed = raw.trim();
+  if (SAHABA_SUBCATEGORIES.includes(trimmed as SahabaSubcategory)) {
+    return trimmed as SahabaSubcategory;
+  }
+  return undefined;
 }
 
 interface RawFirestorePage {
@@ -418,14 +439,18 @@ function mapBookAndPorbosToStory(
           },
         ];
 
+  const categoryLabel = getCategoryLabel(book.category);
+
   return {
     id: book.id,
     title: book.title,
-    subtitle: book.subtitle || `${book.category} ধারাবাহিক`,
+    subtitle:
+      book.subtitle || book.subcategory || `${categoryLabel} ধারাবাহিক`,
     author: book.author,
     illustrator: book.illustrator || 'পুঁথিঘর স্টুডিও',
-    genre: `${book.category} • অডিওবুক`,
+    genre: `${categoryLabel} • অডিওবুক`,
     categories: [book.category],
+    ...(book.subcategory ? { subcategory: book.subcategory } : {}),
     editionYear: 'লাইভ সংস্করণ',
     synopsis: book.description,
     coverImage: book.coverUrl || '',
@@ -445,13 +470,16 @@ function parseBookSnapshot(
   id: string,
   d: Record<string, unknown>
 ): FirestoreBookDoc {
+  const category = normalizeCategory(d.category);
+  const subcategory = normalizeSubcategory(category, d.subcategory);
   return {
     id,
     title: typeof d.title === 'string' ? d.title : 'শিরোনামহীন বই',
     subtitle: typeof d.subtitle === 'string' ? d.subtitle : '',
     author: typeof d.author === 'string' ? d.author : 'অজ্ঞাত লেখক',
     illustrator: typeof d.illustrator === 'string' ? d.illustrator : '',
-    category: normalizeCategory(d.category),
+    category,
+    ...(subcategory ? { subcategory } : {}),
     coverUrl: typeof d.coverUrl === 'string' ? d.coverUrl : '',
     coverFallbackScene:
       typeof d.coverFallbackScene === 'string'
@@ -467,14 +495,17 @@ function parseBookSnapshot(
 }
 
 function mapBookDocToShelfStory(book: FirestoreBookDoc): Story {
+  const categoryLabel = getCategoryLabel(book.category);
   return {
     id: book.id,
     title: book.title,
-    subtitle: book.subtitle || `${book.category} ধারাবাহিক`,
+    subtitle:
+      book.subtitle || book.subcategory || `${categoryLabel} ধারাবাহিক`,
     author: book.author,
     illustrator: book.illustrator || 'পুঁথিঘর স্টুডিও',
-    genre: `${book.category} • অডিওবুক`,
+    genre: `${categoryLabel} • অডিওবুক`,
     categories: [book.category],
+    ...(book.subcategory ? { subcategory: book.subcategory } : {}),
     editionYear: 'লাইভ সংস্করণ',
     synopsis: book.description,
     coverImage: book.coverUrl || '',
@@ -763,13 +794,17 @@ export async function fetchAdminBooksWithPorbos(): Promise<AdminBookRecord[]> {
       })
       .sort((a, b) => a.porboNumber - b.porboNumber);
 
+    const category = normalizeCategory(d.category);
+    const subcategory = normalizeSubcategory(category, d.subcategory);
+
     results.push({
       id: docSnap.id,
       title: typeof d.title === 'string' ? d.title : '',
       subtitle: typeof d.subtitle === 'string' ? d.subtitle : '',
       author: typeof d.author === 'string' ? d.author : '',
       illustrator: typeof d.illustrator === 'string' ? d.illustrator : '',
-      category: normalizeCategory(d.category),
+      category,
+      ...(subcategory ? { subcategory } : {}),
       coverUrl: typeof d.coverUrl === 'string' ? d.coverUrl : '',
       coverFallbackScene:
         typeof d.coverFallbackScene === 'string'
@@ -800,6 +835,15 @@ export async function saveBookToFirestore(
   if (!title) throw new Error('বইয়ের শিরোনাম আবশ্যক।');
   if (!author) throw new Error('লেখকের নাম আবশ্যক।');
 
+  const normalizedCategory = normalizeCategory(input.category);
+  const normalizedSubcategory = normalizeSubcategory(
+    normalizedCategory,
+    input.subcategory
+  );
+  if (normalizedCategory === SAHABA_CATEGORY_VALUE && !normalizedSubcategory) {
+    throw new Error('সাহাবিদের স্মৃতিকথার জন্য সাব-ক্যাটাগরি নির্বাচন করুন।');
+  }
+
   const bookId = input.id ? input.id : generateSafeDocId('book');
   const bookPath = `books/${bookId}`;
   const bookRef = doc(db, 'books', bookId);
@@ -810,7 +854,7 @@ export async function saveBookToFirestore(
     subtitle: clampString(input.subtitle, 240),
     author,
     illustrator: clampString(input.illustrator, 150) || 'পুঁথিঘর স্টুডিও',
-    category: normalizeCategory(input.category),
+    category: normalizedCategory,
     coverUrl: sanitizeAssetUrl(input.coverUrl, 1000),
     description: clampString(input.description, 2000),
     spineColor: clampString(input.spineColor, 32) || '#4B2818',
@@ -825,7 +869,10 @@ export async function saveBookToFirestore(
 
   if (input.id) {
     try {
-      await updateDoc(bookRef, sharedFields);
+      await updateDoc(bookRef, {
+        ...sharedFields,
+        subcategory: normalizedSubcategory ?? deleteField(),
+      });
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, bookPath);
     }
@@ -833,6 +880,9 @@ export async function saveBookToFirestore(
     try {
       await setDoc(bookRef, {
         ...sharedFields,
+        ...(normalizedSubcategory
+          ? { subcategory: normalizedSubcategory }
+          : {}),
         createdBy: user.uid,
         createdAt: serverTimestamp(),
       });

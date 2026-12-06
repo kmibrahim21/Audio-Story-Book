@@ -72,11 +72,11 @@ import {
   type DeeVoxVoice,
 } from '../lib/deevoxAutoRecorder';
 import {
-  isAdminUser,
   signInAdminWithEmailPassword,
   signInAdminWithGoogle,
   signOutAdmin,
   subscribeToAuth,
+  verifyAdminAccess,
 } from '../lib/firebase';
 import {
   deleteBookFromFirestore,
@@ -193,8 +193,9 @@ export function AdminCreatorStudio({
   onCatalogUpdated,
   onOpenPublishedBook,
 }: AdminCreatorStudioProps) {
-  // Auth state
+  // Auth state (verified strictly via Firebase Auth + Firestore Security Rules)
   const [user, setUser] = useState<User | null>(null);
+  const [authorized, setAuthorized] = useState(false);
   const [profileRevision, setProfileRevision] = useState(0);
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
@@ -327,15 +328,33 @@ export function AdminCreatorStudio({
   );
   const builderAbortRef = useRef<AbortController | null>(null);
 
-  const authorized = isAdminUser(user);
-
-  // Subscribe to Firebase Auth
+  // Subscribe to Firebase Auth and verify admin privileges via Firestore Security Rules
   useEffect(() => {
+    let active = true;
     const unsub = subscribeToAuth((nextUser) => {
       setUser(nextUser);
-      setAuthReady(true);
+      if (!nextUser) {
+        setAuthorized(false);
+        setAuthReady(true);
+        return;
+      }
+      setAuthReady(false);
+      void verifyAdminAccess(nextUser)
+        .then((isAllowed) => {
+          if (!active) return;
+          setAuthorized(isAllowed);
+          setAuthReady(true);
+        })
+        .catch(() => {
+          if (!active) return;
+          setAuthorized(false);
+          setAuthReady(true);
+        });
     });
-    return unsub;
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   // Load Firestore books & porbos once authorized
@@ -2651,7 +2670,7 @@ export function AdminCreatorStudio({
                               <div className="mt-3 rounded-[4px] border border-[#E5B869]/15 bg-[#150E09] p-2.5">
                                 <audio
                                   controls
-                                  controlsList="nodownload"
+                                  controlsList="nodownload noplaybackrate"
                                   preload="none"
                                   src={porbo.audioUrl}
                                   onContextMenu={(e) => e.preventDefault()}

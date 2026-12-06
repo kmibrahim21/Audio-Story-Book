@@ -372,9 +372,13 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                 </div>
 
                 {/* Matted Archival Illustration Plate + Caption */}
-                <div className="relative z-10 my-2.5 flex min-h-0 flex-1 flex-col items-center justify-center">
+                <div
+                  onContextMenu={(e) => e.preventDefault()}
+                  onDragStart={(e) => e.preventDefault()}
+                  className="relative z-10 my-2.5 flex min-h-0 flex-1 flex-col items-center justify-center select-none"
+                >
                   <div className="group relative flex min-h-0 flex-1 w-full items-center justify-center">
-                    <div className="relative h-full max-h-[340px] aspect-[3/4] max-w-full rounded-[2px] border border-[var(--desk-border)] bg-[var(--paper-alt)] p-1.5 shadow-[inset_0_1px_3px_rgba(32,20,10,0.12),0_1px_2px_rgba(255,255,255,0.45)]">
+                    <div className="relative h-full max-h-[340px] aspect-[3/4] max-w-full rounded-[2px] border border-[var(--desk-border)] bg-[var(--paper-alt)] p-1.5 shadow-[inset_0_1px_3px_rgba(32,20,10,0.12),0_1px_2px_rgba(255,255,255,0.45)] select-none">
                       <button
                         type="button"
                         onClick={() => onOpenLightbox(displayedLeftPage)}
@@ -748,8 +752,12 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
             </div>
 
             {/* Illustration Plate */}
-            <div className="mt-3.5">
-              <div className="relative mx-auto aspect-[4/3] w-full overflow-hidden rounded-[2px]">
+            <div
+              onContextMenu={(e) => e.preventDefault()}
+              onDragStart={(e) => e.preventDefault()}
+              className="mt-3.5 select-none"
+            >
+              <div className="relative mx-auto aspect-[4/3] w-full overflow-hidden rounded-[2px] select-none">
                 <button
                   type="button"
                   onClick={() => onOpenLightbox(currentPage)}

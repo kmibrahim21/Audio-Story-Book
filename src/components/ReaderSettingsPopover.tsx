@@ -171,7 +171,7 @@ export const ReaderSettingsPopover: React.FC<ReaderSettingsPopoverProps> = ({
             }`}
           >
             <span>গল্পকার: প্রদীপ - গভীর পুরুষ কণ্ঠ</span>
-            <span className="text-[10px] opacity-75">BD</span>
+            <span className="text-[10px] opacity-75">বাংলাদেশ</span>
           </button>
           <button
             type="button"

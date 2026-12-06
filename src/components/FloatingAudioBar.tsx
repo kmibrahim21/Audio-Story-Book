@@ -79,20 +79,18 @@ export const FloatingAudioBar: React.FC<FloatingAudioBarProps> = ({
       ? 'গল্পকার: ভাস্কর - সাহিত্যিক পুরুষ কণ্ঠ'
       : 'গল্পকার: প্রদীপ - গভীর পুরুষ কণ্ঠ';
 
-  const hdNeuralBadgeLabel =
-    settings.neuralVoice === 'bn-IN-BashkarNeural'
-      ? 'HD পুরুষ কণ্ঠ (Bashkar Neural)'
-      : 'HD পুরুষ কণ্ঠ (Pradeep Neural)';
-
-  const fallbackTooltip = audioState.backendError
-    ? `Edge-TTS error: ${audioState.backendError}`
-    : 'Browser Voice (Fallback) active';
+  const statusLabel = audioState.isBuffering
+    ? 'অডিও প্রস্তুত হচ্ছে...'
+    : audioState.isPlaying
+      ? `পুঁথিঘর অডিও · ${MOOD_LABELS[audioState.activeMood]}`
+      : 'পুঁথিঘর অডিও';
 
   return (
     <div
       role="region"
       aria-label="অডিও প্লেয়ার নিয়ন্ত্রণ"
-      className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--chrome-border)] bg-[var(--chrome-bg)] backdrop-blur-md"
+      onContextMenu={(e) => e.preventDefault()}
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--chrome-border)] bg-[var(--chrome-bg)] backdrop-blur-md select-none"
     >
       {/* Friendly Bengali Notice Banner if fallback has no Bengali voice or audio error */}
       {audioState.audioError && (
@@ -139,52 +137,21 @@ export const FloatingAudioBar: React.FC<FloatingAudioBarProps> = ({
 
         {/* Main Controls Row */}
         <div className="mt-1 flex items-center justify-between gap-2 sm:gap-3">
-          {/* Left: Current Porbo Label & Live Audio Engine Status Badge */}
+          {/* Left: Current Porbo Label & Branded Audio Indicator */}
           <div className="hidden lg:flex min-w-0 max-w-[260px] flex-col gap-0.5">
             <span className="text-xs font-semibold text-[var(--ink-primary)] truncate">
               পর্ব {toBengaliDigits(porbo.number)}: {porbo.title}
             </span>
             <div className="flex items-center gap-1.5 min-w-0">
-              {audioState.engineBadge === 'hd-neural' ? (
+              <span className="inline-flex max-w-full items-center gap-1.5 text-[11px] font-medium text-[var(--ink-muted)] truncate">
                 <span
-                  title={
-                    audioState.isPlaying
-                      ? `${hdNeuralBadgeLabel} • ${MOOD_LABELS[audioState.activeMood]}`
-                      : hdNeuralBadgeLabel
-                  }
-                  className="inline-flex max-w-full items-center gap-1.5 rounded-[3px] border border-emerald-600/35 bg-emerald-600/12 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:border-emerald-400/35 dark:bg-emerald-400/15 dark:text-emerald-300 truncate"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500 ${
-                      audioState.isPlaying ? 'animate-pulse' : ''
-                    }`}
-                  />
-                  <span className="truncate">
-                    {audioState.isBuffering
-                      ? 'HD বাংলা কণ্ঠ প্রস্তুত হচ্ছে...'
-                      : hdNeuralBadgeLabel}
-                  </span>
-                </span>
-              ) : audioState.engineBadge === 'browser-fallback' ? (
-                <span
-                  title={fallbackTooltip}
-                  className="inline-flex max-w-full items-center gap-1.5 rounded-[3px] border border-amber-600/45 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-400/45 dark:bg-amber-400/15 dark:text-amber-300 truncate cursor-help"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"
-                  />
-                  <span className="truncate">Browser Voice (Fallback)</span>
-                </span>
-              ) : (
-                <span className="inline-flex max-w-full items-center gap-1.5 rounded-[3px] border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)] truncate">
-                  <FileAudio className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-                  <span className="truncate">
-                    {customAudioLabel ? `MP3: ${customAudioLabel}` : 'স্টুডিও MP3 অডিও'}
-                  </span>
-                </span>
-              )}
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)] ${
+                    audioState.isPlaying ? 'animate-pulse' : 'opacity-55'
+                  }`}
+                />
+                <span className="truncate">{statusLabel}</span>
+              </span>
             </div>
           </div>
 
@@ -228,45 +195,13 @@ export const FloatingAudioBar: React.FC<FloatingAudioBarProps> = ({
             </button>
           </div>
 
-          {/* Right: Compact Live Badge (Mobile/Tablet), Male Narrator Selector, Speed, Auto-Flip, Volume */}
+          {/* Right: Narrator Selector, Speed, Auto-Flip, Volume */}
           <div className="flex items-center gap-1 sm:gap-1.5">
-            {/* Compact Status Badge for < lg screens */}
-            {audioState.engineBadge === 'hd-neural' ? (
-              <span
-                title={hdNeuralBadgeLabel}
-                className="inline-flex lg:hidden h-8 items-center gap-1 rounded-[4px] border border-emerald-600/35 bg-emerald-600/12 px-2 text-[10px] font-semibold text-emerald-700 dark:border-emerald-400/35 dark:bg-emerald-400/15 dark:text-emerald-300 whitespace-nowrap"
-              >
-                <span
-                  aria-hidden="true"
-                  className={`h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500 ${
-                    audioState.isPlaying ? 'animate-pulse' : ''
-                  }`}
-                />
-                <span className="hidden sm:inline">{hdNeuralBadgeLabel}</span>
-                <span className="sm:hidden">HD কণ্ঠ</span>
-              </span>
-            ) : audioState.engineBadge === 'browser-fallback' ? (
-              <span
-                title={fallbackTooltip}
-                className="inline-flex lg:hidden h-8 items-center gap-1 rounded-[4px] border border-amber-600/45 bg-amber-500/15 px-2 text-[10px] font-semibold text-amber-800 dark:border-amber-400/45 dark:bg-amber-400/15 dark:text-amber-300 whitespace-nowrap cursor-help"
-              >
-                <span
-                  aria-hidden="true"
-                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500"
-                />
-                <span className="hidden sm:inline">Browser Voice (Fallback)</span>
-                <span className="sm:hidden">Fallback</span>
-              </span>
-            ) : null}
-
             {audioState.mode === 'audio' ? (
-              <span
-                title="স্টুডিও অডিও পাঠ সক্রিয়"
-                className="inline-flex h-8 max-w-[140px] items-center gap-1.5 rounded-[4px] border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 text-[11px] font-medium text-[var(--accent)]"
-              >
+              <span className="inline-flex h-8 max-w-[140px] items-center gap-1.5 rounded-[4px] border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2 text-[11px] font-medium text-[var(--accent)]">
                 <FileAudio className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span className="truncate">
-                  {customAudioLabel || 'স্টুডিও অডিও'}
+                  {customAudioLabel || 'পুঁথিঘর অডিও'}
                 </span>
               </span>
             ) : (

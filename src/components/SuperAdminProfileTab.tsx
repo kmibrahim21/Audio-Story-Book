@@ -328,7 +328,7 @@ export function SuperAdminProfileTab({
               maxLength={80}
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="যেমন: ইব্রাহিম খান"
+              placeholder="আপনার নাম লিখুন"
               className="h-10 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-sm text-[#FAF0DE] placeholder:text-[#7D6852] focus:border-[#E5B869] focus:outline-none"
             />
           </div>

@@ -34,6 +34,7 @@ interface BookshelfHomeViewProps {
   onOpenStory: (story: Story, options?: { autoPlay?: boolean; resume?: boolean }) => void;
   onToggleMyShelf: (storyId: string) => void;
   onPrefetchStory?: (story: Story) => void;
+  onSecretAdminTrigger?: () => void;
 }
 
 function useShelfColumns(): number {
@@ -65,6 +66,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
   onOpenStory,
   onToggleMyShelf,
   onPrefetchStory,
+  onSecretAdminTrigger,
 }) => {
   const [navTab, setNavTab] = useState<ShelfNavTab>('home');
   const [activeCategory, setActiveCategory] = useState<BookCategory>('সব');
@@ -73,7 +75,25 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
     INITIAL_VISIBLE_ROWS
   );
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+  const logoTapTimestampsRef = useRef<number[]>([]);
   const shelfCols = useShelfColumns();
+
+  const handleLogoTap = () => {
+    setNavTab('home');
+    setActiveCategory('সব');
+    setSearchQuery('');
+
+    if (!onSecretAdminTrigger) return;
+    const now = Date.now();
+    const recent = logoTapTimestampsRef.current.filter((t) => now - t < 2200);
+    recent.push(now);
+    if (recent.length >= 5) {
+      logoTapTimestampsRef.current = [];
+      onSecretAdminTrigger();
+    } else {
+      logoTapTimestampsRef.current = recent;
+    }
+  };
 
   // Most recently read story for quick Resume bar on Home
   const recentStoryEntry = useMemo(() => {
@@ -167,12 +187,8 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
           {/* Site Branding */}
           <button
             type="button"
-            onClick={() => {
-              setNavTab('home');
-              setActiveCategory('সব');
-              setSearchQuery('');
-            }}
-            className="inline-flex items-center gap-2.5 text-left cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#E5B869]"
+            onClick={handleLogoTap}
+            className="inline-flex items-center gap-2.5 text-left cursor-pointer whitespace-nowrap shrink-0 select-none focus-visible:outline-2 focus-visible:outline-[#E5B869]"
           >
             <span className="inline-flex h-9 w-9 items-center justify-center rounded-[4px] border border-[#E5B869]/35 bg-[#3A2214] text-[#F1C97A] shadow-inner">
               <BookOpen className="h-4.5 w-4.5" aria-hidden="true" />
@@ -758,7 +774,11 @@ const HardcoverShelfBook: React.FC<HardcoverShelfBookProps> = ({
         </div>
 
         {/* Front Cover Plate */}
-        <div className="relative flex-1 overflow-hidden rounded-tr-[4px] rounded-br-[2px] bg-[#211812]">
+        <div
+          onContextMenu={(e) => e.preventDefault()}
+          onDragStart={(e) => e.preventDefault()}
+          className="relative flex-1 overflow-hidden rounded-tr-[4px] rounded-br-[2px] bg-[#211812] select-none"
+        >
           <WoodcutPlateArt
             imageUrl={story.coverImage}
             sceneId={story.coverFallbackScene}

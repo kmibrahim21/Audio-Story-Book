@@ -17,9 +17,14 @@ import {
   type User,
 } from 'firebase/auth';
 import {
+  collection,
   doc,
+  getDoc,
   getDocFromServer,
+  getDocs,
   getFirestore,
+  limit,
+  query,
   type Firestore,
 } from 'firebase/firestore';
 
@@ -54,13 +59,10 @@ export interface FirebaseRuntimeStatus {
   projectId: string;
   databaseId: string;
   authDomain: string;
-  adminEmail: string;
   source: 'env' | 'live-spark' | 'unconfigured';
   connectionState: 'checking' | 'connected' | 'offline';
   connectionError: string | null;
 }
-
-const DEFAULT_ADMIN_EMAIL = 'ibrahimkhan269596@gmail.com';
 
 // Live Firebase Web App Config (Free Spark Plan — Firestore + Auth; Firebase Storage is NOT used)
 // Note: Firebase Web apiKey is a public client identifier (protected by Firebase Auth & Firestore Rules).
@@ -108,28 +110,33 @@ function resolveFirebaseConfig() {
   };
 }
 
-export function getAdminEmail(): string {
-  const fromEnv = (import.meta.env.VITE_ADMIN_EMAIL ?? '').trim();
-  return fromEnv || DEFAULT_ADMIN_EMAIL;
-}
-
-const SECONDARY_SUPER_ADMIN_EMAIL = 'infoibrahimkhan26@gmail.com';
-
-export function getAllowedAdminEmails(): string[] {
-  const primary = getAdminEmail().trim().toLowerCase();
-  const emails = new Set<string>([primary, SECONDARY_SUPER_ADMIN_EMAIL]);
-  return Array.from(emails);
-}
-
 /**
- * Strictly restricts Super Admin access to authorized admin email(s) ONLY:
- * - VITE_ADMIN_EMAIL (default: ibrahimkhan269596@gmail.com)
- * - infoibrahimkhan26@gmail.com
+ * Verifies Super Admin access strictly via Firebase Auth + Firestore Security Rules
+ * without exposing or hardcoding any admin email in client bundles.
+ *
+ * 1. Checks if `/admins/{uid}` exists for the signed-in user.
+ * 2. Falls back to an admin-only `list` probe on `/admins` (allowed only for
+ *    bootstrapped admins defined in Firestore Security Rules).
  */
-export function isAdminUser(user: User | null | undefined): boolean {
-  if (!user || !user.email) return false;
-  const userEmail = user.email.trim().toLowerCase();
-  return getAllowedAdminEmails().includes(userEmail);
+export async function verifyAdminAccess(
+  user: User | null | undefined
+): Promise<boolean> {
+  if (!user || !user.uid) return false;
+  try {
+    const adminDocSnap = await getDoc(doc(db, 'admins', user.uid));
+    if (adminDocSnap.exists()) {
+      return true;
+    }
+  } catch {
+    // Continue to rule-enforced admin probe
+  }
+
+  try {
+    await getDocs(query(collection(db, 'admins'), limit(1)));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 const resolved = resolveFirebaseConfig();
@@ -153,7 +160,6 @@ export function getFirebaseRuntimeStatus(): FirebaseRuntimeStatus {
     projectId: resolved.config.projectId,
     databaseId: '(default)',
     authDomain: resolved.config.authDomain,
-    adminEmail: getAdminEmail(),
     source: resolved.source,
     connectionState,
     connectionError,
@@ -271,7 +277,7 @@ export async function updateAdminProfile(
   user: User,
   input: { displayName: string; photoURL?: string | null }
 ): Promise<User> {
-  if (!isAdminUser(user)) {
+  if (!(await verifyAdminAccess(user))) {
     throw new Error('অ্যাডমিন প্রোফাইল আপডেটের অনুমতি নেই।');
   }
 
@@ -308,7 +314,7 @@ export async function updateAdminPassword(
   user: User,
   input: { currentPassword?: string; newPassword: string }
 ): Promise<{ mode: 'updated' | 'linked'; user: User }> {
-  if (!isAdminUser(user) || !user.email) {
+  if (!user.email || !(await verifyAdminAccess(user))) {
     throw new Error('পাসওয়ার্ড পরিবর্তনের অনুমতি নেই।');
   }
 
@@ -366,7 +372,7 @@ export async function updateAdminPassword(
  * Sends a Firebase password reset email to the verified Super Admin email address.
  */
 export async function sendAdminPasswordResetEmail(user: User): Promise<void> {
-  if (!isAdminUser(user) || !user.email) {
+  if (!user.email || !(await verifyAdminAccess(user))) {
     throw new Error('পাসওয়ার্ড রিসেট ইমেইল পাঠানোর অনুমতি নেই।');
   }
   await sendPasswordResetEmail(auth, user.email);

@@ -86,10 +86,14 @@ import {
 
 type AppView = 'bookshelf' | 'reader';
 
+const HIDDEN_ADMIN_HASH = '#/manage-puthighor';
+
 function isAdminPath(): boolean {
   if (typeof window === 'undefined') return false;
-  const pathname = window.location.pathname;
-  return pathname === '/admin' || pathname.startsWith('/admin/');
+  const hash = window.location.hash.trim().toLowerCase();
+  return (
+    hash === HIDDEN_ADMIN_HASH || hash.startsWith(`${HIDDEN_ADMIN_HASH}/`)
+  );
 }
 
 const INITIAL_AUDIO_SNAPSHOT: AudioSyncSnapshot = {
@@ -139,13 +143,38 @@ export default function App() {
   const porbosInFlightRef = useRef<Map<string, Promise<Porbo[]>>>(new Map());
   const openRequestSeqRef = useRef<number>(0);
 
+  const openSecretAdminStudio = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      if (!isAdminPath()) {
+        window.location.hash = HIDDEN_ADMIN_HASH;
+      }
+    }
+    setIsAdminRoute(true);
+  }, []);
+
   useEffect(() => {
-    const handlePopState = () => {
+    const syncAdminRoute = () => {
       setIsAdminRoute(isAdminPath());
     };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
+    const handleSecretShortcut = (e: KeyboardEvent) => {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.shiftKey &&
+        e.key.toLowerCase() === 'l'
+      ) {
+        e.preventDefault();
+        openSecretAdminStudio();
+      }
+    };
+    window.addEventListener('hashchange', syncAdminRoute);
+    window.addEventListener('popstate', syncAdminRoute);
+    window.addEventListener('keydown', handleSecretShortcut);
+    return () => {
+      window.removeEventListener('hashchange', syncAdminRoute);
+      window.removeEventListener('popstate', syncAdminRoute);
+      window.removeEventListener('keydown', handleSecretShortcut);
+    };
+  }, [openSecretAdminStudio]);
 
   const refreshFirestoreCatalog = useCallback(
     async (options?: { clearPorboCache?: boolean }) => {
@@ -804,7 +833,7 @@ export default function App() {
 
   const handleExitAdmin = useCallback(() => {
     if (typeof window !== 'undefined') {
-      window.history.pushState({}, '', '/');
+      window.history.replaceState({}, '', '/');
     }
     setIsAdminRoute(false);
     setView('bookshelf');
@@ -814,7 +843,7 @@ export default function App() {
   const handleOpenPublishedBookFromAdmin = useCallback(
     (bookId: string, porboId?: string) => {
       if (typeof window !== 'undefined') {
-        window.history.pushState({}, '', '/');
+        window.history.replaceState({}, '', '/');
       }
       setIsAdminRoute(false);
       porbosCacheRef.current.delete(bookId);
@@ -926,6 +955,7 @@ export default function App() {
           onOpenStory={handleOpenStoryFromShelf}
           onToggleMyShelf={handleToggleMyShelf}
           onPrefetchStory={handlePrefetchStory}
+          onSecretAdminTrigger={openSecretAdminStudio}
         />
       ) : (
         <div className="flex min-h-screen md:h-dvh md:overflow-hidden flex-col reader-desk-surface text-[var(--ink-primary)] transition-colors duration-300">
@@ -1091,7 +1121,8 @@ export default function App() {
       {openingStory && (
         <div
           aria-hidden="true"
-          className="animate-cover-backdrop fixed inset-0 z-50 flex items-center justify-center bg-[#120B07]/85 backdrop-blur-sm"
+          onContextMenu={(e) => e.preventDefault()}
+          className="animate-cover-backdrop fixed inset-0 z-50 flex items-center justify-center bg-[#120B07]/85 backdrop-blur-sm select-none"
         >
           <div className="animate-cover-zoom-open relative aspect-[3/4] w-64 sm:w-72 overflow-hidden rounded-r-[6px] rounded-l-[2px] border border-[#E5B869]/40 shadow-2xl">
             <WoodcutPlateArt

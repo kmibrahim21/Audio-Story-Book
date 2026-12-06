@@ -37,7 +37,9 @@ export const IllustrationLightbox: React.FC<IllustrationLightboxProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={page.illustration.caption}
-      className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-[#0F0D0B]/92 p-4 sm:p-6 backdrop-blur-sm"
+      onContextMenu={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
+      className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-[#0F0D0B]/92 p-4 sm:p-6 backdrop-blur-sm select-none"
       onClick={onClose}
     >
       {/* Top Zoom Toolbar */}

@@ -31,19 +31,8 @@ export class ErrorBoundary extends React.Component<
       return this.props.children;
     }
 
-    let friendlyText = this.state.message;
-    try {
-      const parsed = JSON.parse(this.state.message) as {
-        error?: string;
-        operationType?: string;
-        path?: string;
-      };
-      if (parsed.error) {
-        friendlyText = `ডেটাবেস ত্রুটি (${parsed.operationType ?? 'operation'} ${parsed.path ?? ''}): ${parsed.error}`;
-      }
-    } catch {
-      // Plain error message
-    }
+    const friendlyText =
+      'পুঁথিঘর লোড করতে সাময়িক একটি সমস্যা হয়েছে। অনুগ্রহ করে পাতাটি পুনরায় লোড করুন।';
 
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#18100B] p-6 text-[#FAF0DE]">

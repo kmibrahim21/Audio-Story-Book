@@ -171,7 +171,7 @@ export interface AudioSyncCallbacks {
 }
 
 export const NO_BENGALI_VOICE_MESSAGE =
-  'এই ব্রাউজারে বাংলা ভয়েস নেই — দয়া করে অডিও ফাইল আপলোড করুন অথবা Microsoft Edge ব্যবহার করুন';
+  'এই মুহূর্তে এই পর্বের অডিও চালু করা যাচ্ছে না। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।';
 
 function isStrictBengaliVoice(v: SpeechSynthesisVoice): boolean {
   const lang = (v.lang || '').toLowerCase().trim();
@@ -1248,7 +1248,7 @@ export class AudioSyncController {
     this.isBuffering = false;
 
     if (!neuralData || !this.pageAudioEl) {
-      this.backendError = fetchError || 'Edge-TTS backend unavailable';
+      this.backendError = fetchError ? 'audio-unavailable' : null;
       await this.startStrictBengaliBrowserFallback(
         this.activeFlatIndex,
         sessionId

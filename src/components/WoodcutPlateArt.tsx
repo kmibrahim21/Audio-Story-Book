@@ -49,6 +49,8 @@ export const WoodcutPlateArt: React.FC<WoodcutPlateArtProps> = ({
     const resolvedSrc = getOptimizedImageUrl(imageUrl, thumbnailWidth);
     return (
       <div
+        onContextMenu={(e) => e.preventDefault()}
+        onDragStart={(e) => e.preventDefault()}
         className={`relative overflow-hidden select-none ${
           showFrame ? 'border border-[var(--desk-border)] bg-[var(--paper-alt)]' : ''
         } ${className}`}
@@ -56,11 +58,14 @@ export const WoodcutPlateArt: React.FC<WoodcutPlateArtProps> = ({
         <img
           src={resolvedSrc}
           alt={alt}
+          draggable={false}
           referrerPolicy="no-referrer"
           loading={priority ? 'eager' : 'lazy'}
           decoding="async"
+          onContextMenu={(e) => e.preventDefault()}
+          onDragStart={(e) => e.preventDefault()}
           onError={() => setImgFailed(true)}
-          className="h-full w-full object-cover block"
+          className="h-full w-full object-cover block select-none pointer-events-none"
           style={{ filter: 'var(--plate-filter)' }}
         />
       </div>
@@ -69,6 +74,8 @@ export const WoodcutPlateArt: React.FC<WoodcutPlateArtProps> = ({
 
   return (
     <div
+      onContextMenu={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
       className={`relative overflow-hidden select-none ${
         showFrame ? 'border border-[var(--desk-border)] bg-[#F5EFE2]' : ''
       } ${className}`}

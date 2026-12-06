@@ -107,6 +107,7 @@ const CATEGORIES: StoryCategory[] = [
   'ভৌতিক',
   'রূপকথা',
   'ইতিহাস',
+  'আমার উপন্যাস',
 ];
 
 const SPINE_SWATCHES = [

@@ -7,6 +7,7 @@ export const BOOK_CATEGORIES: BookCategory[] = [
   'ভৌতিক',
   'রূপকথা',
   'ইতিহাস',
+  'আমার উপন্যাস',
 ];
 
 export function getTotalStoryDurationSec(story: Story): number {

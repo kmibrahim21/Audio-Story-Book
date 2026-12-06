@@ -21,28 +21,57 @@ import {
 import { SoundEffectsEngine } from './audio/SoundEffectsEngine';
 import { useContentProtection } from './hooks/useContentProtection';
 import { BookshelfHomeView } from './components/BookshelfHomeView';
+import { WoodcutPlateArt } from './components/WoodcutPlateArt';
+import {
+  fetchPublishedBooksShelfSummary,
+  fetchPublishedPorbosForBook,
+  readCachedShelfStories,
+} from './lib/storyRepository';
+import type {
+  BookPage,
+  BookmarkItem,
+  GlossaryTerm,
+  Porbo,
+  ReaderSettings,
+  ReadingProgress,
+  Story,
+} from './types/story';
 
 const LazyAdminPortal = lazy(() =>
   import('./components/AdminCreatorStudio').then((m) => ({
     default: m.AdminCreatorStudio,
   }))
 );
-import { FloatingAudioBar } from './components/FloatingAudioBar';
-import { GlossaryPopover } from './components/GlossaryPopover';
-import { IllustrationLightbox } from './components/IllustrationLightbox';
-import { OpenBookReader } from './components/OpenBookReader';
-import { PorboDrawer } from './components/PorboDrawer';
-import { ReaderSettingsPopover } from './components/ReaderSettingsPopover';
-import { WoodcutPlateArt } from './components/WoodcutPlateArt';
-import { fetchPublishedFirestoreStories } from './lib/storyRepository';
-import type {
-  BookPage,
-  BookmarkItem,
-  GlossaryTerm,
-  ReaderSettings,
-  ReadingProgress,
-  Story,
-} from './types/story';
+const LazyOpenBookReader = lazy(() =>
+  import('./components/OpenBookReader').then((m) => ({
+    default: m.OpenBookReader,
+  }))
+);
+const LazyFloatingAudioBar = lazy(() =>
+  import('./components/FloatingAudioBar').then((m) => ({
+    default: m.FloatingAudioBar,
+  }))
+);
+const LazyPorboDrawer = lazy(() =>
+  import('./components/PorboDrawer').then((m) => ({
+    default: m.PorboDrawer,
+  }))
+);
+const LazyIllustrationLightbox = lazy(() =>
+  import('./components/IllustrationLightbox').then((m) => ({
+    default: m.IllustrationLightbox,
+  }))
+);
+const LazyGlossaryPopover = lazy(() =>
+  import('./components/GlossaryPopover').then((m) => ({
+    default: m.GlossaryPopover,
+  }))
+);
+const LazyReaderSettingsPopover = lazy(() =>
+  import('./components/ReaderSettingsPopover').then((m) => ({
+    default: m.ReaderSettingsPopover,
+  }))
+);
 import { toBengaliDigits } from './utils/bengali';
 import {
   loadAllProgress,
@@ -100,8 +129,15 @@ export default function App() {
     loadMyShelfIds()
   );
 
-  const [firestoreStories, setFirestoreStories] = useState<Story[]>([]);
-  const [catalogLoading, setCatalogLoading] = useState<boolean>(true);
+  const [firestoreStories, setFirestoreStories] = useState<Story[]>(() =>
+    readCachedShelfStories()
+  );
+  const [catalogLoading, setCatalogLoading] = useState<boolean>(
+    () => readCachedShelfStories().length === 0
+  );
+  const porbosCacheRef = useRef<Map<string, Porbo[]>>(new Map());
+  const porbosInFlightRef = useRef<Map<string, Promise<Porbo[]>>>(new Map());
+  const openRequestSeqRef = useRef<number>(0);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -111,20 +147,113 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
-  const refreshFirestoreCatalog = useCallback(async () => {
-    try {
-      const live = await fetchPublishedFirestoreStories();
-      setFirestoreStories(live);
-    } catch (err) {
-      console.warn('[Catalog] Failed to load published books:', err);
-    } finally {
-      setCatalogLoading(false);
-    }
-  }, []);
+  const refreshFirestoreCatalog = useCallback(
+    async (options?: { clearPorboCache?: boolean }) => {
+      if (options?.clearPorboCache) {
+        porbosCacheRef.current.clear();
+        porbosInFlightRef.current.clear();
+      }
+      try {
+        const summaries = await fetchPublishedBooksShelfSummary();
+        setFirestoreStories(
+          summaries.map((story) => {
+            const cachedPorbos = porbosCacheRef.current.get(story.id);
+            if (cachedPorbos) {
+              return {
+                ...story,
+                porbos: cachedPorbos,
+                totalPorbos: Math.max(
+                  story.totalPorbos ?? 0,
+                  cachedPorbos.length
+                ),
+                porbosLoaded: true,
+              };
+            }
+            return story;
+          })
+        );
+      } catch (err) {
+        console.warn('[Catalog] Failed to load published books:', err);
+      } finally {
+        setCatalogLoading(false);
+      }
+    },
+    []
+  );
 
+  // Only fetch the public shelf on non-admin routes
   useEffect(() => {
-    void refreshFirestoreCatalog();
-  }, [refreshFirestoreCatalog]);
+    if (!isAdminRoute) {
+      void refreshFirestoreCatalog();
+    }
+  }, [isAdminRoute, refreshFirestoreCatalog]);
+
+  const ensureStoryPorbosLoaded = useCallback(
+    async (targetStory: Story): Promise<Story> => {
+      if (targetStory.porbosLoaded && targetStory.porbos.length > 0) {
+        return targetStory;
+      }
+
+      const cached = porbosCacheRef.current.get(targetStory.id);
+      if (cached && cached.length > 0) {
+        return {
+          ...targetStory,
+          porbos: cached,
+          totalPorbos: Math.max(targetStory.totalPorbos ?? 0, cached.length),
+          porbosLoaded: true,
+        };
+      }
+
+      let pending = porbosInFlightRef.current.get(targetStory.id);
+      if (!pending) {
+        pending = fetchPublishedPorbosForBook(
+          targetStory.id,
+          targetStory.synopsis
+        )
+          .then((porbos) => {
+            porbosCacheRef.current.set(targetStory.id, porbos);
+            porbosInFlightRef.current.delete(targetStory.id);
+            setFirestoreStories((prev) =>
+              prev.map((s) =>
+                s.id === targetStory.id
+                  ? {
+                      ...s,
+                      porbos,
+                      totalPorbos: Math.max(s.totalPorbos ?? 0, porbos.length),
+                      porbosLoaded: true,
+                    }
+                  : s
+              )
+            );
+            return porbos;
+          })
+          .catch((err) => {
+            porbosInFlightRef.current.delete(targetStory.id);
+            throw err;
+          });
+        porbosInFlightRef.current.set(targetStory.id, pending);
+      }
+
+      const porbos = await pending;
+      return {
+        ...targetStory,
+        porbos,
+        totalPorbos: Math.max(targetStory.totalPorbos ?? 0, porbos.length),
+        porbosLoaded: true,
+      };
+    },
+    []
+  );
+
+  const handlePrefetchStory = useCallback(
+    (story: Story) => {
+      if (story.porbosLoaded || porbosCacheRef.current.has(story.id)) return;
+      void ensureStoryPorbosLoaded(story).catch(() => {
+        // Silent background prefetch failure — will retry on explicit click
+      });
+    },
+    [ensureStoryPorbosLoaded]
+  );
 
   const resolvedStories = firestoreStories;
 
@@ -395,6 +524,7 @@ export default function App() {
   );
 
   // Smooth zoom/open transition from 3D wooden bookshelf into the Open-Book Reader
+  // Lazy-loads the clicked book's porbos in parallel with the 480ms cover animation!
   const handleOpenStoryFromShelf = useCallback(
     (
       targetStory: Story,
@@ -405,29 +535,59 @@ export default function App() {
         sfxRef.current?.playPageFlip(0.95);
       }
 
-      const saved = options?.resume ? allProgress[targetStory.id] : null;
-      const targetPorboId = saved?.porboId ?? targetStory.porbos[0].id;
-      const targetPageIndex = saved?.pageIndex ?? 0;
-      const targetAudioTime = saved?.audioTime;
-
+      const reqSeq = ++openRequestSeqRef.current;
       setOpeningStory(targetStory);
       if (transitionTimerRef.current !== null) {
         window.clearTimeout(transitionTimerRef.current);
+        transitionTimerRef.current = null;
       }
 
-      transitionTimerRef.current = window.setTimeout(() => {
-        transitionTimerRef.current = null;
-        setOpeningStory(null);
-        openPorboForStory(
-          targetStory,
-          targetPorboId,
-          targetPageIndex,
-          targetAudioTime,
-          Boolean(options?.autoPlay)
-        );
-      }, 480);
+      const minAnimationDelay = new Promise<void>((resolve) => {
+        transitionTimerRef.current = window.setTimeout(() => {
+          transitionTimerRef.current = null;
+          resolve();
+        }, 420);
+      });
+
+      void Promise.all([
+        minAnimationDelay,
+        ensureStoryPorbosLoaded(targetStory),
+      ])
+        .then(([, hydratedStory]) => {
+          if (openRequestSeqRef.current !== reqSeq) return;
+          setOpeningStory(null);
+          const firstPorbo = hydratedStory.porbos[0];
+          if (!firstPorbo) {
+            showToast('এই বইয়ের পর্বগুলো এখনো যুক্ত করা হয়নি।');
+            return;
+          }
+          const saved = options?.resume ? allProgress[hydratedStory.id] : null;
+          const targetPorboId = saved?.porboId ?? firstPorbo.id;
+          const targetPageIndex = saved?.pageIndex ?? 0;
+          const targetAudioTime = saved?.audioTime;
+
+          openPorboForStory(
+            hydratedStory,
+            targetPorboId,
+            targetPageIndex,
+            targetAudioTime,
+            Boolean(options?.autoPlay)
+          );
+        })
+        .catch((err) => {
+          if (openRequestSeqRef.current !== reqSeq) return;
+          console.warn('[Reader] Failed to lazy-load book porbos:', err);
+          setOpeningStory(null);
+          showToast('বইয়ের পর্ব লোড করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।');
+        });
     },
-    [allProgress, openPorboForStory, settings.flipSoundEnabled]
+    [
+      allProgress,
+      ensureStoryPorbosLoaded,
+      openPorboForStory,
+      settings.flipSoundEnabled,
+      showToast,
+    ]
   );
 
   const handleToggleMyShelf = useCallback(
@@ -648,7 +808,7 @@ export default function App() {
     }
     setIsAdminRoute(false);
     setView('bookshelf');
-    void refreshFirestoreCatalog();
+    void refreshFirestoreCatalog({ clearPorboCache: true });
   }, [refreshFirestoreCatalog]);
 
   const handleOpenPublishedBookFromAdmin = useCallback(
@@ -657,20 +817,41 @@ export default function App() {
         window.history.pushState({}, '', '/');
       }
       setIsAdminRoute(false);
+      porbosCacheRef.current.delete(bookId);
       const found = resolvedStories.find((s) => s.id === bookId);
       if (found) {
-        openPorboForStory(
-          found,
-          porboId ?? found.porbos[0].id,
-          0,
-          0,
-          false
-        );
+        setOpeningStory(found);
+        void ensureStoryPorbosLoaded({ ...found, porbosLoaded: false, porbos: [] })
+          .then((hydrated) => {
+            setOpeningStory(null);
+            const firstPorbo = hydrated.porbos[0];
+            if (firstPorbo) {
+              openPorboForStory(
+                hydrated,
+                porboId ?? firstPorbo.id,
+                0,
+                0,
+                false
+              );
+            } else {
+              setView('bookshelf');
+            }
+          })
+          .catch(() => {
+            setOpeningStory(null);
+            setView('bookshelf');
+          });
       } else {
         setView('bookshelf');
+        void refreshFirestoreCatalog({ clearPorboCache: true });
       }
     },
-    [resolvedStories, openPorboForStory]
+    [
+      resolvedStories,
+      ensureStoryPorbosLoaded,
+      openPorboForStory,
+      refreshFirestoreCatalog,
+    ]
   );
 
   const handleDevToolsChange = useCallback((isOpen: boolean) => {
@@ -705,7 +886,9 @@ export default function App() {
       >
         <LazyAdminPortal
           onBackToSite={handleExitAdmin}
-          onCatalogUpdated={refreshFirestoreCatalog}
+          onCatalogUpdated={() =>
+            refreshFirestoreCatalog({ clearPorboCache: true })
+          }
           onOpenPublishedBook={handleOpenPublishedBookFromAdmin}
         />
       </Suspense>
@@ -742,6 +925,7 @@ export default function App() {
           myShelfIds={myShelfIds}
           onOpenStory={handleOpenStoryFromShelf}
           onToggleMyShelf={handleToggleMyShelf}
+          onPrefetchStory={handlePrefetchStory}
         />
       ) : (
         <div className="flex min-h-screen md:h-dvh md:overflow-hidden flex-col reader-desk-surface text-[var(--ink-primary)] transition-colors duration-300">
@@ -821,71 +1005,85 @@ export default function App() {
                   <span className="hidden md:inline">সেটিংস</span>
                 </button>
 
-                <ReaderSettingsPopover
-                  isOpen={settingsOpen}
-                  settings={settings}
-                  onClose={() => setSettingsOpen(false)}
-                  onUpdateSettings={updateSettings}
-                />
+                {settingsOpen && (
+                  <Suspense fallback={null}>
+                    <LazyReaderSettingsPopover
+                      isOpen={settingsOpen}
+                      settings={settings}
+                      onClose={() => setSettingsOpen(false)}
+                      onUpdateSettings={updateSettings}
+                    />
+                  </Suspense>
+                )}
               </div>
             </div>
           </header>
 
           {/* Main 3D Open-Book Reading Stage */}
           <main className="flex flex-1 min-h-0 flex-col items-center justify-center pt-4 pb-24 sm:pt-5 sm:pb-24 md:pt-2 md:pb-[78px]">
-            <OpenBookReader
-              story={activeStory}
-              porbo={activePorbo}
-              nextPorbo={nextPorbo}
-              pageIndex={pageIndex}
-              fontScale={settings.fontScale}
-              activeSegmentId={audioState.activeSegmentId}
-              activeSegmentProgress={audioState.activeSegmentProgress}
-              isPlaying={audioState.isPlaying}
-              isBookmarked={isCurrentPageBookmarked}
-              autoAdvanceSeconds={autoAdvanceSeconds}
-              onCancelAutoAdvance={() => setAutoAdvanceSeconds(null)}
-              onGoToPage={handleGoToPage}
-              onNextPorbo={handleNextPorboClick}
-              onBackToShelf={handleBackToBookshelf}
-              onSeekSegment={handleSeekSegment}
-              onToggleBookmark={handleToggleBookmark}
-              onOpenLightbox={(page) => setLightboxPage(page)}
-              onSelectGlossary={(term, rect) =>
-                setGlossarySelection({ term, rect })
+            <Suspense
+              fallback={
+                <div className="flex items-center justify-center py-20 text-sm text-[var(--ink-muted)]">
+                  বই খোলা হচ্ছে...
+                </div>
               }
-            />
+            >
+              <LazyOpenBookReader
+                story={activeStory}
+                porbo={activePorbo}
+                nextPorbo={nextPorbo}
+                pageIndex={pageIndex}
+                fontScale={settings.fontScale}
+                activeSegmentId={audioState.activeSegmentId}
+                activeSegmentProgress={audioState.activeSegmentProgress}
+                isPlaying={audioState.isPlaying}
+                isBookmarked={isCurrentPageBookmarked}
+                autoAdvanceSeconds={autoAdvanceSeconds}
+                onCancelAutoAdvance={() => setAutoAdvanceSeconds(null)}
+                onGoToPage={handleGoToPage}
+                onNextPorbo={handleNextPorboClick}
+                onBackToShelf={handleBackToBookshelf}
+                onSeekSegment={handleSeekSegment}
+                onToggleBookmark={handleToggleBookmark}
+                onOpenLightbox={(page) => setLightboxPage(page)}
+                onSelectGlossary={(term, rect) =>
+                  setGlossarySelection({ term, rect })
+                }
+              />
+            </Suspense>
           </main>
 
           {/* Floating Bottom Audio Player Bar */}
-          <FloatingAudioBar
-            porbo={activePorbo}
-            audioState={audioState}
-            settings={settings}
-            onTogglePlay={() => {
-              sfxRef.current?.unlock();
-              setAutoAdvanceSeconds(null);
-              audioRef.current?.togglePlay();
-            }}
-            onSkip={handleSkipAudio}
-            onSeek={handleScrubAudio}
-            onChangeRate={(rate) => updateSettings({ playbackRate: rate })}
-            onChangeNeuralVoice={(neuralVoice) => {
-              updateSettings({ neuralVoice });
-              showToast(
-                neuralVoice === 'bn-IN-BashkarNeural'
-                  ? 'গল্পকার: ভাস্কর - সাহিত্যিক পুরুষ কণ্ঠ চালু'
-                  : 'গল্পকার: প্রদীপ - গভীর পুরুষ কণ্ঠ চালু'
-              );
-            }}
-            onToggleAutoFlip={() =>
-              updateSettings({ autoFlip: !settings.autoFlip })
-            }
-            onChangeVolume={(volume) => {
-              sfxRef.current?.unlock();
-              updateSettings({ volume });
-            }}
-          />
+          <Suspense fallback={null}>
+            <LazyFloatingAudioBar
+              porbo={activePorbo}
+              audioState={audioState}
+              settings={settings}
+              onTogglePlay={() => {
+                sfxRef.current?.unlock();
+                setAutoAdvanceSeconds(null);
+                audioRef.current?.togglePlay();
+              }}
+              onSkip={handleSkipAudio}
+              onSeek={handleScrubAudio}
+              onChangeRate={(rate) => updateSettings({ playbackRate: rate })}
+              onChangeNeuralVoice={(neuralVoice) => {
+                updateSettings({ neuralVoice });
+                showToast(
+                  neuralVoice === 'bn-IN-BashkarNeural'
+                    ? 'গল্পকার: ভাস্কর - সাহিত্যিক পুরুষ কণ্ঠ চালু'
+                    : 'গল্পকার: প্রদীপ - গভীর পুরুষ কণ্ঠ চালু'
+                );
+              }}
+              onToggleAutoFlip={() =>
+                updateSettings({ autoFlip: !settings.autoFlip })
+              }
+              onChangeVolume={(volume) => {
+                sfxRef.current?.unlock();
+                updateSettings({ volume });
+              }}
+            />
+          </Suspense>
         </div>
       )}
 
@@ -901,6 +1099,8 @@ export default function App() {
               sceneId={openingStory.coverFallbackScene}
               alt=""
               showFrame={false}
+              thumbnailWidth={480}
+              priority
               className="h-full w-full"
             />
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#120C08]/95 via-[#120C08]/65 to-transparent p-5 text-[#FAF0DE]">
@@ -914,34 +1114,44 @@ export default function App() {
       )}
 
       {/* Porbo & Bookmarks Slide-Over Drawer */}
-      {activeStory && activePorbo && (
-        <PorboDrawer
-          isOpen={drawerOpen}
-          initialTab={drawerTab}
-          story={activeStory}
-          activePorboId={activePorbo.id}
-          progress={activeStoryProgress}
-          bookmarks={bookmarks}
-          onClose={() => setDrawerOpen(false)}
-          onSelectPorbo={(pId, pIdx = 0) =>
-            openPorboForStory(activeStory, pId, pIdx)
-          }
-          onRemoveBookmark={handleRemoveBookmark}
-        />
+      {drawerOpen && activeStory && activePorbo && (
+        <Suspense fallback={null}>
+          <LazyPorboDrawer
+            isOpen={drawerOpen}
+            initialTab={drawerTab}
+            story={activeStory}
+            activePorboId={activePorbo.id}
+            progress={activeStoryProgress}
+            bookmarks={bookmarks}
+            onClose={() => setDrawerOpen(false)}
+            onSelectPorbo={(pId, pIdx = 0) =>
+              openPorboForStory(activeStory, pId, pIdx)
+            }
+            onRemoveBookmark={handleRemoveBookmark}
+          />
+        </Suspense>
       )}
 
       {/* High-Resolution Illustration Zoom Lightbox */}
-      <IllustrationLightbox
-        page={lightboxPage}
-        onClose={() => setLightboxPage(null)}
-      />
+      {lightboxPage && (
+        <Suspense fallback={null}>
+          <LazyIllustrationLightbox
+            page={lightboxPage}
+            onClose={() => setLightboxPage(null)}
+          />
+        </Suspense>
+      )}
 
       {/* Regional Glossary Tooltip Popover */}
-      <GlossaryPopover
-        term={glossarySelection?.term ?? null}
-        anchorRect={glossarySelection?.rect ?? null}
-        onClose={() => setGlossarySelection(null)}
-      />
+      {glossarySelection && (
+        <Suspense fallback={null}>
+          <LazyGlossaryPopover
+            term={glossarySelection.term}
+            anchorRect={glossarySelection.rect}
+            onClose={() => setGlossarySelection(null)}
+          />
+        </Suspense>
+      )}
 
       {/* Subtle Bengali Micro-Toast */}
       {toastMessage && (

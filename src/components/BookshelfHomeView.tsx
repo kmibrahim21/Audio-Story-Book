@@ -1,9 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   BookOpen,
   Headphones,
-  Loader2,
   Play,
   Search,
   X,
@@ -19,6 +18,9 @@ import { WoodcutPlateArt } from './WoodcutPlateArt';
 
 type ShelfNavTab = 'home' | 'library' | 'my_shelf';
 
+const INITIAL_VISIBLE_ROWS = 2;
+const ROWS_INCREMENT = 2;
+
 interface BookshelfHomeViewProps {
   stories: Story[];
   isLoading?: boolean;
@@ -26,6 +28,7 @@ interface BookshelfHomeViewProps {
   myShelfIds: string[];
   onOpenStory: (story: Story, options?: { autoPlay?: boolean; resume?: boolean }) => void;
   onToggleMyShelf: (storyId: string) => void;
+  onPrefetchStory?: (story: Story) => void;
 }
 
 function useShelfColumns(): number {
@@ -56,10 +59,15 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
   myShelfIds,
   onOpenStory,
   onToggleMyShelf,
+  onPrefetchStory,
 }) => {
   const [navTab, setNavTab] = useState<ShelfNavTab>('home');
   const [activeCategory, setActiveCategory] = useState<BookCategory>('সব');
   const [searchQuery, setSearchQuery] = useState('');
+  const [visibleRowCount, setVisibleRowCount] = useState<number>(
+    INITIAL_VISIBLE_ROWS
+  );
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   const shelfCols = useShelfColumns();
 
   // Most recently read story for quick Resume bar on Home
@@ -71,7 +79,9 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
       const found = stories.find((s) => s.id === prog.storyId);
       if (found) {
         const porbo =
-          found.porbos.find((p) => p.id === prog.porboId) ?? found.porbos[0];
+          found.porbos.find((p) => p.id === prog.porboId) ??
+          found.porbos[0] ??
+          null;
         return { story: found, progress: prog, porbo };
       }
     }
@@ -112,6 +122,37 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
     }
     return rows;
   }, [filteredStories, shelfCols]);
+
+  // Reset visible rows when filter/search/tab changes so rendering stays lightweight
+  useEffect(() => {
+    setVisibleRowCount(INITIAL_VISIBLE_ROWS);
+  }, [navTab, activeCategory, searchQuery, shelfCols]);
+
+  const hasMoreRows = visibleRowCount < shelfRows.length;
+  const renderedShelfRows = useMemo(
+    () => shelfRows.slice(0, visibleRowCount),
+    [shelfRows, visibleRowCount]
+  );
+
+  // Lazy-mount remaining wooden shelf rows smoothly as the visitor scrolls down
+  useEffect(() => {
+    if (!hasMoreRows) return;
+    const node = loadMoreSentinelRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleRowCount((prev) =>
+            Math.min(shelfRows.length, prev + ROWS_INCREMENT)
+          );
+        }
+      },
+      { rootMargin: '280px 0px' }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMoreRows, shelfRows.length]);
 
   return (
     <div className="walnut-room-bg min-h-screen text-[#F5EAD8] flex flex-col">
@@ -211,6 +252,8 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                   sceneId={recentStoryEntry.story.coverFallbackScene}
                   alt={recentStoryEntry.story.title}
                   showFrame={false}
+                  thumbnailWidth={140}
+                  priority
                   className="h-full w-full"
                 />
               </div>
@@ -222,9 +265,19 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                   {recentStoryEntry.story.title}
                 </p>
                 <p className="text-xs text-[#C7B194] truncate">
-                  পর্ব {toBengaliDigits(recentStoryEntry.porbo.number)}:{' '}
-                  {recentStoryEntry.porbo.title} · পৃষ্ঠা{' '}
-                  {toBengaliDigits(recentStoryEntry.progress.pageIndex + 1)}
+                  {recentStoryEntry.porbo ? (
+                    <>
+                      পর্ব {toBengaliDigits(recentStoryEntry.porbo.number)}:{' '}
+                      {recentStoryEntry.porbo.title} · পৃষ্ঠা{' '}
+                      {toBengaliDigits(recentStoryEntry.progress.pageIndex + 1)}
+                    </>
+                  ) : (
+                    <>
+                      পৃষ্ঠা{' '}
+                      {toBengaliDigits(recentStoryEntry.progress.pageIndex + 1)}{' '}
+                      থেকে পড়া চালিয়ে যান
+                    </>
+                  )}
                 </p>
               </div>
             </div>
@@ -309,14 +362,40 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
           className="bookcase-frame rounded-[10px] overflow-hidden"
         >
           {isLoading && stories.length === 0 ? (
-            <div className="wood-shelf-bay flex flex-col items-center justify-center px-6 py-24 text-center">
-              <Loader2
-                className="h-8 w-8 animate-spin text-[#E6B866]"
-                aria-hidden="true"
-              />
-              <p className="font-literary mt-3 text-base font-semibold text-[#F5EAD8]">
-                বইয়ের তাক লোড হচ্ছে...
-              </p>
+            <div className="relative" aria-busy="true" aria-label="বইয়ের তাক লোড হচ্ছে">
+              <div className="wood-shelf-bay px-4 pt-9 pb-0 sm:px-8 sm:pt-11">
+                <div
+                  className="relative z-10 grid items-end gap-x-5 gap-y-6 sm:gap-x-7 md:gap-x-8"
+                  style={{
+                    gridTemplateColumns: `repeat(${shelfCols}, minmax(0, 1fr))`,
+                  }}
+                >
+                  {Array.from({ length: shelfCols }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      className="mx-auto w-full max-w-[228px] pb-[2px]"
+                    >
+                      <div className="flex aspect-[3/4.25] w-full animate-pulse rounded-r-[5px] rounded-l-[3px] border border-[#E5B869]/15 bg-[#261810]/85 shadow-lg">
+                        <div className="w-[13px] shrink-0 rounded-l-[3px] bg-[#362216]" />
+                        <div className="flex flex-1 flex-col justify-between p-3">
+                          <div className="flex justify-between">
+                            <span className="h-4 w-12 rounded-[3px] bg-[#3A2619]" />
+                            <span className="h-5 w-5 rounded-full bg-[#3A2619]" />
+                          </div>
+                          <div className="space-y-2">
+                            <span className="block h-2.5 w-1/2 rounded bg-[#3A2619]" />
+                            <span className="block h-4 w-4/5 rounded bg-[#462F20]" />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div aria-hidden="true" className="relative z-20">
+                <div className="wood-shelf-deck" />
+                <div className="wood-shelf-lip" />
+              </div>
             </div>
           ) : stories.length === 0 ? (
             <div className="wood-shelf-bay flex flex-col items-center justify-center px-6 py-24 text-center">
@@ -356,87 +435,126 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
               </button>
             </div>
           ) : (
-            shelfRows.map((rowStories, rowIdx) => (
-              <div key={rowIdx} className="relative">
-                {/* Recessed Walnut Cubby Bay with Top Warm Spotlights */}
-                <div className="wood-shelf-bay px-4 pt-9 pb-0 sm:px-8 sm:pt-11">
-                  {/* Recessed Ceiling Spotlight Lamps */}
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-10 top-0 flex items-start justify-around"
-                  >
-                    {Array.from({ length: Math.min(4, shelfCols) }).map(
-                      (_, lampIdx) => (
-                        <div
-                          key={lampIdx}
-                          className="flex flex-col items-center"
-                        >
-                          <span className="h-[5px] w-12 rounded-b-full bg-gradient-to-b from-[#FFE6B3] to-[#D49B42]/70 shadow-[0_4px_20px_6px_rgba(255,212,135,0.42)]" />
-                        </div>
-                      )
-                    )}
-                  </div>
+            <>
+              {renderedShelfRows.map((rowStories, rowIdx) => (
+                <div key={rowIdx} className="relative">
+                  {/* Recessed Walnut Cubby Bay with Top Warm Spotlights */}
+                  <div className="wood-shelf-bay px-4 pt-9 pb-0 sm:px-8 sm:pt-11">
+                    {/* Recessed Ceiling Spotlight Lamps */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-10 top-0 flex items-start justify-around"
+                    >
+                      {Array.from({ length: Math.min(4, shelfCols) }).map(
+                        (_, lampIdx) => (
+                          <div
+                            key={lampIdx}
+                            className="flex flex-col items-center"
+                          >
+                            <span className="h-[5px] w-12 rounded-b-full bg-gradient-to-b from-[#FFE6B3] to-[#D49B42]/70 shadow-[0_4px_20px_6px_rgba(255,212,135,0.42)]" />
+                          </div>
+                        )
+                      )}
+                    </div>
 
-                  {/* Row of 3D Hardcover Books Standing Directly on Shelf */}
-                  <div
-                    className="relative z-10 grid items-end gap-x-5 gap-y-6 sm:gap-x-7 md:gap-x-8"
-                    style={{
-                      gridTemplateColumns: `repeat(${shelfCols}, minmax(0, 1fr))`,
-                    }}
-                  >
-                    {rowStories.map((story) => {
-                      const prog = allProgress[story.id];
-                      const isPinned = myShelfIds.includes(story.id);
-                      const completedPct = prog
-                        ? Math.min(
-                            100,
-                            Math.round(
-                              (((prog.completedPorboIds.length || 0) +
-                                (prog.pageIndex + 1) /
-                                  Math.max(
+                    {/* Row of 3D Hardcover Books Standing Directly on Shelf */}
+                    <div
+                      className="relative z-10 grid items-end gap-x-5 gap-y-6 sm:gap-x-7 md:gap-x-8"
+                      style={{
+                        gridTemplateColumns: `repeat(${shelfCols}, minmax(0, 1fr))`,
+                      }}
+                    >
+                      {rowStories.map((story) => {
+                        const prog = allProgress[story.id];
+                        const isPinned = myShelfIds.includes(story.id);
+                        const totalPorbosCount = Math.max(
+                          1,
+                          story.totalPorbos ?? story.porbos.length
+                        );
+                        const activeProgPorbo = prog
+                          ? (story.porbos.find((p) => p.id === prog.porboId) ??
+                            story.porbos[0])
+                          : undefined;
+                        const estimatedPages = Math.max(
+                          1,
+                          activeProgPorbo?.pages.length ?? 6
+                        );
+                        const completedPct = prog
+                          ? Math.min(
+                              100,
+                              Math.round(
+                                (((prog.completedPorboIds.length || 0) +
+                                  Math.min(
                                     1,
-                                    (
-                                      story.porbos.find(
-                                        (p) => p.id === prog.porboId
-                                      ) ?? story.porbos[0]
-                                    ).pages.length
+                                    (prog.pageIndex + 1) / estimatedPages
                                   )) /
-                                Math.max(1, story.porbos.length)) *
-                                100
+                                  totalPorbosCount) *
+                                  100
+                              )
                             )
-                          )
-                        : 0;
+                          : 0;
 
-                      return (
-                        <HardcoverShelfBook
-                          key={story.id}
-                          story={story}
-                          isPinned={isPinned}
-                          progressPct={completedPct}
-                          hasProgress={Boolean(prog)}
-                          onOpen={() =>
-                            onOpenStory(story, { resume: Boolean(prog) })
-                          }
-                          onListen={() =>
-                            onOpenStory(story, {
-                              resume: Boolean(prog),
-                              autoPlay: true,
-                            })
-                          }
-                          onTogglePin={() => onToggleMyShelf(story.id)}
-                        />
-                      );
-                    })}
+                        return (
+                          <HardcoverShelfBook
+                            key={story.id}
+                            story={story}
+                            isPinned={isPinned}
+                            progressPct={completedPct}
+                            hasProgress={Boolean(prog)}
+                            priorityImage={rowIdx === 0}
+                            onPrefetch={() => onPrefetchStory?.(story)}
+                            onOpen={() =>
+                              onOpenStory(story, { resume: Boolean(prog) })
+                            }
+                            onListen={() =>
+                              onOpenStory(story, {
+                                resume: Boolean(prog),
+                                autoPlay: true,
+                              })
+                            }
+                            onTogglePin={() => onToggleMyShelf(story.id)}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Realistic 3D Oak/Walnut Shelf Plank (Top Deck + Front Beveled Lip) */}
+                  <div aria-hidden="true" className="relative z-20">
+                    <div className="wood-shelf-deck" />
+                    <div className="wood-shelf-lip" />
                   </div>
                 </div>
+              ))}
 
-                {/* Realistic 3D Oak/Walnut Shelf Plank (Top Deck + Front Beveled Lip) */}
-                <div aria-hidden="true" className="relative z-20">
-                  <div className="wood-shelf-deck" />
-                  <div className="wood-shelf-lip" />
+              {/* IntersectionObserver sentinel for lazy-loading additional shelf rows */}
+              {hasMoreRows && (
+                <div
+                  ref={loadMoreSentinelRef}
+                  className="wood-shelf-bay flex items-center justify-center py-6"
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setVisibleRowCount((prev) =>
+                        Math.min(shelfRows.length, prev + ROWS_INCREMENT)
+                      )
+                    }
+                    className="rounded-full border border-[#E5B869]/35 bg-[#2A1A10]/90 px-5 py-2 text-xs font-medium text-[#F3C978] hover:border-[#E5B869] hover:bg-[#382315] transition-colors cursor-pointer"
+                  >
+                    আরো বই দেখুন (
+                    {toBengaliDigits(
+                      filteredStories.length -
+                        renderedShelfRows.reduce(
+                          (acc, row) => acc + row.length,
+                          0
+                        )
+                    )}
+                    টি বাকি)
+                  </button>
                 </div>
-              </div>
-            ))
+              )}
+            </>
           )}
         </section>
       </main>
@@ -449,6 +567,8 @@ interface HardcoverShelfBookProps {
   isPinned: boolean;
   progressPct: number;
   hasProgress: boolean;
+  priorityImage?: boolean;
+  onPrefetch?: () => void;
   onOpen: () => void;
   onListen: () => void;
   onTogglePin: () => void;
@@ -459,12 +579,19 @@ const HardcoverShelfBook: React.FC<HardcoverShelfBookProps> = ({
   isPinned,
   progressPct,
   hasProgress,
+  priorityImage = false,
+  onPrefetch,
   onOpen,
   onListen,
   onTogglePin,
 }) => {
+  const porboCount = story.totalPorbos ?? story.porbos.length;
+
   return (
-    <div className="hardcover-3d-stage group relative mx-auto w-full max-w-[228px] pb-[2px]">
+    <div
+      onMouseEnter={onPrefetch}
+      className="hardcover-3d-stage group relative mx-auto w-full max-w-[228px] pb-[2px]"
+    >
       {/* Contact shadow directly on the wooden deck */}
       <div
         aria-hidden="true"
@@ -485,6 +612,7 @@ const HardcoverShelfBook: React.FC<HardcoverShelfBookProps> = ({
       <div
         role="button"
         tabIndex={0}
+        onFocus={onPrefetch}
         onClick={onOpen}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
@@ -492,7 +620,7 @@ const HardcoverShelfBook: React.FC<HardcoverShelfBookProps> = ({
             onOpen();
           }
         }}
-        aria-label={`${story.title} — ${toBengaliDigits(story.porbos.length)} পর্বের অডিও বই খুলুন`}
+        aria-label={`${story.title} — ${toBengaliDigits(porboCount)} পর্বের অডিও বই খুলুন`}
         className="hardcover-3d-book relative z-10 flex aspect-[3/4.25] w-full cursor-pointer rounded-r-[5px] rounded-l-[3px] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#E5B869]"
       >
         {/* Left 3D Hardcover Cloth/Leather Spine */}
@@ -517,6 +645,8 @@ const HardcoverShelfBook: React.FC<HardcoverShelfBookProps> = ({
             sceneId={story.coverFallbackScene}
             alt={story.title}
             showFrame={false}
+            thumbnailWidth={420}
+            priority={priorityImage}
             className="h-full w-full"
           />
 
@@ -529,7 +659,7 @@ const HardcoverShelfBook: React.FC<HardcoverShelfBookProps> = ({
           {/* Top Bar on Book Cover: Porbo Count + Audio Headphone Badge + Pin */}
           <div className="absolute inset-x-2 top-2 z-20 flex items-center justify-between gap-1">
             <span className="rounded-[3px] border border-[#F3D28B]/35 bg-[#19110B]/82 px-2 py-0.5 text-[10.5px] font-semibold text-[#F6D794] backdrop-blur-xs tabular-nums">
-              {toBengaliDigits(story.porbos.length)} পর্ব
+              {toBengaliDigits(porboCount)} পর্ব
             </span>
 
             <div className="flex items-center gap-1">

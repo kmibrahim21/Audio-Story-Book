@@ -36,6 +36,7 @@ const ALLOWED_CATEGORIES: StoryCategory[] = [
   'ভৌতিক',
   'রূপকথা',
   'ইতিহাস',
+  'আমার উপন্যাস',
 ];
 
 const DEFAULT_FALLBACK_SCENES: WoodcutSceneId[] = [
@@ -431,14 +432,247 @@ function mapBookAndPorbosToStory(
     coverFallbackScene: book.coverFallbackScene ?? 'compass_chart',
     spineColor: book.spineColor || '#4B2818',
     ribbonColor: book.ribbonColor || '#B5382B',
+    totalPorbos: Math.max(book.totalPorbos || 0, porbos.length),
+    porbosLoaded: true,
     porbos,
     glossary: {},
   };
 }
 
+const SHELF_CACHE_KEY = 'puthighor_published_shelf_v1';
+
+function parseBookSnapshot(
+  id: string,
+  d: Record<string, unknown>
+): FirestoreBookDoc {
+  return {
+    id,
+    title: typeof d.title === 'string' ? d.title : 'শিরোনামহীন বই',
+    subtitle: typeof d.subtitle === 'string' ? d.subtitle : '',
+    author: typeof d.author === 'string' ? d.author : 'অজ্ঞাত লেখক',
+    illustrator: typeof d.illustrator === 'string' ? d.illustrator : '',
+    category: normalizeCategory(d.category),
+    coverUrl: typeof d.coverUrl === 'string' ? d.coverUrl : '',
+    coverFallbackScene:
+      typeof d.coverFallbackScene === 'string'
+        ? (d.coverFallbackScene as WoodcutSceneId)
+        : undefined,
+    description: typeof d.description === 'string' ? d.description : '',
+    spineColor: typeof d.spineColor === 'string' ? d.spineColor : '#4B2818',
+    ribbonColor: typeof d.ribbonColor === 'string' ? d.ribbonColor : '#B5382B',
+    totalPorbos: typeof d.totalPorbos === 'number' ? d.totalPorbos : 0,
+    published: d.published !== false,
+    createdBy: typeof d.createdBy === 'string' ? d.createdBy : '',
+  };
+}
+
+function mapBookDocToShelfStory(book: FirestoreBookDoc): Story {
+  return {
+    id: book.id,
+    title: book.title,
+    subtitle: book.subtitle || `${book.category} ধারাবাহিক`,
+    author: book.author,
+    illustrator: book.illustrator || 'পুঁথিঘর স্টুডিও',
+    genre: `${book.category} • অডিওবুক`,
+    categories: [book.category],
+    editionYear: 'লাইভ সংস্করণ',
+    synopsis: book.description,
+    coverImage: book.coverUrl || '',
+    coverFallbackScene: book.coverFallbackScene ?? 'compass_chart',
+    spineColor: book.spineColor || '#4B2818',
+    ribbonColor: book.ribbonColor || '#B5382B',
+    totalPorbos: Math.max(1, book.totalPorbos || 0),
+    porbosLoaded: false,
+    porbos: [],
+    glossary: {},
+  };
+}
+
+function mapPorboDocsToPorbos(
+  bookId: string,
+  fallbackDescription: string,
+  porboDocs: FirestorePorboDoc[]
+): Porbo[] {
+  const sortedPorbos = [...porboDocs].sort(
+    (a, b) => a.porboNumber - b.porboNumber
+  );
+
+  if (sortedPorbos.length === 0) {
+    return [
+      {
+        id: `${bookId}-porbo-1`,
+        number: 1,
+        title: 'ভূমিকা ও প্রথম অধ্যায়',
+        subtitle: 'পর্ব ১',
+        summary: fallbackDescription || 'নতুন প্রকাশিত গল্প',
+        totalDurationSec: 12,
+        pages: normalizePages([], `${bookId}-porbo-1`),
+      },
+    ];
+  }
+
+  return sortedPorbos.map((p) => {
+    const normalizedPages = normalizePages(p.pages, p.id);
+    const timings = p.sentenceTimings;
+    const computedDuration =
+      p.audioDuration > 0
+        ? p.audioDuration
+        : timings && timings.length > 0
+          ? timings[timings.length - 1].end
+          : Math.max(
+              10,
+              normalizedPages[normalizedPages.length - 1]?.segments[
+                normalizedPages[normalizedPages.length - 1].segments.length - 1
+              ]?.endTime ?? 30
+            );
+
+    const pages =
+      timings && timings.length > 0
+        ? applySentenceTimingsToPages(normalizedPages, timings)
+        : p.audioUrl && computedDuration > 0
+          ? recalculatePageTimestampsForDuration(
+              normalizedPages,
+              computedDuration
+            )
+          : normalizedPages;
+
+    return {
+      id: p.id,
+      number: p.porboNumber,
+      title: p.title,
+      subtitle: p.subtitle || `পর্ব ${toBengaliDigits(p.porboNumber)}`,
+      summary: p.summary || fallbackDescription,
+      audioUrl: p.audioUrl || undefined,
+      totalDurationSec: Number(computedDuration.toFixed(2)),
+      pages,
+      ...(timings && timings.length > 0 ? { sentenceTimings: timings } : {}),
+      ...(p.deevoxSettings ? { deevoxSettings: p.deevoxSettings } : {}),
+    };
+  });
+}
+
 /**
- * Public catalog loader: reads books and their porbos from Firestore (`books` & `books/{bookId}/porbos`).
- * Works seamlessly whether docs include `published: true` or were created manually in Firebase Console.
+ * Reads the lightweight cached bookshelf summaries from localStorage so returning visitors
+ * see the shelf immediately without waiting for network round-trips.
+ */
+export function readCachedShelfStories(): Story[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(SHELF_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is Story =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof (item as Story).id === 'string' &&
+          typeof (item as Story).title === 'string'
+      )
+      .map((s) => ({
+        ...s,
+        porbos: [],
+        porbosLoaded: false,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export function writeCachedShelfStories(stories: Story[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const lightweight = stories.map((s) => ({
+      ...s,
+      porbos: [],
+      porbosLoaded: false,
+    }));
+    window.localStorage.setItem(SHELF_CACHE_KEY, JSON.stringify(lightweight));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+/**
+ * Fast single-query public bookshelf loader: reads ONLY `/books` summaries (zero subcollection N+1 reads).
+ * Episodes (`porbos`) are lazy-loaded per book on demand when a reader opens or hovers a book.
+ */
+export async function fetchPublishedBooksShelfSummary(): Promise<Story[]> {
+  if (!isFirebaseConfigured) return [];
+
+  const booksPath = 'books';
+  let bookSnapshots;
+  try {
+    const publishedBooksQuery = query(
+      collection(db, booksPath),
+      where('published', '==', true)
+    );
+    bookSnapshots = await getDocs(publishedBooksQuery);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, booksPath);
+  }
+
+  const stories: Story[] = [];
+  for (const docSnap of bookSnapshots.docs) {
+    const d = docSnap.data() as Record<string, unknown>;
+    if (d.published !== true) continue;
+    const bookDoc = parseBookSnapshot(docSnap.id, d);
+    stories.push(mapBookDocToShelfStory(bookDoc));
+  }
+
+  writeCachedShelfStories(stories);
+  return stories;
+}
+
+/**
+ * Lazy-loads published episodes (`porbos`), pages, and exact sentence timings for a single book.
+ */
+export async function fetchPublishedPorbosForBook(
+  bookId: string,
+  fallbackDescription = ''
+): Promise<Porbo[]> {
+  if (!isFirebaseConfigured || !bookId) return [];
+
+  const porbosPath = `books/${bookId}/porbos`;
+  let porboSnapshots;
+  try {
+    porboSnapshots = await getDocs(collection(db, porbosPath));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, porbosPath);
+  }
+
+  const porboDocs: FirestorePorboDoc[] = porboSnapshots.docs
+    .filter((pSnap) => pSnap.data().published !== false)
+    .map((pSnap) => {
+      const pd = pSnap.data();
+      return {
+        id: pSnap.id,
+        bookId,
+        porboNumber:
+          typeof pd.porboNumber === 'number' ? pd.porboNumber : 1,
+        title: typeof pd.title === 'string' ? pd.title : 'পর্ব',
+        subtitle: typeof pd.subtitle === 'string' ? pd.subtitle : '',
+        summary: typeof pd.summary === 'string' ? pd.summary : '',
+        audioUrl:
+          typeof pd.audioUrl === 'string' && pd.audioUrl.trim().length > 0
+            ? 'protected://stream'
+            : '',
+        audioDuration:
+          typeof pd.audioDuration === 'number' ? pd.audioDuration : 0,
+        pages: normalizePages(pd.pages, pSnap.id),
+        sentenceTimings: normalizeSentenceTimings(pd.sentenceTimings),
+        deevoxSettings: normalizeDeeVoxSettings(pd.deevoxSettings),
+        published: pd.published !== false,
+        createdBy: typeof pd.createdBy === 'string' ? pd.createdBy : '',
+      };
+    });
+
+  return mapPorboDocsToPorbos(bookId, fallbackDescription, porboDocs);
+}
+
+/**
+ * Full catalog loader (kept for backward compatibility; loads subcollections in parallel).
  */
 export async function fetchPublishedFirestoreStories(): Promise<Story[]> {
   if (!isFirebaseConfigured) return [];
@@ -455,69 +689,28 @@ export async function fetchPublishedFirestoreStories(): Promise<Story[]> {
     handleFirestoreError(error, OperationType.LIST, booksPath);
   }
 
-  const stories: Story[] = [];
+  const validDocs = bookSnapshots.docs.filter(
+    (docSnap) => docSnap.data().published === true
+  );
 
-  for (const docSnap of bookSnapshots.docs) {
-    const d = docSnap.data();
-    // Strictly skip drafts on the public bookshelf
-    if (d.published !== true) continue;
-
-    const bookDoc: FirestoreBookDoc = {
-      id: docSnap.id,
-      title: typeof d.title === 'string' ? d.title : 'শিরোনামহীন বই',
-      subtitle: typeof d.subtitle === 'string' ? d.subtitle : '',
-      author: typeof d.author === 'string' ? d.author : 'অজ্ঞাত লেখক',
-      illustrator: typeof d.illustrator === 'string' ? d.illustrator : '',
-      category: normalizeCategory(d.category),
-      coverUrl: typeof d.coverUrl === 'string' ? d.coverUrl : '',
-      coverFallbackScene:
-        typeof d.coverFallbackScene === 'string'
-          ? (d.coverFallbackScene as WoodcutSceneId)
-          : undefined,
-      description: typeof d.description === 'string' ? d.description : '',
-      spineColor: typeof d.spineColor === 'string' ? d.spineColor : '#4B2818',
-      ribbonColor: typeof d.ribbonColor === 'string' ? d.ribbonColor : '#B5382B',
-      totalPorbos: typeof d.totalPorbos === 'number' ? d.totalPorbos : 0,
-      published: d.published !== false,
-      createdBy: typeof d.createdBy === 'string' ? d.createdBy : '',
-    };
-
-    const porbosPath = `books/${docSnap.id}/porbos`;
-    let porboSnapshots;
-    try {
-      porboSnapshots = await getDocs(collection(db, porbosPath));
-    } catch (error) {
-      handleFirestoreError(error, OperationType.LIST, porbosPath);
-    }
-
-    const porbos: FirestorePorboDoc[] = porboSnapshots.docs
-      .filter((pSnap) => pSnap.data().published !== false)
-      .map((pSnap) => {
-        const pd = pSnap.data();
-        return {
-          id: pSnap.id,
-          bookId: docSnap.id,
-          porboNumber:
-            typeof pd.porboNumber === 'number' ? pd.porboNumber : 1,
-          title: typeof pd.title === 'string' ? pd.title : 'পর্ব',
-          subtitle: typeof pd.subtitle === 'string' ? pd.subtitle : '',
-          summary: typeof pd.summary === 'string' ? pd.summary : '',
-          audioUrl:
-            typeof pd.audioUrl === 'string' && pd.audioUrl.trim().length > 0
-              ? 'protected://stream'
-              : '',
-          audioDuration:
-            typeof pd.audioDuration === 'number' ? pd.audioDuration : 0,
-          pages: normalizePages(pd.pages, pSnap.id),
-          sentenceTimings: normalizeSentenceTimings(pd.sentenceTimings),
-          deevoxSettings: normalizeDeeVoxSettings(pd.deevoxSettings),
-          published: pd.published !== false,
-          createdBy: typeof pd.createdBy === 'string' ? pd.createdBy : '',
-        };
-      });
-
-    stories.push(mapBookAndPorbosToStory(bookDoc, porbos));
-  }
+  const stories = await Promise.all(
+    validDocs.map(async (docSnap) => {
+      const bookDoc = parseBookSnapshot(
+        docSnap.id,
+        docSnap.data() as Record<string, unknown>
+      );
+      const porbos = await fetchPublishedPorbosForBook(
+        docSnap.id,
+        bookDoc.description
+      );
+      return {
+        ...mapBookDocToShelfStory(bookDoc),
+        totalPorbos: Math.max(bookDoc.totalPorbos || 0, porbos.length),
+        porbosLoaded: true,
+        porbos,
+      };
+    })
+  );
 
   return stories;
 }

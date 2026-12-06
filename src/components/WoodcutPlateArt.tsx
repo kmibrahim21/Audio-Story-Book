@@ -7,6 +7,26 @@ interface WoodcutPlateArtProps {
   alt: string;
   className?: string;
   showFrame?: boolean;
+  /** Optional target width (px) to request a lightweight Cloudinary thumbnail for shelf covers */
+  thumbnailWidth?: number;
+  /** Load above-the-fold images eagerly; all others lazy-load natively */
+  priority?: boolean;
+}
+
+function getOptimizedImageUrl(url: string, thumbnailWidth?: number): string {
+  if (!thumbnailWidth || thumbnailWidth <= 0) return url;
+  if (!url.includes('res.cloudinary.com/') || !url.includes('/image/upload/')) {
+    return url;
+  }
+  const marker = '/image/upload/';
+  const idx = url.indexOf(marker);
+  if (idx === -1) return url;
+  const after = url.slice(idx + marker.length);
+  // Avoid duplicating transforms if already present
+  if (/^(f_auto|q_auto|w_\d+|c_)/.test(after)) {
+    return url;
+  }
+  return `${url.slice(0, idx + marker.length)}f_auto,q_auto,w_${Math.round(thumbnailWidth)},c_limit/${after}`;
 }
 
 /**
@@ -20,10 +40,13 @@ export const WoodcutPlateArt: React.FC<WoodcutPlateArtProps> = ({
   alt,
   className = '',
   showFrame = true,
+  thumbnailWidth,
+  priority = false,
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
 
   if (imageUrl && !imgFailed) {
+    const resolvedSrc = getOptimizedImageUrl(imageUrl, thumbnailWidth);
     return (
       <div
         className={`relative overflow-hidden select-none ${
@@ -31,10 +54,11 @@ export const WoodcutPlateArt: React.FC<WoodcutPlateArtProps> = ({
         } ${className}`}
       >
         <img
-          src={imageUrl}
+          src={resolvedSrc}
           alt={alt}
           referrerPolicy="no-referrer"
-          loading="lazy"
+          loading={priority ? 'eager' : 'lazy'}
+          decoding="async"
           onError={() => setImgFailed(true)}
           className="h-full w-full object-cover block"
           style={{ filter: 'var(--plate-filter)' }}

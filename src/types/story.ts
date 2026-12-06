@@ -6,7 +6,8 @@ export type BookCategory =
   | 'রহস্য'
   | 'ভৌতিক'
   | 'রূপকথা'
-  | 'ইতিহাস';
+  | 'ইতিহাস'
+  | 'আমার উপন্যাস';
 
 export type StoryCategory = Exclude<BookCategory, 'সব'>;
 
@@ -135,6 +136,10 @@ export interface Story {
   coverFallbackScene: WoodcutSceneId;
   spineColor: string;
   ribbonColor: string;
+  /** Total episode count stored on the book summary document so the shelf renders without loading subcollections */
+  totalPorbos?: number;
+  /** True once this book's porbos subcollection has been lazy-loaded */
+  porbosLoaded?: boolean;
   porbos: Porbo[];
   glossary: Record<string, GlossaryTerm>;
 }

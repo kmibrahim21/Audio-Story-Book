@@ -7,12 +7,9 @@
 
 :root,
 [data-reader-theme="warm"] {
-  --desk-bg: #072b27;
-  --desk-surface: #0b3732;
-  --desk-ink: #f0dfb8;
-  --desk-dot: rgba(234, 204, 142, 0.36);
-  --desk-dot-active: #e2b768;
-  --desk-border: rgba(58, 45, 31, 0.15);
+  --desk-bg: #ebe5d9;
+  --desk-surface: #e3dbcc;
+  --desk-border: rgba(58, 45, 31, 0.14);
   --paper-bg: #faf6ee;
   --paper-alt: #f4eee1;
   --paper-edge: #e9e0ce;
@@ -20,27 +17,24 @@
   --ink-primary: #1f1a17;
   --ink-secondary: #5a5046;
   --ink-muted: #7d7266;
-  --accent: #0b4f45;
-  --accent-hover: #083d35;
-  --accent-soft: rgba(11, 79, 69, 0.11);
+  --accent: #8c2f24;
+  --accent-hover: #73251c;
+  --accent-soft: rgba(140, 47, 36, 0.1);
   --accent-fg: #faf6ee;
   --highlight-bg: #fde68a;
   --highlight-word: #f5c84c;
   --highlight-ink: #1f1a17;
   --spine-shadow: rgba(31, 22, 14, 0.24);
-  --book-shadow: rgba(2, 14, 12, 0.56);
-  --chrome-bg: rgba(250, 245, 235, 0.96);
-  --chrome-border: rgba(194, 150, 70, 0.38);
-  --glossary-underline: rgba(11, 79, 69, 0.58);
+  --book-shadow: rgba(31, 22, 14, 0.26);
+  --chrome-bg: rgba(250, 246, 238, 0.94);
+  --chrome-border: rgba(58, 45, 31, 0.15);
+  --glossary-underline: rgba(140, 47, 36, 0.55);
   --plate-filter: none;
 }
 
 [data-reader-theme="sepia"] {
   --desk-bg: #dfd1b8;
   --desk-surface: #d4c3a4;
-  --desk-ink: #3c2b1a;
-  --desk-dot: rgba(94, 75, 56, 0.35);
-  --desk-dot-active: #78350f;
   --desk-border: rgba(66, 46, 25, 0.18);
   --paper-bg: #f3e7d0;
   --paper-alt: #ecdcbe;
@@ -65,30 +59,27 @@
 }
 
 [data-reader-theme="night"] {
-  --desk-bg: #041917;
-  --desk-surface: #07221f;
-  --desk-ink: #e8dec8;
-  --desk-dot: rgba(226, 183, 104, 0.32);
-  --desk-dot-active: #e2b768;
-  --desk-border: rgba(226, 183, 104, 0.14);
-  --paper-bg: #161d1b;
-  --paper-alt: #1c2522;
-  --paper-edge: #24302c;
-  --paper-edge-deep: #0f1614;
-  --ink-primary: #ebe4d6;
-  --ink-secondary: #b9b09f;
-  --ink-muted: #8a8375;
+  --desk-bg: #14110f;
+  --desk-surface: #1b1714;
+  --desk-border: rgba(232, 225, 213, 0.12);
+  --paper-bg: #1c1916;
+  --paper-alt: #24201c;
+  --paper-edge: #2e2923;
+  --paper-edge-deep: #13100d;
+  --ink-primary: #e8e1d5;
+  --ink-secondary: #b7ad9f;
+  --ink-muted: #8a8072;
   --accent: #d9a74a;
   --accent-hover: #e7b85e;
   --accent-soft: rgba(217, 167, 74, 0.16);
-  --accent-fg: #081a17;
+  --accent-fg: #18120c;
   --highlight-bg: rgba(217, 167, 74, 0.24);
   --highlight-word: rgba(234, 183, 76, 0.44);
   --highlight-ink: #faf3e4;
   --spine-shadow: rgba(0, 0, 0, 0.65);
   --book-shadow: rgba(0, 0, 0, 0.68);
-  --chrome-bg: rgba(7, 32, 29, 0.95);
-  --chrome-border: rgba(226, 183, 104, 0.22);
+  --chrome-bg: rgba(24, 20, 17, 0.94);
+  --chrome-border: rgba(232, 225, 213, 0.14);
   --glossary-underline: rgba(217, 167, 74, 0.72);
   --plate-filter: brightness(0.88) contrast(1.04);
 }
@@ -127,12 +118,12 @@ body {
   background-position: 0 0, 12px 12px, 0 0;
 }
 
-/* Royal emerald heritage study desk behind the warm parchment open book */
+/* Warm archival study desk surface behind the open book */
 .reader-desk-surface {
   background-color: var(--desk-bg);
   background-image:
-    radial-gradient(ellipse 68% 58% at 50% 42%, rgba(226, 183, 104, 0.12) 0%, transparent 72%),
-    radial-gradient(ellipse 95% 82% at 50% 50%, transparent 48%, rgba(2, 16, 14, 0.52) 100%);
+    radial-gradient(ellipse 68% 58% at 50% 42%, rgba(255, 250, 238, 0.55) 0%, transparent 72%),
+    radial-gradient(ellipse 95% 82% at 50% 50%, transparent 56%, rgba(58, 42, 24, 0.14) 100%);
 }
 
 [data-reader-theme="sepia"] .reader-desk-surface {
@@ -523,104 +514,47 @@ input[type="range"].archival-range::-moz-range-thumb {
 }
 
 /* ================================================================
-   Royal Bangladesh Emerald-Teal Canvas, Alpona Frame &
-   Carved-Wood 3D Bookshelf
+   Warm Dark Walnut Study Room & 3D Wooden Bookcase
    ================================================================ */
 
-.emerald-heritage-canvas {
-  background-color: #062925;
+.walnut-room-bg {
+  background-color: #160d08;
   background-image:
-    radial-gradient(ellipse 80% 34% at 50% 0%, rgba(16, 102, 88, 0.34), transparent 70%),
-    radial-gradient(ellipse 48% 26% at 50% 24%, rgba(229, 43, 59, 0.07), transparent 72%),
-    radial-gradient(ellipse 75% 45% at 50% 62%, rgba(226, 183, 104, 0.06), transparent 75%),
-    linear-gradient(180deg, #07322d 0%, #062925 36%, #05221f 74%, #041917 100%);
+    radial-gradient(ellipse 80% 36% at 50% 0%, rgba(168, 104, 48, 0.22), transparent 70%),
+    radial-gradient(ellipse 65% 45% at 50% 52%, rgba(216, 158, 72, 0.06), transparent 74%),
+    linear-gradient(180deg, #1f130c 0%, #180f09 42%, #130b07 78%, #100905 100%);
 }
 
-.emerald-heritage-header {
-  background-color: rgba(5, 34, 30, 0.92);
-  background-image: linear-gradient(
-    180deg,
-    rgba(10, 56, 50, 0.94) 0%,
-    rgba(6, 41, 37, 0.95) 68%,
-    rgba(4, 29, 26, 0.97) 100%
-  );
+.walnut-header-wood {
+  background-color: rgba(29, 17, 10, 0.94);
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 224, 172, 0.018) 0px,
+      rgba(255, 224, 172, 0.018) 3px,
+      rgba(0, 0, 0, 0.06) 3px,
+      rgba(0, 0, 0, 0.06) 11px
+    ),
+    linear-gradient(
+      180deg,
+      rgba(49, 29, 17, 0.96) 0%,
+      rgba(32, 19, 11, 0.97) 68%,
+      rgba(22, 13, 8, 0.98) 100%
+    );
   box-shadow:
-    inset 0 -1px 0 rgba(226, 183, 104, 0.28),
-    0 12px 30px rgba(2, 14, 12, 0.48);
+    inset 0 -1px 0 rgba(229, 184, 105, 0.24),
+    0 12px 30px rgba(0, 0, 0, 0.55);
 }
 
-.bd-flag-hairline {
-  background: linear-gradient(
-    90deg,
-    rgba(0, 106, 78, 0.2) 0%,
-    rgba(0, 106, 78, 0.85) 36%,
-    rgba(229, 43, 59, 0.92) 50%,
-    rgba(0, 106, 78, 0.85) 64%,
-    rgba(0, 106, 78, 0.2) 100%
-  );
-}
-
-/* Carved-Wood Multi-Row 3D Bookcase Frame */
-.carved-bookcase-shell {
+.bookcase-frame {
   position: relative;
   background: linear-gradient(180deg, #3c2212 0%, #2a170c 52%, #1f1108 100%);
-  border: 1px solid rgba(226, 183, 104, 0.34);
+  border: 1px solid rgba(229, 184, 105, 0.28);
   box-shadow:
-    inset 0 1px 0 rgba(255, 226, 174, 0.26),
+    inset 0 1px 0 rgba(255, 226, 174, 0.22),
     inset 0 -2px 6px rgba(0, 0, 0, 0.65),
-    0 32px 72px -18px rgba(0, 0, 0, 0.82),
-    0 0 0 1px rgba(6, 41, 37, 0.8);
-}
-
-.carved-wood-cornice {
-  background:
-    repeating-linear-gradient(
-      90deg,
-      rgba(255, 224, 172, 0.04) 0px,
-      rgba(255, 224, 172, 0.04) 4px,
-      rgba(0, 0, 0, 0.09) 4px,
-      rgba(0, 0, 0, 0.09) 12px
-    ),
-    linear-gradient(
-      180deg,
-      #7c4c2b 0%,
-      #5f371d 34%,
-      #442512 72%,
-      #2b160a 100%
-    );
-  border-bottom: 1px solid rgba(226, 183, 104, 0.26);
-  box-shadow:
-    inset 0 2px 0 rgba(255, 232, 186, 0.22),
-    0 8px 18px rgba(0, 0, 0, 0.55);
-}
-
-.carved-wood-pillar {
-  background:
-    repeating-linear-gradient(
-      90deg,
-      rgba(0, 0, 0, 0.34) 0px,
-      rgba(255, 224, 174, 0.08) 2px,
-      rgba(122, 74, 42, 0.42) 4px,
-      rgba(0, 0, 0, 0.28) 6px
-    ),
-    linear-gradient(90deg, #2d180c 0%, #5c361d 48%, #341c0e 100%);
-  box-shadow:
-    inset 0 0 8px rgba(0, 0, 0, 0.45),
-    inset 1px 0 0 rgba(255, 224, 174, 0.16),
-    inset -1px 0 0 rgba(255, 224, 174, 0.14);
-}
-
-.carved-wood-plinth {
-  background:
-    linear-gradient(
-      180deg,
-      #6a3f22 0%,
-      #4b2b16 38%,
-      #2f1a0d 82%,
-      #1e1007 100%
-    );
-  border-top: 1px solid rgba(255, 224, 174, 0.24);
-  box-shadow: inset 0 -2px 6px rgba(0, 0, 0, 0.65);
+    0 32px 72px -18px rgba(0, 0, 0, 0.84),
+    0 0 0 1px rgba(18, 10, 6, 0.85);
 }
 
 .wood-shelf-bay {

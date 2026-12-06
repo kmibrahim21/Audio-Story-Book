@@ -90,13 +90,13 @@ export function getActiveCloudinaryConfig(): CloudinaryConfig & {
   source: 'env' | 'local' | 'default';
   isConfigured: boolean;
 } {
-  const envCfg = getEnvCloudinaryConfig();
-  if (envCfg.cloudName && envCfg.uploadPreset) {
-    return { ...envCfg, source: 'env', isConfigured: true };
-  }
   const localCfg = getStoredCloudinaryConfig();
   if (localCfg.cloudName && localCfg.uploadPreset) {
     return { ...localCfg, source: 'local', isConfigured: true };
+  }
+  const envCfg = getEnvCloudinaryConfig();
+  if (envCfg.cloudName && envCfg.uploadPreset) {
+    return { ...envCfg, source: 'env', isConfigured: true };
   }
   return {
     cloudName: CLOUD_NAME,

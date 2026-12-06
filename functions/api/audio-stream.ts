@@ -48,12 +48,14 @@ function isAllowedOrigin(origin: string | null, requestUrl?: string): boolean {
   }
 }
 
+const CLOUDINARY_MEDIA_PATH_RE = /^\/[a-zA-Z0-9_-]{2,64}\/(video|raw)\/upload\//;
+
 function isAllowedCloudinaryUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'https:') return false;
     if (parsed.hostname.toLowerCase() !== 'res.cloudinary.com') return false;
-    if (!parsed.pathname.startsWith('/p8motygd/')) return false;
+    if (!CLOUDINARY_MEDIA_PATH_RE.test(parsed.pathname)) return false;
     if (parsed.username || parsed.password) return false;
     return true;
   } catch {

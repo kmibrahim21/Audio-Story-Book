@@ -6,6 +6,7 @@ import type {
 } from '../types/story';
 import { toBengaliDigits } from '../utils/bengali';
 import { uploadAudioToCloudinary } from './cloudinary';
+import { encodeAudioBufferToMp3Blob } from './mediaOptimizer';
 import {
   applySentenceTimingsToPages,
   estimateBengaliSentenceSpeechWeight,
@@ -1057,12 +1058,30 @@ export async function generateAndStitchDeeVoxAudioForPages(
   }
 
   const sentenceTimings = mergeAndSortSentenceTimings(rawSentenceTimings);
-  const wavBlob = encodeAudioBufferToWavBlob(stitchedMeta.buffer);
+
+  onProgress?.({
+    currentChunk: chunks.length,
+    totalChunks: chunks.length,
+    percent: 75,
+    stageBn: 'MP3 অডিও তৈরি হচ্ছে (৬৪ kbps)...',
+  });
+
+  let encodedBlob: Blob;
+  try {
+    encodedBlob = encodeAudioBufferToMp3Blob(stitchedMeta.buffer, 64);
+  } catch (err) {
+    console.warn(
+      '[DeeVox] MP3 encoding failed, falling back to WAV:',
+      err
+    );
+    encodedBlob = encodeAudioBufferToWavBlob(stitchedMeta.buffer);
+  }
+
   const durationSec = Number(stitchedMeta.buffer.duration.toFixed(2));
-  const previewUrl = URL.createObjectURL(wavBlob);
+  const previewUrl = URL.createObjectURL(encodedBlob);
 
   return {
-    blob: wavBlob,
+    blob: encodedBlob,
     durationSec,
     previewUrl,
     sentenceTimings,
@@ -1132,12 +1151,30 @@ export async function generateAndStitchDeeVoxAudio(
     decodedBuffers,
     250
   );
-  const wavBlob = encodeAudioBufferToWavBlob(stitchedMeta.buffer);
+
+  onProgress?.({
+    currentChunk: chunks.length,
+    totalChunks: chunks.length,
+    percent: 75,
+    stageBn: 'MP3 অডিও তৈরি হচ্ছে (৬৪ kbps)...',
+  });
+
+  let encodedBlob: Blob;
+  try {
+    encodedBlob = encodeAudioBufferToMp3Blob(stitchedMeta.buffer, 64);
+  } catch (err) {
+    console.warn(
+      '[DeeVox] MP3 encoding failed, falling back to WAV:',
+      err
+    );
+    encodedBlob = encodeAudioBufferToWavBlob(stitchedMeta.buffer);
+  }
+
   const durationSec = Number(stitchedMeta.buffer.duration.toFixed(2));
-  const previewUrl = URL.createObjectURL(wavBlob);
+  const previewUrl = URL.createObjectURL(encodedBlob);
 
   return {
-    blob: wavBlob,
+    blob: encodedBlob,
     durationSec,
     previewUrl,
     partDurationsSec: stitchedMeta.chunkDurationsSec.map((d) => round3(d)),
@@ -1203,17 +1240,18 @@ export async function autoRecordAndPublishPorbo(
       throw new Error('অটো-রেকর্ডিং বাতিল করা হয়েছে।');
     }
 
-    // 2. Upload WAV File to Cloudinary
-    const fileName = `porbo-${porbo.porboNumber}-deevox-${options.voice.toLowerCase()}.wav`;
+    // 2. Upload compact 64 kbps MP3 (or WAV fallback) to Cloudinary
+    const isMp3 = stitched.blob.type === 'audio/mpeg';
+    const fileName = `porbo-${porbo.porboNumber}-deevox-${options.voice.toLowerCase()}.${isMp3 ? 'mp3' : 'wav'}`;
     const audioFile = new File([stitched.blob], fileName, {
-      type: 'audio/wav',
+      type: isMp3 ? 'audio/mpeg' : 'audio/wav',
     });
 
     onProgress?.({
       currentChunk: 1,
       totalChunks: 1,
       percent: 78,
-      stageBn: 'Cloudinary-তে স্থায়ী অডিও আপলোড হচ্ছে...',
+      stageBn: 'Cloudinary-তে কমপ্যাক্ট MP3 অডিও আপলোড হচ্ছে...',
     });
 
     const uploaded = await uploadAudioToCloudinary(audioFile, {

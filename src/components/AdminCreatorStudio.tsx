@@ -14,12 +14,16 @@ import {
   BookOpen,
   BookPlus,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   CircleDashed,
+  Cloud,
   Edit3,
   ExternalLink,
   FileAudio,
   FileText,
   Globe,
+  HardDrive,
   ImagePlus,
   Loader2,
   Lock,
@@ -27,6 +31,7 @@ import {
   Mic,
   Pencil,
   RefreshCw,
+  RotateCcw,
   Send,
   ShieldAlert,
   Sparkles,
@@ -39,9 +44,21 @@ import {
 } from 'lucide-react';
 import { SuperAdminProfileTab } from './SuperAdminProfileTab';
 import {
+  CLOUD_NAME,
+  UPLOAD_PRESET,
+  clearStoredCloudinaryConfig,
+  getActiveCloudinaryConfig,
+  saveStoredCloudinaryConfig,
+  testCloudinaryConnection,
   uploadAudioToCloudinary,
   uploadImageToCloudinary,
 } from '../lib/cloudinary';
+import {
+  compressAudioFileToMp3IfNeeded,
+  compressImageFileForUpload,
+  encodeAudioBufferToMp3Blob,
+  formatBytesToMb,
+} from '../lib/mediaOptimizer';
 import {
   autoRecordAndPublishPorbo,
   buildDeeVoxChunksFromPages,
@@ -253,6 +270,34 @@ export function AdminCreatorStudio({
   } | null>(null);
   const batchAbortRef = useRef<AbortController | null>(null);
 
+  // 1-Click WAV -> 64kbps MP3 converter state
+  const [convertingWav, setConvertingWav] = useState(false);
+  const [wavConvertStatus, setWavConvertStatus] = useState<{
+    currentIndex: number;
+    totalCount: number;
+    currentTitle: string;
+    stageBn: string;
+    percent: number;
+  } | null>(null);
+  const wavConvertAbortRef = useRef<AbortController | null>(null);
+
+  // Collapsible Cloudinary storage switcher state
+  const [cloudinaryPanelOpen, setCloudinaryPanelOpen] = useState(false);
+  const [activeCloudCfg, setActiveCloudCfg] = useState(() =>
+    getActiveCloudinaryConfig()
+  );
+  const [cloudNameInput, setCloudNameInput] = useState(
+    () => getActiveCloudinaryConfig().cloudName
+  );
+  const [uploadPresetInput, setUploadPresetInput] = useState(
+    () => getActiveCloudinaryConfig().uploadPreset
+  );
+  const [cloudinaryTesting, setCloudinaryTesting] = useState(false);
+  const [cloudinaryStatusMsg, setCloudinaryStatusMsg] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
   // Tab 2: Text Builder state
   const [builderBookId, setBuilderBookId] = useState<string>('');
   const [builderEditingPorboId, setBuilderEditingPorboId] = useState<
@@ -322,12 +367,13 @@ export function AdminCreatorStudio({
     }
   }, [authorized, loadBooks]);
 
-  // Abort any ongoing DeeVox requests on unmount
+  // Abort any ongoing DeeVox / WAV conversion requests on unmount
   useEffect(() => {
     return () => {
       singleAbortRef.current?.abort();
       batchAbortRef.current?.abort();
       builderAbortRef.current?.abort();
+      wavConvertAbortRef.current?.abort();
     };
   }, []);
 
@@ -361,6 +407,13 @@ export function AdminCreatorStudio({
     return selectedBook.porbos.filter((p) => !p.audioUrl?.trim());
   }, [selectedBook]);
 
+  const wavPorbos = useMemo(() => {
+    if (!selectedBook) return [];
+    return selectedBook.porbos.filter((p) =>
+      /\.wav(\?.*)?$/i.test(p.audioUrl?.trim() ?? '')
+    );
+  }, [selectedBook]);
+
   // Live page preview in Text Builder
   const builderPreviewPages = useMemo<BookPage[]>(() => {
     const base = splitBengaliTextIntoPages(
@@ -387,7 +440,10 @@ export function AdminCreatorStudio({
   }, [builderRawText, builderPreviewPages]);
 
   const isAnyAudioJobRunning =
-    batchRunning || recordingPorboId !== null || builderPublishing;
+    batchRunning ||
+    convertingWav ||
+    recordingPorboId !== null ||
+    builderPublishing;
 
   // --- Auth handlers ---
   const handleGoogleSignIn = async () => {
@@ -458,14 +514,19 @@ export function AdminCreatorStudio({
     if (!file) return;
     setBookCoverUploadPct(5);
     try {
-      const res = await uploadImageToCloudinary(file, {
+      const optimizedFile = await compressImageFileForUpload(file);
+      const res = await uploadImageToCloudinary(optimizedFile, {
         folder: 'puthighor/covers',
         onProgress: (pct) => setBookCoverUploadPct(pct),
       });
       setBookCoverUrl(res.secureUrl);
+      const savedNote =
+        optimizedFile.size < file.size
+          ? ` (${formatBytesToMb(file.size)} → ${formatBytesToMb(optimizedFile.size)} অপটিমাইজড)`
+          : '';
       setBanner({
         type: 'success',
-        text: 'বইয়ের কভার ছবি Cloudinary-তে আপলোড হয়েছে।',
+        text: `বইয়ের কভার ছবি Cloudinary-তে আপলোড হয়েছে${savedNote}।`,
       });
     } catch (err) {
       setBanner({
@@ -610,25 +671,38 @@ export function AdminCreatorStudio({
     setBanner(null);
     setPorboUploadProgress((prev) => ({
       ...prev,
-      [porbo.id]: { percent: 8, stageBn: 'Cloudinary-তে অডিও আপলোড হচ্ছে...' },
+      [porbo.id]: {
+        percent: 5,
+        stageBn: 'অডিও MP3-তে অপটিমাইজ হচ্ছে (৬৪ kbps)...',
+      },
     }));
 
     try {
+      const optimizedFile = await compressAudioFileToMp3IfNeeded(file, 64);
+
+      setPorboUploadProgress((prev) => ({
+        ...prev,
+        [porbo.id]: {
+          percent: 12,
+          stageBn: 'Cloudinary-তে অডিও আপলোড হচ্ছে...',
+        },
+      }));
+
       const [uploaded, measuredLocalDuration] = await Promise.all([
-        uploadAudioToCloudinary(file, {
+        uploadAudioToCloudinary(optimizedFile, {
           folder: 'puthighor/audio',
-          fileName: file.name,
+          fileName: optimizedFile.name,
           onProgress: (pct) => {
             setPorboUploadProgress((prev) => ({
               ...prev,
               [porbo.id]: {
-                percent: Math.min(88, Math.max(10, Math.round(pct * 0.88))),
+                percent: Math.min(88, Math.max(12, Math.round(pct * 0.88))),
                 stageBn: `Cloudinary আপলোড হচ্ছে (${toBengaliDigits(pct)}%)...`,
               },
             }));
           },
         }),
-        measureLocalAudioDuration(file),
+        measureLocalAudioDuration(optimizedFile),
       ]);
 
       const finalDuration =
@@ -666,9 +740,13 @@ export function AdminCreatorStudio({
 
       await loadBooks();
       await onCatalogUpdated();
+      const sizeSavedNote =
+        optimizedFile.size < file.size
+          ? ` (${formatBytesToMb(file.size)} → ${formatBytesToMb(optimizedFile.size)} MP3)`
+          : '';
       setBanner({
         type: 'success',
-        text: `পর্ব ${toBengaliDigits(porbo.porboNumber)} (${porbo.title})-এ অডিও সফলভাবে যুক্ত ও সিঙ্ক হয়েছে!`,
+        text: `পর্ব ${toBengaliDigits(porbo.porboNumber)} (${porbo.title})-এ অডিও সফলভাবে যুক্ত ও সিঙ্ক হয়েছে${sizeSavedNote}!`,
       });
     } catch (err) {
       setBanner({
@@ -892,6 +970,235 @@ export function AdminCreatorStudio({
     }
   };
 
+  // --- 1-Click WAV -> 64 kbps MP3 Converter for Existing Porbos ---
+  const handleConvertWavPorbosToMp3 = async () => {
+    if (
+      !user ||
+      !authorized ||
+      !selectedBook ||
+      wavPorbos.length === 0 ||
+      isAnyAudioJobRunning
+    ) {
+      return;
+    }
+
+    const targets = [...wavPorbos];
+    const controller = new AbortController();
+    wavConvertAbortRef.current = controller;
+    setConvertingWav(true);
+    setBanner(null);
+
+    let convertedCount = 0;
+    let totalOriginalBytes = 0;
+    let totalCompressedBytes = 0;
+
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        if (controller.signal.aborted) {
+          throw new Error('WAV থেকে MP3 কনভার্সন বাতিল করা হয়েছে।');
+        }
+        const porbo = targets[i];
+        const titleLabel = `পর্ব ${toBengaliDigits(porbo.porboNumber)}: ${porbo.title}`;
+
+        setWavConvertStatus({
+          currentIndex: i + 1,
+          totalCount: targets.length,
+          currentTitle: titleLabel,
+          stageBn: 'পুরোনো WAV অডিও ডাউনলোড হচ্ছে...',
+          percent: 12,
+        });
+
+        const response = await fetch(porbo.audioUrl, {
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          throw new Error(
+            `${titleLabel}-এর WAV অডিও ডাউনলোড ব্যর্থ হয়েছে (HTTP ${response.status})।`
+          );
+        }
+        const rawBuf = await response.arrayBuffer();
+        const originalSize = rawBuf.byteLength;
+
+        if (controller.signal.aborted) {
+          throw new Error('WAV থেকে MP3 কনভার্সন বাতিল করা হয়েছে।');
+        }
+
+        setWavConvertStatus({
+          currentIndex: i + 1,
+          totalCount: targets.length,
+          currentTitle: titleLabel,
+          stageBn: '৬৪ kbps মনো MP3-তে কমপ্রেস হচ্ছে...',
+          percent: 40,
+        });
+
+        const AudioCtxCtor =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext })
+            .webkitAudioContext;
+        const audioCtx = new AudioCtxCtor();
+        let mp3Blob: Blob;
+        try {
+          const decoded = await audioCtx.decodeAudioData(rawBuf.slice(0));
+          mp3Blob = encodeAudioBufferToMp3Blob(decoded, 64);
+        } finally {
+          await audioCtx.close().catch(() => undefined);
+        }
+
+        if (controller.signal.aborted) {
+          throw new Error('WAV থেকে MP3 কনভার্সন বাতিল করা হয়েছে।');
+        }
+
+        const mp3FileName = `porbo-${porbo.porboNumber}-compressed.mp3`;
+        const mp3File = new File([mp3Blob], mp3FileName, {
+          type: 'audio/mpeg',
+        });
+
+        setWavConvertStatus({
+          currentIndex: i + 1,
+          totalCount: targets.length,
+          currentTitle: titleLabel,
+          stageBn: 'নতুন MP3 অডিও Cloudinary-তে আপলোড হচ্ছে...',
+          percent: 62,
+        });
+
+        const uploaded = await uploadAudioToCloudinary(mp3File, {
+          folder: 'puthighor/audio',
+          fileName: mp3FileName,
+          onProgress: (pct) => {
+            setWavConvertStatus({
+              currentIndex: i + 1,
+              totalCount: targets.length,
+              currentTitle: titleLabel,
+              stageBn: `MP3 আপলোড হচ্ছে (${toBengaliDigits(pct)}%)...`,
+              percent: Math.min(92, 62 + Math.round(pct * 0.3)),
+            });
+          },
+        });
+
+        setWavConvertStatus({
+          currentIndex: i + 1,
+          totalCount: targets.length,
+          currentTitle: titleLabel,
+          stageBn: 'Firestore-এ MP3 লিংক ও টাইমস্ট্যাম্প সংরক্ষণ হচ্ছে...',
+          percent: 96,
+        });
+
+        await publishPorboToFirestore(
+          selectedBook.id,
+          {
+            id: porbo.id,
+            porboNumber: porbo.porboNumber,
+            title: porbo.title,
+            subtitle: porbo.subtitle,
+            summary: porbo.summary,
+            audioUrl: uploaded.secureUrl,
+            audioDuration:
+              porbo.audioDuration > 0 ? porbo.audioDuration : uploaded.duration,
+            pages: porbo.pages,
+            sentenceTimings: porbo.sentenceTimings,
+            deevoxSettings: porbo.deevoxSettings,
+            published: porbo.published,
+          },
+          selectedBook.porbos.length,
+          user
+        );
+
+        convertedCount += 1;
+        totalOriginalBytes += originalSize;
+        totalCompressedBytes += mp3Blob.size;
+      }
+
+      await loadBooks();
+      await onCatalogUpdated();
+      const savedBytes = Math.max(0, totalOriginalBytes - totalCompressedBytes);
+      setBanner({
+        type: 'success',
+        text: `সফল! মোট ${toBengaliDigits(convertedCount)}টি পর্বের WAV অডিও ৬৪ kbps MP3-তে কনভার্ট হয়েছে (${formatBytesToMb(totalOriginalBytes)} → ${formatBytesToMb(totalCompressedBytes)}, মোট ${formatBytesToMb(savedBytes)} স্টোরেজ সাশ্রয় হয়েছে)!`,
+      });
+    } catch (err) {
+      if (convertedCount > 0) {
+        await loadBooks();
+        await onCatalogUpdated();
+      }
+      setBanner({
+        type: 'error',
+        text: `${extractFriendlyError(err)}${convertedCount > 0 ? ` (${toBengaliDigits(convertedCount)}টি পর্ব ইতিমধ্যেই MP3-তে আপডেট হয়েছে)` : ''}`,
+      });
+    } finally {
+      wavConvertAbortRef.current = null;
+      setConvertingWav(false);
+      setWavConvertStatus(null);
+    }
+  };
+
+  // --- Cloudinary Storage Account Switcher Handlers ---
+  const handleSaveCloudinarySettings = () => {
+    const trimmedCloud = cloudNameInput.trim();
+    const trimmedPreset = uploadPresetInput.trim();
+    if (!trimmedCloud || !trimmedPreset) {
+      setCloudinaryStatusMsg({
+        type: 'error',
+        text: 'Cloud Name এবং Unsigned Upload Preset উভয়ই লিখুন।',
+      });
+      return;
+    }
+    saveStoredCloudinaryConfig({
+      cloudName: trimmedCloud,
+      uploadPreset: trimmedPreset,
+    });
+    const nextCfg = getActiveCloudinaryConfig();
+    setActiveCloudCfg(nextCfg);
+    setCloudNameInput(nextCfg.cloudName);
+    setUploadPresetInput(nextCfg.uploadPreset);
+    setCloudinaryStatusMsg({
+      type: 'success',
+      text: `Cloudinary অ্যাকাউন্ট সংরক্ষিত হয়েছে (${nextCfg.cloudName} / ${nextCfg.uploadPreset})। এখন থেকে নতুন আপলোড এই অ্যাকাউন্টে যাবে।`,
+    });
+  };
+
+  const handleTestCloudinarySettings = async () => {
+    const trimmedCloud = cloudNameInput.trim();
+    const trimmedPreset = uploadPresetInput.trim();
+    if (!trimmedCloud || !trimmedPreset) {
+      setCloudinaryStatusMsg({
+        type: 'error',
+        text: 'টেস্ট করার আগে Cloud Name এবং Upload Preset দিন।',
+      });
+      return;
+    }
+    setCloudinaryTesting(true);
+    setCloudinaryStatusMsg(null);
+    try {
+      await testCloudinaryConnection({
+        cloudName: trimmedCloud,
+        uploadPreset: trimmedPreset,
+      });
+      setCloudinaryStatusMsg({
+        type: 'success',
+        text: `কানেকশন সফল! (${trimmedCloud} / ${trimmedPreset})`,
+      });
+    } catch (err) {
+      setCloudinaryStatusMsg({
+        type: 'error',
+        text: extractFriendlyError(err),
+      });
+    } finally {
+      setCloudinaryTesting(false);
+    }
+  };
+
+  const handleResetCloudinarySettings = () => {
+    clearStoredCloudinaryConfig();
+    const nextCfg = getActiveCloudinaryConfig();
+    setActiveCloudCfg(nextCfg);
+    setCloudNameInput(nextCfg.cloudName);
+    setUploadPresetInput(nextCfg.uploadPreset);
+    setCloudinaryStatusMsg({
+      type: 'success',
+      text: `ডিফল্ট Cloudinary অ্যাকাউন্টে (${nextCfg.cloudName} / ${nextCfg.uploadPreset}) রিসেট করা হয়েছে।`,
+    });
+  };
+
   const handleDeletePorbo = async (book: AdminBookRecord, porboId: string) => {
     if (!authorized) return;
     setDeletingBusy(true);
@@ -972,7 +1279,8 @@ export function AdminCreatorStudio({
     if (!file) return;
     setBuilderPageUploading(pageIdx);
     try {
-      const res = await uploadImageToCloudinary(file, {
+      const optimizedFile = await compressImageFileForUpload(file);
+      const res = await uploadImageToCloudinary(optimizedFile, {
         folder: 'puthighor/illustrations',
       });
       setBuilderPageImages((prev) => ({ ...prev, [pageIdx]: res.secureUrl }));
@@ -1031,24 +1339,36 @@ export function AdminCreatorStudio({
         setBuilderProgress({
           currentChunk: 1,
           totalChunks: 1,
-          percent: 15,
+          percent: 8,
+          stageBn: 'অডিও MP3-তে অপটিমাইজ হচ্ছে (৬৪ kbps)...',
+        });
+
+        const optimizedManualFile = await compressAudioFileToMp3IfNeeded(
+          builderManualFile,
+          64
+        );
+
+        setBuilderProgress({
+          currentChunk: 1,
+          totalChunks: 1,
+          percent: 18,
           stageBn: 'আপনার অডিও ফাইল Cloudinary-তে আপলোড হচ্ছে...',
         });
 
         const [uploaded, localDur] = await Promise.all([
-          uploadAudioToCloudinary(builderManualFile, {
+          uploadAudioToCloudinary(optimizedManualFile, {
             folder: 'puthighor/audio',
-            fileName: builderManualFile.name,
+            fileName: optimizedManualFile.name,
             onProgress: (pct) => {
               setBuilderProgress({
                 currentChunk: 1,
                 totalChunks: 1,
-                percent: Math.min(88, Math.max(15, Math.round(pct * 0.88))),
+                percent: Math.min(88, Math.max(18, Math.round(pct * 0.88))),
                 stageBn: `Cloudinary আপলোড হচ্ছে (${toBengaliDigits(pct)}%)...`,
               });
             },
           }),
-          measureLocalAudioDuration(builderManualFile),
+          measureLocalAudioDuration(optimizedManualFile),
         ]);
 
         const finalDur = uploaded.duration > 0 ? uploaded.duration : localDur;
@@ -1444,6 +1764,26 @@ export function AdminCreatorStudio({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={() => {
+                setCloudinaryPanelOpen((prev) => !prev);
+                setCloudinaryStatusMsg(null);
+              }}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-[4px] border px-3 text-xs font-medium transition-colors cursor-pointer ${
+                cloudinaryPanelOpen || activeCloudCfg.source === 'local'
+                  ? 'border-[#E5B869] bg-[#2B1B11] text-[#F5CC7B]'
+                  : 'border-[#E5B869]/25 bg-[#1F140D] text-[#D8C5A8] hover:border-[#E5B869] hover:text-[#FAF0DE]'
+              }`}
+            >
+              <Cloud className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Cloudinary স্টোরেজ সেটিংস</span>
+              {cloudinaryPanelOpen ? (
+                <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => void loadBooks()}
               disabled={loadingBooks}
               className="inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-[#E5B869]/25 bg-[#1F140D] px-3 text-xs font-medium text-[#D8C5A8] hover:border-[#E5B869] hover:text-[#FAF0DE] transition-colors cursor-pointer"
@@ -1456,6 +1796,115 @@ export function AdminCreatorStudio({
             </button>
           </div>
         </div>
+
+        {/* Collapsible Cloudinary Storage Settings Panel */}
+        {cloudinaryPanelOpen && (
+          <div className="mb-5 rounded-[5px] border border-[#E5B869]/30 bg-[#1F140D] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <HardDrive className="h-4 w-4 text-[#E5B869]" aria-hidden="true" />
+                <h3 className="text-xs sm:text-sm font-semibold text-[#FAF0DE]">
+                  Cloudinary স্টোরেজ অ্যাকাউন্ট সেটিংস
+                </h3>
+                <span
+                  className={`rounded-[3px] border px-2 py-0.5 text-[11px] font-medium ${
+                    activeCloudCfg.source === 'local'
+                      ? 'border-emerald-500/40 bg-emerald-950/60 text-emerald-300'
+                      : 'border-[#E5B869]/25 bg-[#150E09] text-[#D8C5A8]'
+                  }`}
+                >
+                  {activeCloudCfg.source === 'local'
+                    ? `কাস্টম অ্যাকাউন্ট: ${activeCloudCfg.cloudName}`
+                    : `ডিফল্ট: ${activeCloudCfg.cloudName}`}
+                </span>
+              </div>
+              <span className="text-[11px] text-[#B8A286]">
+                নতুন অডিও স্বয়ংক্রিয়ভাবে ৬৪ kbps MP3 ও ছবি WebP-তে কমপ্রেস হয়
+              </span>
+            </div>
+
+            <p className="text-[11px] leading-relaxed text-[#CBB799]">
+              বর্তমান ফ্রি অ্যাকাউন্ট ({CLOUD_NAME} / {UPLOAD_PRESET}) পূর্ণ হলে নিচে নতুন Cloudinary অ্যাকাউন্টের Cloud Name ও Unsigned Upload Preset সংরক্ষণ করুন। আগে পাবলিশ করা বইগুলোর পুরোনো URL অক্ষুণ্ণ থাকবে।
+            </p>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-[11px] text-[#CBB799]">
+                  Cloud Name
+                </label>
+                <input
+                  type="text"
+                  value={cloudNameInput}
+                  onChange={(e) => setCloudNameInput(e.target.value)}
+                  placeholder={CLOUD_NAME}
+                  className="h-9 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-xs sm:text-sm text-[#FAF0DE] placeholder:text-[#7D6852] focus:border-[#E5B869] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] text-[#CBB799]">
+                  Unsigned Upload Preset
+                </label>
+                <input
+                  type="text"
+                  value={uploadPresetInput}
+                  onChange={(e) => setUploadPresetInput(e.target.value)}
+                  placeholder={UPLOAD_PRESET}
+                  className="h-9 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-xs sm:text-sm text-[#FAF0DE] placeholder:text-[#7D6852] focus:border-[#E5B869] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {cloudinaryStatusMsg && (
+              <div
+                className={`flex items-start gap-2 rounded-[4px] border px-3 py-2 text-xs ${
+                  cloudinaryStatusMsg.type === 'success'
+                    ? 'border-emerald-500/40 bg-emerald-950/45 text-emerald-200'
+                    : 'border-red-400/40 bg-red-950/45 text-red-200'
+                }`}
+              >
+                {cloudinaryStatusMsg.type === 'success' ? (
+                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                ) : (
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-300" />
+                )}
+                <span>{cloudinaryStatusMsg.text}</span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSaveCloudinarySettings}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-[#E5B869] px-3.5 text-xs font-semibold text-[#1B110B] hover:bg-[#F2C97D] transition-colors cursor-pointer"
+              >
+                <span>সংরক্ষণ করুন</span>
+              </button>
+              <button
+                type="button"
+                disabled={cloudinaryTesting}
+                onClick={() => void handleTestCloudinarySettings()}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[#E5B869]/35 bg-[#2A1B12] px-3 text-xs font-medium text-[#FAF0DE] hover:border-[#E5B869] disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                {cloudinaryTesting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="h-3.5 w-3.5 text-[#E5B869]" />
+                )}
+                <span>কানেকশন টেস্ট</span>
+              </button>
+              {activeCloudCfg.source === 'local' && (
+                <button
+                  type="button"
+                  onClick={handleResetCloudinarySettings}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[#E5B869]/20 bg-[#160E09] px-3 text-xs font-medium text-[#CBB799] hover:border-[#E5B869]/50 hover:text-[#FAF0DE] transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>ডিফল্ট রিসেট ({CLOUD_NAME})</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Status Feedback Banner */}
         {banner && (
@@ -1945,6 +2394,72 @@ export function AdminCreatorStudio({
                         <p className="text-[11px] text-[#CBB799]">
                           {batchStatus.porboProgress?.stageBn}
                         </p>
+                      </div>
+                    )}
+
+                    {/* 1-Click WAV -> MP3 Storage Optimizer Bar (visible only when book has .wav porbos) */}
+                    {(wavPorbos.length > 0 || convertingWav) && (
+                      <div className="rounded-[4px] border border-emerald-500/30 bg-emerald-950/25 p-3 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-xs text-emerald-100">
+                            <HardDrive
+                              className="h-4 w-4 shrink-0 text-emerald-400"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              এই বইয়ে{' '}
+                              <strong>{toBengaliDigits(wavPorbos.length)}টি</strong>{' '}
+                              পুরোনো WAV অডিও আছে — ৬৪ kbps MP3-তে কনভার্ট করলে প্রায় ১৫ গুণ স্টোরেজ সাশ্রয় হবে।
+                            </span>
+                          </div>
+                          {convertingWav ? (
+                            <button
+                              type="button"
+                              onClick={() => wavConvertAbortRef.current?.abort()}
+                              className="inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-red-600 px-3 text-xs font-semibold text-white hover:bg-red-500 transition-colors cursor-pointer"
+                            >
+                              <Square className="h-3 w-3 fill-current" />
+                              <span>বাতিল করুন</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={isAnyAudioJobRunning}
+                              onClick={() => void handleConvertWavPorbosToMp3()}
+                              className="inline-flex h-8 items-center gap-1.5 rounded-[4px] bg-emerald-500 px-3 text-xs font-bold text-[#091810] hover:bg-emerald-400 disabled:opacity-45 transition-colors cursor-pointer"
+                            >
+                              <FileAudio className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>
+                                পুরোনো WAV অডিও MP3-তে কনভার্ট করুন (
+                                {toBengaliDigits(wavPorbos.length)})
+                              </span>
+                            </button>
+                          )}
+                        </div>
+
+                        {convertingWav && wavConvertStatus && (
+                          <div className="space-y-1.5 pt-1">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-medium text-emerald-200">
+                                কনভার্ট ({toBengaliDigits(wavConvertStatus.currentIndex)}/
+                                {toBengaliDigits(wavConvertStatus.totalCount)}) —{' '}
+                                {wavConvertStatus.currentTitle}
+                              </span>
+                              <span className="tabular-nums text-emerald-300">
+                                {toBengaliDigits(wavConvertStatus.percent)}%
+                              </span>
+                            </div>
+                            <div className="h-2 w-full overflow-hidden rounded-[2px] bg-[#16281F]">
+                              <div
+                                className="h-full bg-emerald-400 transition-all duration-300"
+                                style={{ width: `${wavConvertStatus.percent}%` }}
+                              />
+                            </div>
+                            <p className="text-[11px] text-emerald-200/80">
+                              {wavConvertStatus.stageBn}
+                            </p>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>

@@ -66,16 +66,19 @@ export function transformAudioStreamChunk(
   return out;
 }
 
+const CLOUDINARY_MEDIA_PATH_RE = /^\/[a-zA-Z0-9_-]{2,64}\/(video|raw)\/upload\//;
+
 /**
- * Validates that an upstream audio URL belongs strictly to this app's Cloudinary account.
- * Prevents SSRF against arbitrary hosts, loopback, or private networks.
+ * Validates that an upstream audio URL belongs strictly to Cloudinary's HTTPS media delivery CDN.
+ * Prevents SSRF against arbitrary hosts, loopback, or private networks while supporting future
+ * Cloudinary account switches configured in Admin Studio without breaking old book URLs.
  */
 export function isAllowedCloudinaryAudioUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'https:') return false;
     if (parsed.hostname.toLowerCase() !== 'res.cloudinary.com') return false;
-    if (!parsed.pathname.startsWith('/p8motygd/')) return false;
+    if (!CLOUDINARY_MEDIA_PATH_RE.test(parsed.pathname)) return false;
     if (parsed.username || parsed.password) return false;
     return true;
   } catch {

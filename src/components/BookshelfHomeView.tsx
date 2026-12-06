@@ -2,9 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   BookOpen,
+  ExternalLink,
   Headphones,
+  Mail,
+  MessageCircle,
   Play,
   Search,
+  ShieldCheck,
+  Sparkles,
   X,
 } from 'lucide-react';
 import type {
@@ -558,6 +563,120 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
           )}
         </section>
       </main>
+
+      {/* Archival Walnut & Gold Footer: Hadith Intention, Correction Contact & Powered By */}
+      <footer className="mt-auto border-t border-[#E5B869]/22 bg-[#140C07]/95">
+        <div className="mx-auto w-full max-w-6xl px-4 py-9 sm:px-8 sm:py-11">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            {/* Left Card: Hadith on Intention (Sahih Bukhari: 1) */}
+            <div className="lg:col-span-6 relative overflow-hidden rounded-[6px] border border-[#E5B869]/22 border-l-[3px] border-l-[#E5B869] bg-gradient-to-br from-[#23150C]/95 via-[#1C110A]/95 to-[#170E08]/95 p-5 sm:p-6 shadow-lg">
+              <div className="mb-3 flex items-center gap-2 text-[11px] font-semibold tracking-wide text-[#E6B866]">
+                <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>সওয়াবের নিয়তে আমাদের এই ক্ষুদ্র প্রয়াস</span>
+              </div>
+
+              <blockquote className="font-literary text-base sm:text-[17.5px] font-medium leading-[1.85] text-[#FAF0DE]">
+                “নিশ্চয়ই সকল আমল নিয়তের ওপর নির্ভরশীল, আর প্রত্যেক ব্যক্তি তা-ই
+                পাবে যা সে নিয়ত করেছে।”
+              </blockquote>
+
+              <div className="mt-4 flex items-center gap-3">
+                <span
+                  aria-hidden="true"
+                  className="h-px w-8 bg-[#E5B869]/55"
+                />
+                <cite className="not-italic text-xs font-semibold text-[#E5B869]">
+                  সহীহ বুখারী: ১
+                </cite>
+              </div>
+            </div>
+
+            {/* Right Card: Correction Notice & Direct Contact Links */}
+            <div className="lg:col-span-6 flex flex-col justify-between gap-4 rounded-[6px] border border-[#E5B869]/22 bg-gradient-to-br from-[#23150C]/95 via-[#1C110A]/95 to-[#170E08]/95 p-5 sm:p-6 shadow-lg">
+              <div>
+                <div className="mb-2.5 flex items-center gap-2 text-[11px] font-semibold tracking-wide text-[#E6B866]">
+                  <ShieldCheck
+                    className="h-3.5 w-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>ভুল সংশোধনে আপনার সহযোগিতা</span>
+                </div>
+                <p className="text-xs sm:text-[13.5px] leading-[1.8] text-[#DFCCB1]">
+                  মানুষ মাত্রই ভুলের ঊর্ধ্বে নয়। কোনো বই, তথ্য বা অডিওতে
+                  অনিচ্ছাকৃত কোনো ভুল আপনার নজরে এলে অনুগ্রহ করে আমাদের
+                  জানান—আমরা তা যাচাই করে ইনশাআল্লাহ দ্রুত সংশোধন করে নেব।
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <a
+                  href="https://wa.me/8801629780297"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-9 items-center gap-2 rounded-[4px] border border-[#E5B869]/25 bg-[#2A1A10] px-3 text-xs font-medium text-[#F5EAD8] hover:border-emerald-400/55 hover:bg-[#192920] hover:text-emerald-200 transition-colors"
+                >
+                  <MessageCircle
+                    className="h-3.5 w-3.5 text-emerald-400 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span className="tabular-nums">01629780297</span>
+                </a>
+
+                <a
+                  href="mailto:deenoratech@gmail.com"
+                  className="inline-flex h-9 items-center gap-2 rounded-[4px] border border-[#E5B869]/25 bg-[#2A1A10] px-3 text-xs font-medium text-[#F5EAD8] hover:border-[#E5B869]/70 hover:bg-[#352114] hover:text-[#F5CC7B] transition-colors"
+                >
+                  <Mail
+                    className="h-3.5 w-3.5 text-[#E5B869] shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>deenoratech@gmail.com</span>
+                </a>
+
+                <a
+                  href="https://www.facebook.com/deenoratech"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-9 items-center gap-2 rounded-[4px] border border-[#E5B869]/25 bg-[#2A1A10] px-3 text-xs font-medium text-[#F5EAD8] hover:border-sky-400/55 hover:bg-[#182330] hover:text-sky-200 transition-colors"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="h-3.5 w-3.5 fill-current text-sky-400 shrink-0"
+                    aria-hidden="true"
+                  >
+                    <path d="M13.5 22v-8.2h2.8l.4-3.2h-3.2V8.6c0-.9.3-1.6 1.6-1.6h1.7V4.1c-.3 0-1.3-.1-2.5-.1-2.5 0-4.1 1.5-4.1 4.2v2.4H7.5v3.2h2.7V22h3.3z" />
+                  </svg>
+                  <span>Facebook</span>
+                </a>
+              </div>
+            </div>
+          </div>
+
+          {/* Bottom Bar: Brand & Powered by tech.deenora.app */}
+          <div className="mt-7 flex flex-col items-center justify-between gap-3 border-t border-[#E5B869]/15 pt-5 text-xs text-[#BDA78A] sm:flex-row">
+            <p className="flex items-center gap-2 text-center sm:text-left">
+              <BookOpen
+                className="h-3.5 w-3.5 text-[#E5B869]/80 shrink-0"
+                aria-hidden="true"
+              />
+              <span>পুঁথিঘর · বাংলা চিত্রিত অডিও গ্রন্থাগার</span>
+            </p>
+
+            <p className="flex items-center gap-1.5">
+              <span>Powered by</span>
+              <a
+                href="https://tech.deenora.app/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-semibold text-[#F1C97A] underline-offset-4 hover:text-[#FFE09E] hover:underline transition-colors"
+              >
+                <span>tech.deenora.app</span>
+                <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+              </a>
+            </p>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 };

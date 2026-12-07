@@ -1,9 +1,11 @@
 import type {
   AudioSegment,
   BengaliNeuralVoice,
+  BengaliTtsVoice,
   BookPage,
   Porbo,
   SegmentMood,
+  SleepTimerMode,
 } from '../types/story';
 import { recalculatePageTimestampsForDuration } from '../lib/storyRepository';
 import {
@@ -13,7 +15,28 @@ import {
   formatCodeToMime,
   transformAudioStreamChunk,
 } from '../lib/audioStreamProtection';
-import { resolveSentenceProsody } from '../utils/storyProsody';
+import {
+  resolveSegmentVoice,
+  resolveSentenceProsody,
+} from '../utils/storyProsody';
+
+export type { SleepTimerMode };
+
+export interface SleepTimerSnapshot {
+  mode: SleepTimerMode;
+  remainingSec: number | null;
+  isFadingOut: boolean;
+}
+
+const SLEEP_FADE_DURATION_SEC = 8;
+const SLEEP_TIMER_PRESET_SECONDS: Record<
+  Exclude<SleepTimerMode, 'off' | 'end-of-porbo'>,
+  number
+> = {
+  '10m': 10 * 60,
+  '20m': 20 * 60,
+  '30m': 30 * 60,
+};
 
 function hardenAudioElement(el: HTMLAudioElement): void {
   el.preload = 'auto';
@@ -77,6 +100,8 @@ export interface AudioSyncSnapshot {
   availableVoices: VoiceOption[];
   selectedVoiceURI: string | null;
   activeVoiceName: string | null;
+  /** Active bedtime sleep timer state */
+  sleepTimer: SleepTimerSnapshot;
 }
 
 interface FlattenedSegment {
@@ -167,7 +192,8 @@ type SyncListener = (snapshot: AudioSyncSnapshot) => void;
 
 export interface AudioSyncCallbacks {
   onPageCrossed?: (newPageIndex: number) => void;
-  onPorboEnded?: () => void;
+  onPorboEnded?: (info?: { stoppedBySleepTimer?: boolean }) => void;
+  onSleepTimerExpired?: () => void;
 }
 
 export const NO_BENGALI_VOICE_MESSAGE =
@@ -272,6 +298,7 @@ export class AudioSyncController {
   private lastEmittedPageIndex = 0;
 
   private neuralVoice: BengaliNeuralVoice = 'bn-BD-PradeepNeural';
+  private dualVoiceDialogue = true;
 
   private bengaliBrowserVoices: SpeechSynthesisVoice[] = [];
   private availableVoices: VoiceOption[] = [];
@@ -282,6 +309,14 @@ export class AudioSyncController {
   private sentenceEstDurationMs = 3000;
   private hasBoundaryEvents = false;
   private boundaryTargetProgress = 0;
+
+  // Bedtime Sleep Timer state (never mutates `this.volume`, keeping user preference intact)
+  private sleepTimerMode: SleepTimerMode = 'off';
+  private sleepTimerRemainingSec: number | null = null;
+  private sleepTimerIntervalId: number | null = null;
+  private sleepTimerLastTickMs: number | null = null;
+  private sleepFadeMultiplier = 1;
+  private lastEmittedSleepTimerSec: number | null = null;
 
   constructor(callbacks: AudioSyncCallbacks = {}) {
     this.callbacks = callbacks;
@@ -423,18 +458,33 @@ export class AudioSyncController {
     });
   }
 
-  private resolveStrictBengaliBrowserVoice(): SpeechSynthesisVoice | null {
+  private resolveStrictBengaliBrowserVoice(
+    targetVoice?: BengaliTtsVoice
+  ): SpeechSynthesisVoice | null {
     this.refreshBengaliVoices();
     if (this.bengaliBrowserVoices.length === 0) return null;
 
-    if (this.preferredVoiceURI) {
+    if (this.preferredVoiceURI && !targetVoice) {
       const match = this.bengaliBrowserVoices.find(
         (v) => v.voiceURI === this.preferredVoiceURI
       );
       if (match) return match;
     }
 
-    const preferBashkar = this.neuralVoice === 'bn-IN-BashkarNeural';
+    const effectiveTarget = targetVoice ?? this.neuralVoice;
+    if (effectiveTarget === 'bn-BD-NabanitaNeural') {
+      const femaleMatch = this.bengaliBrowserVoices.find((v) => {
+        const n = v.name.toLowerCase();
+        return (
+          n.includes('nabanita') ||
+          n.includes('tanishaa') ||
+          n.includes('female')
+        );
+      });
+      if (femaleMatch) return femaleMatch;
+    }
+
+    const preferBashkar = effectiveTarget === 'bn-IN-BashkarNeural';
     const match = this.bengaliBrowserVoices.find((v) => {
       const n = v.name.toLowerCase();
       return preferBashkar
@@ -490,6 +540,20 @@ export class AudioSyncController {
   public setNeuralVoice(voice: BengaliNeuralVoice): void {
     if (this.neuralVoice === voice) return;
     this.neuralVoice = voice;
+    if (
+      this.isPlaying &&
+      (this.activeDriver === 'bengali-neural' ||
+        this.activeDriver === 'browser-tts')
+    ) {
+      this.play();
+      return;
+    }
+    this.emit();
+  }
+
+  public setDualVoiceDialogue(enabled: boolean): void {
+    if (this.dualVoiceDialogue === enabled) return;
+    this.dualVoiceDialogue = enabled;
     if (
       this.isPlaying &&
       (this.activeDriver === 'bengali-neural' ||
@@ -601,7 +665,7 @@ export class AudioSyncController {
       const audio = new Audio();
       hardenAudioElement(audio);
       audio.playbackRate = this.playbackRate;
-      audio.volume = this.volume;
+      audio.volume = this.getEffectiveAudioVolume();
 
       audio.addEventListener('loadedmetadata', () => {
         if (this.porboAudioEl !== audio) return;
@@ -776,7 +840,7 @@ export class AudioSyncController {
     this.activeDriver = 'porbo-mp3';
     this.backendError = null;
     audio.playbackRate = this.playbackRate;
-    audio.volume = this.volume;
+    audio.volume = this.getEffectiveAudioVolume();
 
     if (!this.porboBlobUrl) {
       if (!this.porboAudioLoadPromise) {
@@ -837,7 +901,7 @@ export class AudioSyncController {
     }
 
     audio.playbackRate = this.playbackRate;
-    audio.volume = this.volume;
+    audio.volume = this.getEffectiveAudioVolume();
     if (Number.isFinite(audio.duration) && audio.duration > 0) {
       const target = Math.max(
         0,
@@ -920,6 +984,13 @@ export class AudioSyncController {
 
     this.isPlaying = true;
     this.audioError = null;
+    if (
+      this.sleepTimerMode === 'end-of-porbo' &&
+      this.duration - this.currentTime > SLEEP_FADE_DURATION_SEC
+    ) {
+      this.sleepFadeMultiplier = 1;
+      this.applyEffectiveVolume();
+    }
     this.clearTimers();
     this.stopLoop();
     this.cancelBrowserSpeech();
@@ -1090,14 +1161,139 @@ export class AudioSyncController {
     this.emit();
   }
 
-  public setVolume(volume: number): void {
-    this.volume = Math.max(0, Math.min(1, volume));
+  private getEffectiveAudioVolume(): number {
+    return Math.max(0, Math.min(1, this.volume * this.sleepFadeMultiplier));
+  }
+
+  private applyEffectiveVolume(): void {
+    const effective = this.getEffectiveAudioVolume();
     if (this.porboAudioEl) {
-      this.porboAudioEl.volume = this.volume;
+      this.porboAudioEl.volume = effective;
     }
     if (this.pageAudioEl) {
-      this.pageAudioEl.volume = this.volume;
+      this.pageAudioEl.volume = effective;
     }
+  }
+
+  private stopSleepTimerInterval(): void {
+    if (this.sleepTimerIntervalId !== null) {
+      window.clearInterval(this.sleepTimerIntervalId);
+      this.sleepTimerIntervalId = null;
+    }
+    this.sleepTimerLastTickMs = null;
+  }
+
+  public setSleepTimer(mode: SleepTimerMode): void {
+    this.stopSleepTimerInterval();
+    this.sleepTimerMode = mode;
+    this.sleepFadeMultiplier = 1;
+    this.lastEmittedSleepTimerSec = null;
+
+    if (mode === 'off') {
+      this.sleepTimerRemainingSec = null;
+      this.applyEffectiveVolume();
+      this.emit();
+      return;
+    }
+
+    if (mode === 'end-of-porbo') {
+      this.sleepTimerRemainingSec = null;
+      this.applyEffectiveVolume();
+      this.emit();
+      return;
+    }
+
+    const totalSec = SLEEP_TIMER_PRESET_SECONDS[mode];
+    this.sleepTimerRemainingSec = totalSec;
+    this.lastEmittedSleepTimerSec = totalSec;
+    this.sleepTimerLastTickMs = Date.now();
+    this.applyEffectiveVolume();
+
+    if (typeof window !== 'undefined') {
+      this.sleepTimerIntervalId = window.setInterval(() => {
+        this.tickSleepTimer();
+      }, 100);
+    }
+
+    this.emit();
+  }
+
+  private tickSleepTimer(): void {
+    if (
+      this.sleepTimerMode === 'off' ||
+      this.sleepTimerMode === 'end-of-porbo' ||
+      this.sleepTimerRemainingSec === null
+    ) {
+      this.stopSleepTimerInterval();
+      return;
+    }
+
+    const now = Date.now();
+    const prevMs = this.sleepTimerLastTickMs ?? now;
+    this.sleepTimerLastTickMs = now;
+    const elapsedSec = Math.max(0, (now - prevMs) / 1000);
+    const nextRemaining = Math.max(0, this.sleepTimerRemainingSec - elapsedSec);
+    this.sleepTimerRemainingSec = nextRemaining;
+
+    if (nextRemaining <= 0) {
+      this.completeSleepTimerFadeAndPause();
+      return;
+    }
+
+    if (nextRemaining <= SLEEP_FADE_DURATION_SEC) {
+      // Smooth ease-out volume ramp from 1 -> 0 over the final 8 seconds
+      const linear = nextRemaining / SLEEP_FADE_DURATION_SEC;
+      this.sleepFadeMultiplier = Math.max(0, Math.min(1, linear * linear));
+      this.applyEffectiveVolume();
+    } else if (this.sleepFadeMultiplier !== 1) {
+      this.sleepFadeMultiplier = 1;
+      this.applyEffectiveVolume();
+    }
+
+    const wholeSec = Math.ceil(nextRemaining);
+    if (wholeSec !== this.lastEmittedSleepTimerSec) {
+      this.lastEmittedSleepTimerSec = wholeSec;
+      this.emit();
+    }
+  }
+
+  private updateEndOfPorboFade(): void {
+    if (this.sleepTimerMode !== 'end-of-porbo' || !this.isPlaying) return;
+    const remainingInPorbo = Math.max(0, this.duration - this.currentTime);
+    if (
+      this.duration > SLEEP_FADE_DURATION_SEC + 2 &&
+      remainingInPorbo <= SLEEP_FADE_DURATION_SEC
+    ) {
+      const linear = remainingInPorbo / SLEEP_FADE_DURATION_SEC;
+      this.sleepFadeMultiplier = Math.max(0, Math.min(1, linear * linear));
+      this.applyEffectiveVolume();
+    } else if (this.sleepFadeMultiplier !== 1) {
+      this.sleepFadeMultiplier = 1;
+      this.applyEffectiveVolume();
+    }
+  }
+
+  private completeSleepTimerFadeAndPause(): void {
+    this.stopSleepTimerInterval();
+    this.sleepFadeMultiplier = 0;
+    this.applyEffectiveVolume();
+
+    // Pause active audio cleanly
+    this.pause();
+
+    // Clear timer and immediately restore user's original volume for next playback
+    this.sleepTimerMode = 'off';
+    this.sleepTimerRemainingSec = null;
+    this.lastEmittedSleepTimerSec = null;
+    this.sleepFadeMultiplier = 1;
+    this.applyEffectiveVolume();
+    this.emit();
+    this.callbacks.onSleepTimerExpired?.();
+  }
+
+  public setVolume(volume: number): void {
+    this.volume = Math.max(0, Math.min(1, volume));
+    this.applyEffectiveVolume();
     if (this.isPlaying && this.activeDriver === 'browser-tts') {
       const sessionId = ++this.playSessionId;
       this.clearTimers();
@@ -1109,6 +1305,13 @@ export class AudioSyncController {
 
   public getSnapshot(): AudioSyncSnapshot {
     const activeItem = this.flatSegments[this.activeFlatIndex] ?? null;
+    const isFadingOut =
+      (this.sleepTimerRemainingSec !== null &&
+        this.sleepTimerRemainingSec <= SLEEP_FADE_DURATION_SEC &&
+        this.sleepTimerRemainingSec > 0) ||
+      (this.sleepTimerMode === 'end-of-porbo' &&
+        this.isPlaying &&
+        this.sleepFadeMultiplier < 0.99);
     return {
       isPlaying: this.isPlaying,
       isBuffering: this.isBuffering,
@@ -1129,14 +1332,35 @@ export class AudioSyncController {
       availableVoices: this.availableVoices,
       selectedVoiceURI: this.preferredVoiceURI,
       activeVoiceName: this.getActiveVoiceDisplayName(),
+      sleepTimer: {
+        mode: this.sleepTimerMode,
+        remainingSec:
+          this.sleepTimerRemainingSec !== null
+            ? Math.ceil(this.sleepTimerRemainingSec)
+            : null,
+        isFadingOut,
+      },
     };
+  }
+
+  private buildNeuralPageCacheKey(
+    pageId: string,
+    voice: BengaliNeuralVoice,
+    dualVoiceDialogue: boolean
+  ): string {
+    return `${pageId}::${voice}::${dualVoiceDialogue ? 'dual' : 'single'}`;
   }
 
   private async fetchNeuralPageAudio(
     page: BookPage,
-    voice: BengaliNeuralVoice
+    voice: BengaliNeuralVoice,
+    dualVoiceDialogue: boolean = this.dualVoiceDialogue
   ): Promise<{ data: NeuralPageAudioResult | null; error?: string }> {
-    const cacheKey = `${page.id}::${voice}`;
+    const cacheKey = this.buildNeuralPageCacheKey(
+      page.id,
+      voice,
+      dualVoiceDialogue
+    );
     const cached = this.neuralPageCache.get(cacheKey);
     if (cached) return { data: cached };
 
@@ -1154,6 +1378,7 @@ export class AudioSyncController {
               id: s.id,
               text: s.text,
               mood: s.mood,
+              voice: resolveSegmentVoice(s, voice, dualVoiceDialogue),
             })),
           }),
         });
@@ -1195,7 +1420,8 @@ export class AudioSyncController {
 
   /**
    * Plays a page cleanly and directly through a standard `<audio>` element using
-   * HD 96kbps Microsoft Edge Neural Male MP3 + exact WordBoundary timestamps.
+   * HD 96kbps Microsoft Edge Neural MP3 (with multi-voice dialogue routing) +
+   * exact WordBoundary timestamps.
    */
   private async playPageWithNeuralTts(
     pageIndex: number,
@@ -1218,7 +1444,8 @@ export class AudioSyncController {
     }
 
     const voice = this.neuralVoice;
-    const cacheKey = `${page.id}::${voice}`;
+    const dualVoice = this.dualVoiceDialogue;
+    const cacheKey = this.buildNeuralPageCacheKey(page.id, voice, dualVoice);
     const firstFlat =
       this.flatSegments.find(
         (f) =>
@@ -1230,10 +1457,15 @@ export class AudioSyncController {
       this.activeFlatIndex = firstFlat.index;
       this.activeSegmentProgress = 0;
       this.currentTime = firstFlat.segment.startTime;
+      const firstVoice = resolveSegmentVoice(
+        firstFlat.segment,
+        voice,
+        dualVoice
+      );
       this.activeMood = resolveSentenceProsody(
         firstFlat.segment.text,
         firstFlat.segment.mood,
-        voice
+        firstVoice
       ).mood;
     }
 
@@ -1242,7 +1474,7 @@ export class AudioSyncController {
     this.emit();
 
     const { data: neuralData, error: fetchError } =
-      await this.fetchNeuralPageAudio(page, voice);
+      await this.fetchNeuralPageAudio(page, voice, dualVoice);
 
     if (sessionId !== this.playSessionId || !this.isPlaying) return;
     this.isBuffering = false;
@@ -1310,7 +1542,7 @@ export class AudioSyncController {
         return;
       }
     }
-    audio.volume = this.volume;
+    audio.volume = this.getEffectiveAudioVolume();
     audio.playbackRate = this.playbackRate;
 
     const seekStart = () => {
@@ -1402,7 +1634,7 @@ export class AudioSyncController {
 
       if (!prefetchedNext && nextPage && t > clipDur * 0.4) {
         prefetchedNext = true;
-        void this.fetchNeuralPageAudio(nextPage, voice);
+        void this.fetchNeuralPageAudio(nextPage, voice, dualVoice);
       }
 
       const matched =
@@ -1434,6 +1666,7 @@ export class AudioSyncController {
 
       const ratio = Math.max(0, Math.min(1, t / clipDur));
       this.currentTime = pageStartSec + ratio * pageSpanSec;
+      this.updateEndOfPorboFade();
       this.emit();
       this.rafId = window.requestAnimationFrame(tick);
     };
@@ -1490,7 +1723,14 @@ export class AudioSyncController {
       return;
     }
 
-    const bengaliVoice = this.resolveStrictBengaliBrowserVoice();
+    const item = this.flatSegments[flatIndex];
+    const resolvedSegmentVoice = resolveSegmentVoice(
+      item.segment,
+      this.neuralVoice,
+      this.dualVoiceDialogue
+    );
+    const bengaliVoice =
+      this.resolveStrictBengaliBrowserVoice(resolvedSegmentVoice);
     if (!bengaliVoice) {
       this.activeDriver = 'unavailable';
       this.isPlaying = false;
@@ -1499,11 +1739,10 @@ export class AudioSyncController {
       return;
     }
 
-    const item = this.flatSegments[flatIndex];
     const prosody = resolveSentenceProsody(
       item.segment.text,
       item.segment.mood,
-      this.neuralVoice
+      resolvedSegmentVoice
     );
 
     this.activeFlatIndex = flatIndex;
@@ -1533,7 +1772,7 @@ export class AudioSyncController {
       utterance.voice = bengaliVoice;
       utterance.lang = bengaliVoice.lang;
       utterance.rate = Math.max(0.7, Math.min(1.5, this.playbackRate * 0.96));
-      utterance.volume = this.volume;
+      utterance.volume = this.getEffectiveAudioVolume();
       utterance.pitch = 1.0;
 
       const textLen = Math.max(1, item.segment.text.length);
@@ -1685,7 +1924,7 @@ export class AudioSyncController {
     if (audio.src !== page.audioUrl) {
       audio.src = page.audioUrl;
     }
-    audio.volume = this.volume;
+    audio.volume = this.getEffectiveAudioVolume();
     audio.playbackRate = this.playbackRate;
 
     const applySeek = () => {
@@ -1766,6 +2005,7 @@ export class AudioSyncController {
         Math.min(1, (ratio - matched.startRatio) / segSpan)
       );
       this.currentTime = pageStartSec + ratio * pageSpanSec;
+      this.updateEndOfPorboFade();
       this.emit();
       this.rafId = window.requestAnimationFrame(tick);
     };
@@ -1799,6 +2039,7 @@ export class AudioSyncController {
         this.lastEmittedPageIndex = resolved.pageIndex;
         this.callbacks.onPageCrossed?.(resolved.pageIndex);
       }
+      this.updateEndOfPorboFade();
       this.emit();
       this.rafId = window.requestAnimationFrame(tick);
     };
@@ -1859,6 +2100,7 @@ export class AudioSyncController {
   }
 
   private handlePlaybackEnded(): void {
+    const stoppedBySleepTimer = this.sleepTimerMode === 'end-of-porbo';
     this.isPlaying = false;
     this.isBuffering = false;
     this.isEnded = true;
@@ -1866,8 +2108,18 @@ export class AudioSyncController {
     this.stopLoop();
     this.clearTimers();
     this.cancelBrowserSpeech();
+    if (stoppedBySleepTimer) {
+      this.sleepTimerMode = 'off';
+      this.sleepTimerRemainingSec = null;
+      this.lastEmittedSleepTimerSec = null;
+      this.sleepFadeMultiplier = 1;
+      this.applyEffectiveVolume();
+    }
     this.emit();
-    this.callbacks.onPorboEnded?.();
+    this.callbacks.onPorboEnded?.({ stoppedBySleepTimer });
+    if (stoppedBySleepTimer) {
+      this.callbacks.onSleepTimerExpired?.();
+    }
   }
 
   private cancelBrowserSpeech(): void {
@@ -1902,6 +2154,8 @@ export class AudioSyncController {
   }
 
   public destroy(): void {
+    this.stopSleepTimerInterval();
+    this.sleepFadeMultiplier = 1;
     this.pause();
     this.cleanupPorboAudioEl();
     if (this.pageAudioEl) {

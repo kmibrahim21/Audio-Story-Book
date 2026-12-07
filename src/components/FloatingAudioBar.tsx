@@ -1,10 +1,12 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   BookOpenCheck,
+  Check,
   FileAudio,
   Loader2,
   Mic,
+  Moon,
   Pause,
   Play,
   RotateCcw,
@@ -17,6 +19,7 @@ import type {
   BengaliNeuralVoice,
   Porbo,
   ReaderSettings,
+  SleepTimerMode,
 } from '../types/story';
 import { formatBengaliTime, toBengaliDigits } from '../utils/bengali';
 
@@ -24,6 +27,7 @@ interface FloatingAudioBarProps {
   porbo: Porbo;
   audioState: AudioSyncSnapshot;
   settings: ReaderSettings;
+  bedtimeDimMode?: boolean;
   customAudioLabel?: string;
   onTogglePlay: () => void;
   onSkip: (deltaSec: number) => void;
@@ -32,9 +36,19 @@ interface FloatingAudioBarProps {
   onChangeNeuralVoice: (voice: BengaliNeuralVoice) => void;
   onToggleAutoFlip: () => void;
   onChangeVolume: (volume: number) => void;
+  onSetSleepTimer?: (mode: SleepTimerMode) => void;
+  onToggleBedtimeDimMode?: () => void;
 }
 
 const SPEED_OPTIONS: (0.75 | 1 | 1.25 | 1.5)[] = [0.75, 1, 1.25, 1.5];
+
+const SLEEP_TIMER_OPTIONS: { mode: SleepTimerMode; label: string }[] = [
+  { mode: 'off', label: 'বন্ধ' },
+  { mode: '10m', label: '১০ মিনিট' },
+  { mode: '20m', label: '২০ মিনিট' },
+  { mode: '30m', label: '৩০ মিনিট' },
+  { mode: 'end-of-porbo', label: 'পর্ব শেষে বন্ধ' },
+];
 
 const MOOD_LABELS: Record<AudioSyncSnapshot['activeMood'], string> = {
   narration: 'গল্পকথন',
@@ -49,6 +63,7 @@ export const FloatingAudioBar: React.FC<FloatingAudioBarProps> = ({
   porbo,
   audioState,
   settings,
+  bedtimeDimMode = false,
   customAudioLabel,
   onTogglePlay,
   onSkip,
@@ -57,7 +72,44 @@ export const FloatingAudioBar: React.FC<FloatingAudioBarProps> = ({
   onChangeNeuralVoice,
   onToggleAutoFlip,
   onChangeVolume,
+  onSetSleepTimer,
+  onToggleBedtimeDimMode,
 }) => {
+  const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
+  const sleepMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!sleepMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        sleepMenuRef.current &&
+        !sleepMenuRef.current.contains(e.target as Node)
+      ) {
+        setSleepMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSleepMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [sleepMenuOpen]);
+
+  const sleepTimer = audioState.sleepTimer;
+  const isSleepTimerActive = sleepTimer.mode !== 'off';
+  const sleepBadgeText =
+    sleepTimer.mode === 'end-of-porbo'
+      ? 'পর্ব শেষে'
+      : sleepTimer.remainingSec !== null
+        ? formatBengaliTime(sleepTimer.remainingSec)
+        : null;
+
   const duration = Math.max(1, audioState.duration);
   const progressPct = Math.min(
     100,
@@ -256,6 +308,118 @@ export const FloatingAudioBar: React.FC<FloatingAudioBarProps> = ({
               <BookOpenCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span className="hidden xl:inline">অটো</span>
             </button>
+
+            {/* Bedtime Sleep Timer + Dim Mode Menu */}
+            {onSetSleepTimer && (
+              <div ref={sleepMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setSleepMenuOpen((o) => !o)}
+                  aria-expanded={sleepMenuOpen}
+                  aria-haspopup="menu"
+                  aria-label="ঘুমের টাইমার ও ঘুমের মোড"
+                  title="ঘুমের টাইমার"
+                  className={`inline-flex h-8 items-center gap-1 rounded-[4px] border px-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    isSleepTimerActive || sleepMenuOpen || bedtimeDimMode
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'border-[var(--desk-border)] bg-[var(--paper-bg)] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  <Moon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  {sleepBadgeText && (
+                    <span
+                      className={`text-[11px] font-semibold tabular-nums ${
+                        sleepTimer.isFadingOut ? 'animate-pulse' : ''
+                      }`}
+                    >
+                      {sleepBadgeText}
+                    </span>
+                  )}
+                </button>
+
+                {sleepMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="ঘুমের টাইমার বিকল্পসমূহ"
+                    className="absolute right-0 bottom-full mb-2.5 z-40 w-56 rounded-[6px] border border-[var(--chrome-border)] bg-[var(--paper-bg)] p-2 shadow-xl"
+                  >
+                    <div className="flex items-center justify-between border-b border-[var(--desk-border)] px-2 pb-1.5 mb-1.5">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-primary)]">
+                        <Moon
+                          className="h-3.5 w-3.5 text-[var(--accent)]"
+                          aria-hidden="true"
+                        />
+                        <span>ঘুমের টাইমার</span>
+                      </span>
+                      {sleepBadgeText && (
+                        <span className="text-[11px] font-semibold text-[var(--accent)] tabular-nums">
+                          {sleepBadgeText}
+                        </span>
+                      )}
+                    </div>
+
+                    {sleepTimer.isFadingOut && (
+                      <p className="mb-1.5 rounded-[4px] bg-[var(--accent-soft)] px-2 py-1 text-[11px] text-[var(--accent)]">
+                        শব্দ ধীরে ধীরে কমে বন্ধ হচ্ছে...
+                      </p>
+                    )}
+
+                    <div className="space-y-0.5">
+                      {SLEEP_TIMER_OPTIONS.map((opt) => {
+                        const selected = sleepTimer.mode === opt.mode;
+                        return (
+                          <button
+                            key={opt.mode}
+                            type="button"
+                            role="menuitemradio"
+                            aria-checked={selected}
+                            onClick={() => {
+                              onSetSleepTimer(opt.mode);
+                              setSleepMenuOpen(false);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-[4px] px-2.5 py-1.5 text-left text-xs transition-colors cursor-pointer ${
+                              selected
+                                ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'
+                                : 'text-[var(--ink-primary)] hover:bg-[var(--paper-alt)]'
+                            }`}
+                          >
+                            <span>{opt.label}</span>
+                            {selected && (
+                              <Check className="h-3.5 w-3.5 shrink-0" />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {onToggleBedtimeDimMode && (
+                      <div className="mt-2 border-t border-[var(--desk-border)] pt-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSleepMenuOpen(false);
+                            onToggleBedtimeDimMode();
+                          }}
+                          className={`flex w-full items-center justify-between rounded-[4px] border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                            bedtimeDimMode
+                              ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
+                              : 'border-[var(--desk-border)] bg-[var(--paper-alt)] text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)]'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <Moon className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>ঘুমের মোড</span>
+                          </span>
+                          <span className="text-[10.5px] opacity-85">
+                            {bedtimeDimMode ? 'চালু' : 'এক ট্যাপে'}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Volume Control */}
             <div className="hidden md:flex items-center gap-1 pl-0.5">

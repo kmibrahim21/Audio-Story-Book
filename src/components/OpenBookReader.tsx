@@ -1,12 +1,15 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Bookmark,
   ChevronLeft,
   ChevronRight,
+  MapPin,
   Maximize2,
   RotateCcw,
+  Sparkles,
 } from 'lucide-react';
+import type { AudioSyncSnapshot } from '../audio/AudioSyncController';
 import type {
   BookPage,
   GlossaryTerm,
@@ -25,12 +28,14 @@ interface OpenBookReaderProps {
   fontScale: number;
   activeSegmentId: string | null;
   activeSegmentProgress: number;
+  activeMood?: AudioSyncSnapshot['activeMood'];
   isPlaying: boolean;
   isBookmarked: boolean;
   autoAdvanceSeconds: number | null;
   onCancelAutoAdvance: () => void;
   onGoToPage: (newPageIndex: number, direction?: 'next' | 'prev') => void;
   onNextPorbo: () => void;
+  onCompletePorbo?: () => void;
   onBackToShelf: () => void;
   onSeekSegment: (segmentId: string) => void;
   onToggleBookmark: () => void;
@@ -44,6 +49,23 @@ interface FlipAnimationState {
   toPage: BookPage;
 }
 
+interface JourneyStop {
+  location: string;
+  firstPageIndex: number;
+  lastPageIndex: number;
+}
+
+type BookAtmosphereMood = 'neutral' | 'suspense' | 'emotional' | 'dramatic';
+
+function resolveBookAtmosphereMood(
+  mood?: AudioSyncSnapshot['activeMood']
+): BookAtmosphereMood {
+  if (mood === 'suspense' || mood === 'question') return 'suspense';
+  if (mood === 'emotional') return 'emotional';
+  if (mood === 'dramatic') return 'dramatic';
+  return 'neutral';
+}
+
 export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
   story,
   porbo,
@@ -52,12 +74,14 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
   fontScale,
   activeSegmentId,
   activeSegmentProgress,
+  activeMood = 'narration',
   isPlaying,
   isBookmarked,
   autoAdvanceSeconds,
   onCancelAutoAdvance,
   onGoToPage,
   onNextPorbo,
+  onCompletePorbo,
   onBackToShelf,
   onSeekSegment,
   onToggleBookmark,
@@ -68,6 +92,59 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
   const currentPage = porbo.pages[pageIndex] ?? porbo.pages[0];
   const isFirstPage = pageIndex === 0;
   const isLastPage = pageIndex === totalPages - 1;
+  const atmosphereMood = resolveBookAtmosphereMood(activeMood);
+
+  // Build optional Story Journey stops ONLY if at least one page defines `sceneLocation`
+  const journeyStops = useMemo<JourneyStop[]>(() => {
+    const hasAnyLocation = porbo.pages.some(
+      (p) => typeof p.sceneLocation === 'string' && p.sceneLocation.trim().length > 0
+    );
+    if (!hasAnyLocation) return [];
+
+    const stops: JourneyStop[] = [];
+    porbo.pages.forEach((p, idx) => {
+      const loc = p.sceneLocation?.trim();
+      if (loc) {
+        const prev = stops[stops.length - 1];
+        if (prev && prev.location === loc) {
+          prev.lastPageIndex = idx;
+        } else {
+          stops.push({
+            location: loc,
+            firstPageIndex: idx,
+            lastPageIndex: idx,
+          });
+        }
+      } else if (stops.length > 0) {
+        stops[stops.length - 1].lastPageIndex = idx;
+      }
+    });
+    return stops;
+  }, [porbo.pages]);
+
+  const activeJourneyIndex = useMemo(() => {
+    if (journeyStops.length === 0) return -1;
+    const direct = journeyStops.findIndex(
+      (stop) => pageIndex >= stop.firstPageIndex && pageIndex <= stop.lastPageIndex
+    );
+    if (direct >= 0) return direct;
+    return 0;
+  }, [journeyStops, pageIndex]);
+
+  const journeyStripRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (activeJourneyIndex < 0 || !journeyStripRef.current) return;
+    const activeNode = journeyStripRef.current.querySelector<HTMLElement>(
+      '[data-active-journey-stop="true"]'
+    );
+    if (activeNode) {
+      activeNode.scrollIntoView({
+        inline: 'center',
+        block: 'nearest',
+        behavior: 'smooth',
+      });
+    }
+  }, [activeJourneyIndex, porbo.id]);
 
   const [flipState, setFlipState] = useState<FlipAnimationState | null>(null);
   const flipTimerRef = useRef<number | null>(null);
@@ -259,10 +336,98 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
   const displayedRightPage =
     flipState?.direction === 'prev' ? flipState.fromPage : currentPage;
 
+  const hasJourneyStrip = journeyStops.length > 0;
+
   return (
     <div className="relative mx-auto flex w-full max-w-[1060px] flex-col items-center px-3 sm:px-5">
+      {/* Mood-Reactive Ambient Desk Vignette Layers (smooth 1.2s ease crossfade; never dims paper text contrast) */}
+      <div
+        aria-hidden="true"
+        className={`mood-atmosphere-layer mood-atmosphere-suspense pointer-events-none fixed inset-0 z-0 ${
+          atmosphereMood === 'suspense' ? 'opacity-100' : 'opacity-0'
+        }`}
+      />
+      <div
+        aria-hidden="true"
+        className={`mood-atmosphere-layer mood-atmosphere-emotional pointer-events-none fixed inset-0 z-0 ${
+          atmosphereMood === 'emotional' ? 'opacity-100' : 'opacity-0'
+        }`}
+      />
+      <div
+        aria-hidden="true"
+        className={`mood-atmosphere-layer mood-atmosphere-dramatic pointer-events-none fixed inset-0 z-0 ${
+          atmosphereMood === 'dramatic' ? 'opacity-100' : 'opacity-0'
+        }`}
+      />
+
+      {/* Optional Minimal Horizontal Story Journey / Scene Location Strip */}
+      {hasJourneyStrip && (
+        <nav
+          aria-label="গল্পের দৃশ্যপট ও স্থানক্রম"
+          className="relative z-10 mb-2.5 w-full max-w-[880px] xl:max-w-[920px]"
+        >
+          <div
+            ref={journeyStripRef}
+            className="story-journey-scroll flex items-center gap-1 overflow-x-auto rounded-[5px] border border-[var(--desk-border)] bg-[var(--chrome-bg)] px-3 py-1.5 backdrop-blur-xs"
+          >
+            <MapPin
+              className="mr-1 h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
+              aria-hidden="true"
+            />
+            {journeyStops.map((stop, idx) => {
+              const isCurrent = idx === activeJourneyIndex;
+              const isVisited = idx < activeJourneyIndex;
+              return (
+                <React.Fragment key={`${stop.location}-${stop.firstPageIndex}`}>
+                  {idx > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className={`h-[1.5px] w-4 sm:w-6 shrink-0 rounded-full transition-colors duration-500 ${
+                        idx <= activeJourneyIndex
+                          ? 'bg-[var(--accent)]/65'
+                          : 'bg-[var(--desk-border)]'
+                      }`}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    data-active-journey-stop={isCurrent ? 'true' : undefined}
+                    aria-current={isCurrent ? 'step' : undefined}
+                    onClick={() =>
+                      onGoToPage(
+                        stop.firstPageIndex,
+                        stop.firstPageIndex > pageIndex ? 'next' : 'prev'
+                      )
+                    }
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] transition-all duration-300 cursor-pointer whitespace-nowrap ${
+                      isCurrent
+                        ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'
+                        : isVisited
+                          ? 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                          : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 rounded-full transition-all duration-300 ${
+                        isCurrent
+                          ? 'bg-[var(--accent)] ring-3 ring-[var(--accent)]/25'
+                          : isVisited
+                            ? 'bg-[var(--accent)]/55'
+                            : 'bg-[var(--ink-muted)]/40'
+                      }`}
+                    />
+                    <span className="font-literary">{stop.location}</span>
+                  </button>
+                </React.Fragment>
+              );
+            })}
+          </div>
+        </nav>
+      )}
+
       {/* Desktop / Tablet: Realistic 2-Page Hardbound Open Book Spread */}
-      <div className="hidden md:flex w-full items-center justify-center gap-3 lg:gap-4">
+      <div className="relative z-10 hidden md:flex w-full items-center justify-center gap-3 lg:gap-4">
         {/* Previous Spread Button */}
         <button
           type="button"
@@ -277,7 +442,10 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
 
         {/* Physical Hardbound Book Shell */}
         <div className="book-stage-3d relative w-full max-w-[880px] xl:max-w-[920px]">
-          <div className="book-hardcover-board relative rounded-[8px] px-[7px] pt-[7px] pb-[11px] lg:px-[9px] lg:pt-[8px] lg:pb-[12px]">
+          <div
+            data-book-mood={atmosphereMood}
+            className="book-hardcover-board relative rounded-[8px] px-[7px] pt-[7px] pb-[11px] lg:px-[9px] lg:pt-[8px] lg:pb-[12px]"
+          >
             {/* Subtle Gold-Foil Debossed Inner Cover Frame */}
             <div
               aria-hidden="true"
@@ -335,7 +503,11 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
 
             {/* Two-Page Spread Canvas (Viewport-Fitted for 100% Desktop Zoom) */}
             <div
-              className="relative grid grid-cols-2 h-[clamp(380px,calc(100dvh-184px),545px)] rounded-[2px] overflow-hidden shadow-[0_1px_0_rgba(255,255,255,0.35),0_4px_10px_rgba(0,0,0,0.28)]"
+              className={`relative grid grid-cols-2 rounded-[2px] overflow-hidden shadow-[0_1px_0_rgba(255,255,255,0.35),0_4px_10px_rgba(0,0,0,0.28)] ${
+                hasJourneyStrip
+                  ? 'h-[clamp(356px,calc(100dvh-222px),520px)]'
+                  : 'h-[clamp(380px,calc(100dvh-184px),545px)]'
+              }`}
               style={{
                 marginLeft: `${Math.max(0, leftStackWidth - 3)}px`,
                 marginRight: `${Math.max(0, rightStackWidth - 3)}px`,
@@ -507,25 +679,37 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                             </p>
                           </div>
 
-                          {nextPorbo ? (
-                            <button
-                              type="button"
-                              onClick={onNextPorbo}
-                              className="inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer whitespace-nowrap"
-                            >
-                              <span>পরবর্তী পর্ব পড়ুন</span>
-                              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={onBackToShelf}
-                              className="inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer whitespace-nowrap"
-                            >
-                              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>গ্রন্থাগারে ফিরুন</span>
-                            </button>
-                          )}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {onCompletePorbo && (
+                              <button
+                                type="button"
+                                onClick={onCompletePorbo}
+                                className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--accent)]/45 bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-fg)] transition-colors cursor-pointer whitespace-nowrap"
+                              >
+                                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>পর্ব সম্পন্ন</span>
+                              </button>
+                            )}
+                            {nextPorbo ? (
+                              <button
+                                type="button"
+                                onClick={onNextPorbo}
+                                className="inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer whitespace-nowrap"
+                              >
+                                <span>পরবর্তী পর্ব পড়ুন</span>
+                                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={onBackToShelf}
+                                className="inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer whitespace-nowrap"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>গ্রন্থাগারে ফিরুন</span>
+                              </button>
+                            )}
+                          </div>
                         </div>
 
                         {autoAdvanceSeconds !== null && nextPorbo && (
@@ -717,12 +901,13 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
 
       {/* Mobile: Single-Page Tactile Book View */}
       <div
-        className="book-stage-3d md:hidden w-full max-w-lg"
+        className="book-stage-3d relative z-10 md:hidden w-full max-w-lg"
         onTouchStart={handleMobileTouchStart}
         onTouchEnd={handleMobileTouchEnd}
       >
         <div
-          className="relative rounded-[6px] border border-[#2d2219]/25 bg-[#32261d] p-[4px]"
+          data-book-mood={atmosphereMood}
+          className="book-mobile-shell relative rounded-[6px] border border-[#2d2219]/25 bg-[#32261d] p-[4px]"
           style={{
             boxShadow: '0 16px 32px -10px var(--book-shadow)',
           }}
@@ -821,6 +1006,16 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                       : 'সম্পূর্ণ উপাখ্যানটি সমাপ্ত হয়েছে।'}
                   </p>
                   <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {onCompletePorbo && (
+                      <button
+                        type="button"
+                        onClick={onCompletePorbo}
+                        className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--accent)]/45 bg-[var(--accent-soft)] px-3.5 py-2 text-xs font-semibold text-[var(--accent)]"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>পর্ব সম্পন্ন</span>
+                      </button>
+                    )}
                     {nextPorbo ? (
                       <button
                         type="button"
@@ -898,7 +1093,7 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
 
       {/* Quiet Page Indicator Dots Below Book */}
       <div
-        className="mt-2.5 flex items-center justify-center gap-1.5"
+        className="relative z-10 mt-2.5 flex items-center justify-center gap-1.5"
         role="tablist"
         aria-label="পৃষ্ঠা নির্বাচন"
       >

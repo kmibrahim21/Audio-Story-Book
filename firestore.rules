@@ -134,6 +134,8 @@ service cloud.firestore {
         'pages',
         'sentenceTimings',
         'deevoxSettings',
+        'takeawayBn',
+        'quiz',
         'published',
         'createdBy',
         'publishedAt',
@@ -147,7 +149,33 @@ service cloud.firestore {
       data.pages is list && data.pages.size() >= 1 && data.pages.size() <= 80 && data.pages[0] is map &&
       (!('sentenceTimings' in data) || (data.sentenceTimings is list && data.sentenceTimings.size() <= 1000)) &&
       (!('deevoxSettings' in data) || data.deevoxSettings is map) &&
+      (!('takeawayBn' in data) || (data.takeawayBn is string && data.takeawayBn.size() <= 600)) &&
+      (!('quiz' in data) || (data.quiz is list && data.quiz.size() <= 5 && (data.quiz.size() == 0 || data.quiz[0] is map))) &&
       data.publishedAt is timestamp;
+    }
+
+    function isValidUserProgress(data) {
+      return data.keys().hasAll([
+        'currentStreak',
+        'longestStreak',
+        'activeDates',
+        'completedPorboKeys',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'currentStreak',
+        'longestStreak',
+        'activeDates',
+        'dailySeconds',
+        'completedPorboKeys',
+        'updatedAt'
+      ]) &&
+      data.currentStreak is number && data.currentStreak >= 0 && data.currentStreak <= 10000 &&
+      data.longestStreak is number && data.longestStreak >= 0 && data.longestStreak <= 10000 &&
+      data.activeDates is list && data.activeDates.size() <= 366 && (data.activeDates.size() == 0 || data.activeDates[0] is string) &&
+      (!('dailySeconds' in data) || data.dailySeconds is map) &&
+      data.completedPorboKeys is list && data.completedPorboKeys.size() <= 1000 && (data.completedPorboKeys.size() == 0 || data.completedPorboKeys[0] is string) &&
+      data.updatedAt is timestamp;
     }
 
     match /admins/{userId} {
@@ -157,6 +185,22 @@ service cloud.firestore {
       allow list: if isBootstrappedAdmin();
       allow create, delete: if isValidId(userId) && isAdmin();
       allow update: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProgress(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidUserProgress(incoming()) &&
+        isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
     }
 
     match /books/{bookId} {

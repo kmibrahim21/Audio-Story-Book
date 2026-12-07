@@ -2,6 +2,8 @@ import {
   SAHABA_CATEGORY_LABEL,
   SAHABA_CATEGORY_VALUE,
   type BookCategory,
+  type Porbo,
+  type PorboQuizQuestion,
   type SahabaSubcategory,
   type Story,
   type StoryCategory,
@@ -42,6 +44,145 @@ export const SAHABA_FILTER_OPTIONS: ('সব' | SahabaSubcategory)[] = [
   'সব',
   ...SAHABA_SUBCATEGORIES,
 ];
+
+export interface SamplePorboReflection {
+  takeawayBn: string;
+  quiz: PorboQuizQuestion[];
+}
+
+/**
+ * Sample Bengali takeaways and 2-question mini-quizzes for demo stories and
+ * category-based templates in Admin Studio. Real Firestore Porbo fields
+ * (`porbo.takeawayBn` / `porbo.quiz`) always take priority over these defaults.
+ */
+export const SAMPLE_DEMO_PORBO_REFLECTIONS: Record<
+  string,
+  SamplePorboReflection
+> = {
+  'sundarbans-neel-kuyasha': {
+    takeawayBn:
+      'অজানা কুয়াশা আর গভীর অরণ্যের মাঝেও স্থির মনোবল, প্রকৃতির প্রতি শ্রদ্ধা এবং প্রজ্ঞার আলোই মানুষকে সঠিক পথের সন্ধান দেয়।',
+    quiz: [
+      {
+        questionBn: 'সুন্দরবনের গভীর পথে বিপদের মুহূর্তে সবচেয়ে বড় শক্তি কোনটি?',
+        optionsBn: [
+          'তাড়াহুড়ো করে দৌড়ানো',
+          'ধৈর্য, পর্যবেক্ষণ ও স্থির মনোবল',
+          'সবকিছু ছেড়ে বসে থাকা',
+          'চিৎকার করে সাহায্য ডাকা',
+        ],
+        correctIndex: 1,
+        explanationBn:
+          'অরণ্যের প্রতিটি সংকেত মনোযোগ দিয়ে বোঝা এবং স্থির থাকাই সঠিক পথ দেখায়।',
+      },
+      {
+        questionBn: 'এই পর্বের ঘটনা থেকে প্রকৃতির প্রতি আমাদের কী শিক্ষা মেলে?',
+        optionsBn: [
+          'প্রকৃতিকে অবহেলা করা উচিত',
+          'প্রকৃতির ভারসাম্য ও রহস্যকে সম্মান জানানো উচিত',
+          'অরণ্যে আলো নিয়ে যাওয়া নিষেধ',
+          'নদীর জোয়ার-ভাটার কোনো নিয়ম নেই',
+        ],
+        correctIndex: 1,
+        explanationBn:
+          'প্রকৃতির নিয়ম ও ছন্দকে শ্রদ্ধা করলে বিপদসংকুল পথও নিরাপদ হয়ে ওঠে।',
+      },
+    ],
+  },
+  [SAHABA_CATEGORY_VALUE]: {
+    takeawayBn:
+      'সত্য ও ঈমানের পথে অবিচল ধৈর্য এবং নিঃস্বার্থ ত্যাগই একজন মানুষের জীবনকে যুগে যুগে আলোকবর্তিকা করে রাখে।',
+    quiz: [
+      {
+        questionBn: 'সাহাবিদের জীবনের সবচেয়ে বড় অনুপ্রেরণা কোন গুণটি?',
+        optionsBn: [
+          'অর্থ-সম্পদের প্রাচুর্য',
+          'আল্লাহর ওপর অটল ভরসা ও ধৈর্য',
+          'খ্যাতি ও প্রশংসার আকাঙ্ক্ষা',
+          'আরাম-আয়েশের জীবনযাপন',
+        ],
+        correctIndex: 1,
+        explanationBn:
+          'যেকোনো কঠিন পরীক্ষায় আল্লাহর ওপর তাওয়াক্কুল ও ধৈর্যই সাহাবিদের অবিচল রেখেছিল।',
+      },
+      {
+        questionBn: 'সত্যের পথে ত্যাগ ও ভ্রাতৃত্ববোধ কীভাবে সমাজকে বদলে দেয়?',
+        optionsBn: [
+          'মানুষের মাঝে দূরত্ব তৈরি করে',
+          'পরস্পরের প্রতি সহমর্মিতা ও ন্যায়ের বন্ধন দৃঢ় করে',
+          'কেবল ব্যক্তিগত লাভ এনে দেয়',
+          'কোনো পরিবর্তন আনে না',
+        ],
+        correctIndex: 1,
+        explanationBn:
+          'নিঃস্বার্থ ভ্রাতৃত্ব ও ত্যাগ সমাজে ভালোবাসা, আস্থা ও শান্তির ভিত্তি গড়ে তোলে।',
+      },
+    ],
+  },
+};
+
+export const CATEGORY_FALLBACK_TAKEAWAYS: Record<StoryCategory, string> = {
+  অ্যাডভেঞ্চার:
+    'প্রতিটি নতুন অভিযাত্রা আমাদের শেখায়—সাহস, কৌতূহল আর স্থির মনোবল থাকলে অজানা পথও আলোকিত হয়।',
+  রহস্য:
+    'সূক্ষ্ম পর্যবেক্ষণ আর ধীরস্থির চিন্তাই জটিলতম রহস্যের জট খুলে সত্যকে সামনে এনে দেয়।',
+  ভৌতিক:
+    'ভয়ের অন্ধকার যত গভীরই হোক, সাহস আর বিচক্ষণতার আলোই মনকে অটল রাখে।',
+  রূপকথা:
+    'সততা, মমতা আর হৃদয়ের উদারতাই শেষ পর্যন্ত প্রতিটি গল্পে আলো হয়ে ফিরে আসে।',
+  ইতিহাস:
+    'অতীতের সত্য ঘটনা আমাদের বর্তমানকে প্রজ্ঞা দেয় এবং ভবিষ্যতের পথ চিনতে সাহায্য করে।',
+  'আমার উপন্যাস':
+    'মানুষের অনুভূতি, সংগ্রাম আর সম্পর্কের সূক্ষ্ম টানাপোড়েনই জীবনের প্রকৃত সৌন্দর্যকে তুলে ধরে।',
+  [SAHABA_CATEGORY_VALUE]:
+    'সাহাবিদের ঈমান, ধৈর্য ও ত্যাগের স্মৃতি আমাদের হৃদয়ে সত্যের পথে অবিচল থাকার প্রেরণা জাগায়।',
+};
+
+export function getAdminSampleReflectionTemplate(
+  category?: StoryCategory
+): SamplePorboReflection {
+  if (category === SAHABA_CATEGORY_VALUE) {
+    return {
+      takeawayBn: SAMPLE_DEMO_PORBO_REFLECTIONS[SAHABA_CATEGORY_VALUE].takeawayBn,
+      quiz: SAMPLE_DEMO_PORBO_REFLECTIONS[SAHABA_CATEGORY_VALUE].quiz.map(
+        (q) => ({ ...q, optionsBn: [...q.optionsBn] })
+      ),
+    };
+  }
+  const base = SAMPLE_DEMO_PORBO_REFLECTIONS['sundarbans-neel-kuyasha'];
+  return {
+    takeawayBn:
+      (category && CATEGORY_FALLBACK_TAKEAWAYS[category]) || base.takeawayBn,
+    quiz: base.quiz.map((q) => ({ ...q, optionsBn: [...q.optionsBn] })),
+  };
+}
+
+export function resolvePorboReflection(
+  story: Story,
+  porbo: Porbo
+): {
+  takeawayBn: string;
+  quiz: PorboQuizQuestion[];
+} {
+  const customTakeaway = porbo.takeawayBn?.trim();
+  const demoPreset = SAMPLE_DEMO_PORBO_REFLECTIONS[story.id];
+  const primaryCategory = story.categories[0];
+
+  const takeawayBn =
+    customTakeaway ||
+    demoPreset?.takeawayBn ||
+    porbo.summary?.trim() ||
+    story.synopsis?.trim() ||
+    (primaryCategory ? CATEGORY_FALLBACK_TAKEAWAYS[primaryCategory] : '') ||
+    'প্রতিটি গল্পই হৃদয়ে নতুন ভাবনা ও প্রজ্ঞার আলো জ্বালিয়ে যায়।';
+
+  const quiz =
+    Array.isArray(porbo.quiz) && porbo.quiz.length > 0
+      ? porbo.quiz
+      : demoPreset?.quiz ?? [];
+
+  return { takeawayBn, quiz };
+}
 
 export function getCategoryLabel(category: BookCategory | string): string {
   if (category === SAHABA_CATEGORY_VALUE) return SAHABA_CATEGORY_LABEL;

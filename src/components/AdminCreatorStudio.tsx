@@ -30,6 +30,7 @@ import {
   LogOut,
   Mic,
   Pencil,
+  Plus,
   RefreshCw,
   RotateCcw,
   Send,
@@ -92,12 +93,14 @@ import {
 } from '../lib/storyRepository';
 import {
   ADMIN_CATEGORY_OPTIONS,
+  getAdminSampleReflectionTemplate,
   getCategoryLabel,
   SAHABA_SUBCATEGORIES,
 } from '../data/storyData';
 import {
   SAHABA_CATEGORY_VALUE,
   type BookPage,
+  type PorboQuizQuestion,
   type SahabaSubcategory,
   type StoryCategory,
 } from '../types/story';
@@ -314,6 +317,15 @@ export function AdminCreatorStudio({
   const [builderPorboSubtitle, setBuilderPorboSubtitle] = useState<string>('');
   const [builderPorboSummary, setBuilderPorboSummary] = useState<string>('');
   const [builderRawText, setBuilderRawText] = useState<string>('');
+  const [builderTakeawayBn, setBuilderTakeawayBn] = useState<string>('');
+  const [builderQuiz, setBuilderQuiz] = useState<PorboQuizQuestion[]>([]);
+  const [builderReflectionOpen, setBuilderReflectionOpen] =
+    useState<boolean>(false);
+  const [builderHadInitialReflection, setBuilderHadInitialReflection] =
+    useState<{ takeaway: boolean; quiz: boolean }>({
+      takeaway: false,
+      quiz: false,
+    });
   const [builderPageImages, setBuilderPageImages] = useState<
     Record<number, string>
   >({});
@@ -1278,6 +1290,10 @@ export function AdminCreatorStudio({
     setBuilderPorboSubtitle('');
     setBuilderPorboSummary('');
     setBuilderRawText('');
+    setBuilderTakeawayBn('');
+    setBuilderQuiz([]);
+    setBuilderReflectionOpen(false);
+    setBuilderHadInitialReflection({ takeaway: false, quiz: false });
     setBuilderPageImages({});
     setBuilderManualFile(null);
     setBuilderExistingAudioUrl('');
@@ -1297,6 +1313,19 @@ export function AdminCreatorStudio({
     setBuilderPorboSubtitle(porbo.subtitle);
     setBuilderPorboSummary(porbo.summary);
     setBuilderRawText(porboToRawText(porbo));
+    const initialTakeaway = porbo.takeawayBn ?? '';
+    const initialQuiz = Array.isArray(porbo.quiz)
+      ? porbo.quiz.map((q) => ({ ...q, optionsBn: [...q.optionsBn] }))
+      : [];
+    setBuilderTakeawayBn(initialTakeaway);
+    setBuilderQuiz(initialQuiz);
+    setBuilderReflectionOpen(
+      Boolean(initialTakeaway.trim()) || initialQuiz.length > 0
+    );
+    setBuilderHadInitialReflection({
+      takeaway: Boolean(initialTakeaway.trim()),
+      quiz: initialQuiz.length > 0,
+    });
     const imgMap: Record<number, string> = {};
     porbo.pages.forEach((pg, idx) => {
       if (pg.illustration.imageUrl) {
@@ -1309,6 +1338,41 @@ export function AdminCreatorStudio({
     setBuilderExistingDuration(porbo.audioDuration || 0);
     setBuilderAutoRecord(!porbo.audioUrl);
     setActiveTab('text-builder');
+  };
+
+  const handleAddBuilderQuizQuestion = () => {
+    setBuilderQuiz((prev) => {
+      if (prev.length >= 5) return prev;
+      return [
+        ...prev,
+        {
+          questionBn: '',
+          optionsBn: ['', '', '', ''],
+          correctIndex: 0,
+          explanationBn: '',
+        },
+      ];
+    });
+    setBuilderReflectionOpen(true);
+  };
+
+  const handleUpdateBuilderQuizQuestion = (
+    idx: number,
+    updater: (q: PorboQuizQuestion) => PorboQuizQuestion
+  ) => {
+    setBuilderQuiz((prev) => prev.map((q, i) => (i === idx ? updater(q) : q)));
+  };
+
+  const handleRemoveBuilderQuizQuestion = (idx: number) => {
+    setBuilderQuiz((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleFillSampleReflection = () => {
+    const targetBook = books.find((b) => b.id === builderBookId);
+    const tpl = getAdminSampleReflectionTemplate(targetBook?.category);
+    setBuilderTakeawayBn(tpl.takeawayBn);
+    setBuilderQuiz(tpl.quiz);
+    setBuilderReflectionOpen(true);
   };
 
   const handleBuilderPageImageUpload = async (
@@ -1363,6 +1427,43 @@ export function AdminCreatorStudio({
     const nextTotalPorbos = isUpdate
       ? targetBook.porbos.length
       : targetBook.porbos.length + 1;
+
+    const trimmedTakeaway = builderTakeawayBn.trim();
+    const cleanedQuiz: PorboQuizQuestion[] = builderQuiz
+      .map((q) => {
+        const questionBn = q.questionBn.trim();
+        const nonEmptyEntries = q.optionsBn
+          .map((opt, origIdx) => ({ text: opt.trim(), origIdx }))
+          .filter((item) => item.text.length > 0);
+        if (!questionBn || nonEmptyEntries.length < 2) return null;
+        const mappedCorrectIdx = nonEmptyEntries.findIndex(
+          (item) => item.origIdx === q.correctIndex
+        );
+        const explanationBn = q.explanationBn?.trim();
+        return {
+          questionBn,
+          optionsBn: nonEmptyEntries.map((item) => item.text),
+          correctIndex: mappedCorrectIdx >= 0 ? mappedCorrectIdx : 0,
+          ...(explanationBn ? { explanationBn } : {}),
+        };
+      })
+      .filter((item): item is PorboQuizQuestion => item !== null)
+      .slice(0, 5);
+
+    const reflectionPayload: {
+      takeawayBn?: string;
+      quiz?: PorboQuizQuestion[];
+    } = {};
+    if (trimmedTakeaway) {
+      reflectionPayload.takeawayBn = trimmedTakeaway;
+    } else if (isUpdate && builderHadInitialReflection.takeaway) {
+      reflectionPayload.takeawayBn = '';
+    }
+    if (cleanedQuiz.length > 0) {
+      reflectionPayload.quiz = cleanedQuiz;
+    } else if (isUpdate && builderHadInitialReflection.quiz) {
+      reflectionPayload.quiz = [];
+    }
 
     setBuilderPublishing(true);
     setBanner(null);
@@ -1434,6 +1535,7 @@ export function AdminCreatorStudio({
             audioUrl: uploaded.secureUrl,
             audioDuration: finalDur,
             pages: syncedPages,
+            ...reflectionPayload,
             published: true,
           },
           nextTotalPorbos,
@@ -1457,6 +1559,7 @@ export function AdminCreatorStudio({
             subtitle: builderPorboSubtitle,
             summary: builderPorboSummary,
             pages: builderPreviewPages,
+            ...reflectionPayload,
             published: true,
           },
           newTotalPorbos: nextTotalPorbos,
@@ -1494,6 +1597,7 @@ export function AdminCreatorStudio({
             audioUrl: builderExistingAudioUrl,
             audioDuration: builderExistingDuration,
             pages: pagesToSave,
+            ...reflectionPayload,
             published: true,
           },
           nextTotalPorbos,
@@ -2962,6 +3066,198 @@ export function AdminCreatorStudio({
                   placeholder="এখানে পুরো পর্বের বাংলা গল্প পেস্ট করুন বা লিখুন। দাঁড়ি (।), প্রশ্নবোধক (?) ও বিস্ময়সূচক (!) চিহ্ন অনুযায়ী বাক্যগুলো স্বয়ংক্রিয়ভাবে সিঙ্ক হবে..."
                   className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] p-3 text-sm leading-relaxed text-[#FAF0DE] placeholder:text-[#7D6852] focus:border-[#E5B869] focus:outline-none"
                 />
+              </div>
+
+              {/* Optional End-of-Porbo Takeaway & Mini-Quiz Editor */}
+              <div className="rounded-[5px] border border-[#E5B869]/25 bg-[#18100A]">
+                <button
+                  type="button"
+                  onClick={() => setBuilderReflectionOpen((o) => !o)}
+                  aria-expanded={builderReflectionOpen}
+                  className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left cursor-pointer"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Sparkles className="h-4 w-4 text-[#E5B869] shrink-0" />
+                    <div className="min-w-0">
+                      <span className="text-xs sm:text-sm font-semibold text-[#FAF0DE]">
+                        পর্বের শিক্ষা ও মিনি-কুইজ (ঐচ্ছিক)
+                      </span>
+                      <p className="text-[11px] text-[#A89275] truncate">
+                        {builderTakeawayBn.trim() || builderQuiz.length > 0
+                          ? `${builderTakeawayBn.trim() ? 'শিক্ষা যুক্ত' : 'শিক্ষা খালি'} · ${toBengaliDigits(builderQuiz.length)}টি কুইজ প্রশ্ন`
+                          : 'পর্ব শেষে শেয়ারযোগ্য কার্ড ও ২–৩টি কুইজ প্রশ্ন যুক্ত করুন'}
+                      </p>
+                    </div>
+                  </div>
+                  {builderReflectionOpen ? (
+                    <ChevronUp className="h-4 w-4 text-[#CBB799] shrink-0" />
+                  ) : (
+                    <ChevronDown className="h-4 w-4 text-[#CBB799] shrink-0" />
+                  )}
+                </button>
+
+                {builderReflectionOpen && (
+                  <div className="border-t border-[#E5B869]/18 p-4 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[11px] text-[#B8A286]">
+                        পর্ব শেষ হলে পাঠকের সামনে এই শিক্ষা ও কুইজ দেখাবে এবং শেয়ারযোগ্য PNG কার্ড তৈরি হবে।
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleFillSampleReflection}
+                        className="inline-flex items-center gap-1 rounded-[4px] border border-[#E5B869]/35 bg-[#25180F] px-2.5 py-1 text-[11px] font-medium text-[#F1C97A] hover:border-[#E5B869] cursor-pointer"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        <span>নমুনা টেমপ্লেট বসান</span>
+                      </button>
+                    </div>
+
+                    <div>
+                      <div className="mb-1 flex items-center justify-between text-xs">
+                        <label className="text-[#D8C5A8]">
+                          পর্বের মূল শিক্ষা / ভাবনা (১–২ বাক্য)
+                        </label>
+                        <span className="text-[11px] text-[#9A846B] tabular-nums">
+                          {toBengaliDigits(builderTakeawayBn.length)} / ৬০০
+                        </span>
+                      </div>
+                      <textarea
+                        rows={2}
+                        maxLength={600}
+                        value={builderTakeawayBn}
+                        onChange={(e) => setBuilderTakeawayBn(e.target.value)}
+                        placeholder="যেমন: সত্য ও ধৈর্যের পথে অবিচল থাকাই কঠিন সময়ে মানুষের সবচেয়ে বড় শক্তি।"
+                        className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] p-2.5 text-xs sm:text-sm leading-relaxed text-[#FAF0DE] placeholder:text-[#7D6852] focus:border-[#E5B869] focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-medium text-[#D8C5A8]">
+                          মিনি-কুইজ প্রশ্ন ({toBengaliDigits(builderQuiz.length)}/৫)
+                        </span>
+                        <button
+                          type="button"
+                          disabled={builderQuiz.length >= 5}
+                          onClick={handleAddBuilderQuizQuestion}
+                          className="inline-flex items-center gap-1 rounded-[4px] border border-[#E5B869]/35 bg-[#25180F] px-2.5 py-1 text-xs font-medium text-[#FAF0DE] hover:border-[#E5B869] disabled:opacity-40 cursor-pointer"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>প্রশ্ন যোগ করুন</span>
+                        </button>
+                      </div>
+
+                      {builderQuiz.map((q, qIdx) => (
+                        <div
+                          key={qIdx}
+                          className="rounded-[5px] border border-[#E5B869]/20 bg-[#140D08] p-3 space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-semibold text-[#E5B869]">
+                              প্রশ্ন {toBengaliDigits(qIdx + 1)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveBuilderQuizQuestion(qIdx)}
+                              aria-label="প্রশ্ন মুছুন"
+                              className="inline-flex items-center gap-1 text-[11px] text-red-300/85 hover:text-red-200 cursor-pointer"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              <span>মুছুন</span>
+                            </button>
+                          </div>
+
+                          <input
+                            type="text"
+                            maxLength={240}
+                            value={q.questionBn}
+                            onChange={(e) =>
+                              handleUpdateBuilderQuizQuestion(qIdx, (prev) => ({
+                                ...prev,
+                                questionBn: e.target.value,
+                              }))
+                            }
+                            placeholder="বাংলায় প্রশ্ন লিখুন..."
+                            className="h-9 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#1B120B] px-2.5 text-xs text-[#FAF0DE] placeholder:text-[#7D6852] focus:border-[#E5B869] focus:outline-none"
+                          />
+
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            {[0, 1, 2, 3].map((optIdx) => {
+                              const optVal = q.optionsBn[optIdx] ?? '';
+                              const isCorrect = q.correctIndex === optIdx;
+                              return (
+                                <div
+                                  key={optIdx}
+                                  className={`flex items-center gap-2 rounded-[4px] border px-2 py-1.5 ${
+                                    isCorrect
+                                      ? 'border-emerald-500/55 bg-emerald-950/35'
+                                      : 'border-[#E5B869]/20 bg-[#1B120B]'
+                                  }`}
+                                >
+                                  <input
+                                    type="radio"
+                                    name={`builder-quiz-correct-${qIdx}`}
+                                    checked={isCorrect}
+                                    onChange={() =>
+                                      handleUpdateBuilderQuizQuestion(
+                                        qIdx,
+                                        (prev) => ({
+                                          ...prev,
+                                          correctIndex: optIdx,
+                                        })
+                                      )
+                                    }
+                                    title="সঠিক উত্তর হিসেবে চিহ্নিত করুন"
+                                    className="h-3.5 w-3.5 accent-emerald-500 cursor-pointer shrink-0"
+                                  />
+                                  <input
+                                    type="text"
+                                    maxLength={140}
+                                    value={optVal}
+                                    onChange={(e) =>
+                                      handleUpdateBuilderQuizQuestion(
+                                        qIdx,
+                                        (prev) => {
+                                          const nextOpts = [
+                                            prev.optionsBn[0] ?? '',
+                                            prev.optionsBn[1] ?? '',
+                                            prev.optionsBn[2] ?? '',
+                                            prev.optionsBn[3] ?? '',
+                                          ];
+                                          nextOpts[optIdx] = e.target.value;
+                                          return {
+                                            ...prev,
+                                            optionsBn: nextOpts,
+                                          };
+                                        }
+                                      )
+                                    }
+                                    placeholder={`অপশন ${['ক', 'খ', 'গ', 'ঘ'][optIdx]}${optIdx < 2 ? ' *' : ' (ঐচ্ছিক)'}`}
+                                    className="w-full bg-transparent text-xs text-[#FAF0DE] placeholder:text-[#7D6852] focus:outline-none"
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          <input
+                            type="text"
+                            maxLength={280}
+                            value={q.explanationBn ?? ''}
+                            onChange={(e) =>
+                              handleUpdateBuilderQuizQuestion(qIdx, (prev) => ({
+                                ...prev,
+                                explanationBn: e.target.value,
+                              }))
+                            }
+                            placeholder="উত্তরের সংক্ষিপ্ত ব্যাখ্যা (ঐচ্ছিক)..."
+                            className="h-8 w-full rounded-[4px] border border-[#E5B869]/20 bg-[#1B120B] px-2.5 text-[11.5px] text-[#DFCCB1] placeholder:text-[#7D6852] focus:border-[#E5B869] focus:outline-none"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* DeeVox Auto-Record Toggle & Voice Options */}

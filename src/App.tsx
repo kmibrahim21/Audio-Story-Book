@@ -11,8 +11,13 @@ import {
   ArrowLeft,
   Bookmark,
   List,
+  Loader2,
+  Moon,
+  Pause,
+  Play,
   ShieldAlert,
   SlidersHorizontal,
+  Sun,
 } from 'lucide-react';
 import {
   AudioSyncController,
@@ -22,6 +27,11 @@ import { SoundEffectsEngine } from './audio/SoundEffectsEngine';
 import { useContentProtection } from './hooks/useContentProtection';
 import { BookshelfHomeView } from './components/BookshelfHomeView';
 import { WoodcutPlateArt } from './components/WoodcutPlateArt';
+import { subscribeToAuth } from './lib/firebase';
+import {
+  hydrateListeningStreakFromFirestore,
+  pushListeningStreakToFirestore,
+} from './lib/streakSync';
 import {
   fetchPublishedBooksShelfSummary,
   fetchPublishedPorbosForBook,
@@ -31,9 +41,12 @@ import type {
   BookPage,
   BookmarkItem,
   GlossaryTerm,
+  ListeningStreakState,
   Porbo,
   ReaderSettings,
+  ReaderTheme,
   ReadingProgress,
+  SleepTimerMode,
   Story,
 } from './types/story';
 
@@ -72,12 +85,20 @@ const LazyReaderSettingsPopover = lazy(() =>
     default: m.ReaderSettingsPopover,
   }))
 );
-import { toBengaliDigits } from './utils/bengali';
+const LazyPorboCompletionModal = lazy(() =>
+  import('./components/PorboCompletionModal').then((m) => ({
+    default: m.PorboCompletionModal,
+  }))
+);
+import { formatBengaliTime, toBengaliDigits } from './utils/bengali';
 import {
   loadAllProgress,
   loadBookmarks,
+  loadListeningStreak,
   loadMyShelfIds,
   loadSettings,
+  recordListeningSeconds,
+  recordPorboCompleted,
   saveBookmarks,
   saveMyShelfIds,
   saveProgress,
@@ -116,6 +137,19 @@ const INITIAL_AUDIO_SNAPSHOT: AudioSyncSnapshot = {
   availableVoices: [],
   selectedVoiceURI: null,
   activeVoiceName: 'গল্পকার: প্রদীপ - গভীর পুরুষ কণ্ঠ',
+  sleepTimer: {
+    mode: 'off',
+    remainingSec: null,
+    isFadingOut: false,
+  },
+};
+
+const SLEEP_TIMER_LABELS: Record<SleepTimerMode, string> = {
+  off: 'বন্ধ',
+  '10m': '১০ মি.',
+  '20m': '২০ মি.',
+  '30m': '৩০ মি.',
+  'end-of-porbo': 'পর্ব শেষে',
 };
 
 export default function App() {
@@ -129,6 +163,9 @@ export default function App() {
   const [allProgress, setAllProgress] = useState<
     Record<string, ReadingProgress>
   >(() => loadAllProgress());
+  const [streakState, setStreakState] = useState<ListeningStreakState>(() =>
+    loadListeningStreak()
+  );
   const [myShelfIds, setMyShelfIds] = useState<string[]>(() =>
     loadMyShelfIds()
   );
@@ -314,6 +351,11 @@ export default function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<'porbos' | 'bookmarks'>('porbos');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [completionModalOpen, setCompletionModalOpen] = useState(false);
+  const [bedtimeDimMode, setBedtimeDimMode] = useState(false);
+  const preBedtimeThemeRef = useRef<ReaderTheme | null>(null);
+  const bedtimeDimModeRef = useRef(bedtimeDimMode);
+  bedtimeDimModeRef.current = bedtimeDimMode;
   const [lightboxPage, setLightboxPage] = useState<BookPage | null>(null);
   const [glossarySelection, setGlossarySelection] = useState<{
     term: GlossaryTerm;
@@ -401,6 +443,97 @@ export default function App() {
     []
   );
 
+  const streakStateRef = useRef(streakState);
+  streakStateRef.current = streakState;
+
+  const markPorboCompletedInStreak = useCallback(
+    (storyId: string, porboId: string) => {
+      setStreakState((prev) => {
+        const { next } = recordPorboCompleted(prev, storyId, porboId);
+        void pushListeningStreakToFirestore(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  // Passive optional Firestore streak merge when a Firebase Auth session already exists
+  useEffect(() => {
+    const unsub = subscribeToAuth((signedInUser) => {
+      if (!signedInUser) return;
+      void hydrateListeningStreakFromFirestore(streakStateRef.current).then(
+        (merged) => {
+          setStreakState(merged);
+        }
+      );
+    });
+    return () => unsub();
+  }, []);
+
+  // Track daily listening seconds while audio plays (>= 60s activates today's streak)
+  const listeningBufferSecRef = useRef<number>(0);
+  useEffect(() => {
+    if (view !== 'reader' || !audioState.isPlaying) {
+      if (listeningBufferSecRef.current > 0) {
+        const flushed = listeningBufferSecRef.current;
+        listeningBufferSecRef.current = 0;
+        setStreakState((prev) => {
+          const { next, crossedDailyGoal } = recordListeningSeconds(
+            prev,
+            flushed
+          );
+          if (crossedDailyGoal) {
+            void pushListeningStreakToFirestore(next);
+            showToast(
+              `আজকের ধারাবাহিকতা যুক্ত হয়েছে (${toBengaliDigits(next.currentStreak)} দিন)`
+            );
+          }
+          return next;
+        });
+      }
+      return;
+    }
+
+    const intervalId = window.setInterval(() => {
+      listeningBufferSecRef.current += 1;
+      if (listeningBufferSecRef.current >= 10) {
+        const flushed = listeningBufferSecRef.current;
+        listeningBufferSecRef.current = 0;
+        setStreakState((prev) => {
+          const { next, crossedDailyGoal } = recordListeningSeconds(
+            prev,
+            flushed
+          );
+          if (crossedDailyGoal) {
+            void pushListeningStreakToFirestore(next);
+            showToast(
+              `আজকের ধারাবাহিকতা যুক্ত হয়েছে (${toBengaliDigits(next.currentStreak)} দিন)`
+            );
+          }
+          return next;
+        });
+      }
+    }, 1000);
+
+    return () => {
+      window.clearInterval(intervalId);
+      if (listeningBufferSecRef.current > 0) {
+        const flushed = listeningBufferSecRef.current;
+        listeningBufferSecRef.current = 0;
+        setStreakState((prev) => {
+          const { next, crossedDailyGoal } = recordListeningSeconds(
+            prev,
+            flushed
+          );
+          if (crossedDailyGoal) {
+            void pushListeningStreakToFirestore(next);
+          }
+          return next;
+        });
+      }
+    };
+  }, [view, audioState.isPlaying, showToast]);
+
   // Sync reader theme attribute
   useEffect(() => {
     document.documentElement.setAttribute('data-reader-theme', settings.theme);
@@ -438,7 +571,7 @@ export default function App() {
           }
         }
       },
-      onPorboEnded: () => {
+      onPorboEnded: (info) => {
         const curStory = activeStoryRef.current;
         const curPorbo = activePorboRef.current;
         if (curStory && curPorbo) {
@@ -449,16 +582,25 @@ export default function App() {
             curPorbo.totalDurationSec,
             curPorbo.id
           );
+          markPorboCompletedInStreak(curStory.id, curPorbo.id);
         }
-        if (nextPorboRef.current) {
-          setAutoAdvanceSeconds(5);
+        if (info?.stoppedBySleepTimer || bedtimeDimModeRef.current) {
+          setAutoAdvanceSeconds(null);
+          return;
         }
+        setAutoAdvanceSeconds(null);
+        setCompletionModalOpen(true);
+      },
+      onSleepTimerExpired: () => {
+        setAutoAdvanceSeconds(null);
+        showToast('ঘুমের টাইমার সম্পন্ন — অডিও বিরতিতে রাখা হয়েছে');
       },
     });
 
     controller.setPlaybackRate(settingsRef.current.playbackRate);
     controller.setVolume(settingsRef.current.volume);
     controller.setNeuralVoice(settingsRef.current.neuralVoice);
+    controller.setDualVoiceDialogue(settingsRef.current.dualVoiceDialogue);
     controller.setVoice(settingsRef.current.preferredVoiceURI);
     if (activePorboRef.current && activeStoryRef.current) {
       controller.loadPorbo(
@@ -501,19 +643,21 @@ export default function App() {
         window.clearTimeout(transitionTimerRef.current);
       }
     };
-  }, [persistProgress]);
+  }, [persistProgress, markPorboCompletedInStreak, showToast]);
 
   // Keep audio settings synchronized
   useEffect(() => {
     audioRef.current?.setPlaybackRate(settings.playbackRate);
     audioRef.current?.setVolume(settings.volume);
     audioRef.current?.setNeuralVoice(settings.neuralVoice);
+    audioRef.current?.setDualVoiceDialogue(settings.dualVoiceDialogue);
     audioRef.current?.setVoice(settings.preferredVoiceURI);
     sfxRef.current?.setVolume(settings.volume);
   }, [
     settings.playbackRate,
     settings.volume,
     settings.neuralVoice,
+    settings.dualVoiceDialogue,
     settings.preferredVoiceURI,
   ]);
 
@@ -538,6 +682,7 @@ export default function App() {
           : targetPorbo.pages[clampedPage]?.segments[0]?.startTime ?? 0;
 
       setAutoAdvanceSeconds(null);
+      setCompletionModalOpen(false);
       setGlossarySelection(null);
       setActiveStoryId(targetStory.id);
       setActivePorboId(targetPorbo.id);
@@ -662,10 +807,72 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [autoAdvanceSeconds, nextPorbo, activeStory, openPorboForStory, showToast]);
 
+  const exitBedtimeDimMode = useCallback(() => {
+    setBedtimeDimMode(false);
+    if (preBedtimeThemeRef.current) {
+      const prevTheme = preBedtimeThemeRef.current;
+      preBedtimeThemeRef.current = null;
+      setSettings((prev) =>
+        prev.theme === prevTheme ? prev : { ...prev, theme: prevTheme }
+      );
+    }
+  }, []);
+
+  const handleToggleBedtimeDimMode = useCallback(() => {
+    if (bedtimeDimMode) {
+      exitBedtimeDimMode();
+      return;
+    }
+    setSettingsOpen(false);
+    setDrawerOpen(false);
+    setCompletionModalOpen(false);
+    setGlossarySelection(null);
+    preBedtimeThemeRef.current = settingsRef.current.theme;
+    setSettings((prev) =>
+      prev.theme === 'night' ? prev : { ...prev, theme: 'night' }
+    );
+    setBedtimeDimMode(true);
+  }, [bedtimeDimMode, exitBedtimeDimMode]);
+
+  const handleSetSleepTimer = useCallback(
+    (mode: SleepTimerMode) => {
+      audioRef.current?.setSleepTimer(mode);
+      if (mode === 'off') {
+        showToast('ঘুমের টাইমার বন্ধ করা হয়েছে');
+      } else if (mode === 'end-of-porbo') {
+        showToast('ঘুমের টাইমার: এই পর্ব শেষে অডিও বন্ধ হবে');
+      } else {
+        showToast(`ঘুমের টাইমার চালু: ${SLEEP_TIMER_LABELS[mode]}`);
+      }
+    },
+    [showToast]
+  );
+
+  // Automatically exit Bedtime Dim Mode if leaving reader view (e.g., browser back)
+  useEffect(() => {
+    if (view !== 'reader' && bedtimeDimMode) {
+      exitBedtimeDimMode();
+    }
+  }, [view, bedtimeDimMode, exitBedtimeDimMode]);
+
+  // Allow exiting Bedtime Dim Mode cleanly via Escape key
+  useEffect(() => {
+    if (!bedtimeDimMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        exitBedtimeDimMode();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [bedtimeDimMode, exitBedtimeDimMode]);
+
   const handleBackToBookshelf = useCallback(() => {
     const snap = audioRef.current?.getSnapshot();
     audioRef.current?.pause();
+    exitBedtimeDimMode();
     setAutoAdvanceSeconds(null);
+    setCompletionModalOpen(false);
     setGlossarySelection(null);
     setSettingsOpen(false);
     setDrawerOpen(false);
@@ -673,7 +880,13 @@ export default function App() {
       persistProgress(activeStory.id, activePorbo.id, pageIndex, snap.currentTime);
     }
     setView('bookshelf');
-  }, [activeStory, activePorbo, pageIndex, persistProgress]);
+  }, [
+    activeStory,
+    activePorbo,
+    pageIndex,
+    persistProgress,
+    exitBedtimeDimMode,
+  ]);
 
   const handleGoToPage = useCallback(
     (newPageIndex: number) => {
@@ -816,8 +1029,10 @@ export default function App() {
     [activeStory, showToast]
   );
 
-  const handleNextPorboClick = useCallback(() => {
-    if (!activeStory || !activePorbo || !nextPorbo) return;
+  const handleCompletePorboClick = useCallback(() => {
+    if (!activeStory || !activePorbo) return;
+    audioRef.current?.pause();
+    setAutoAdvanceSeconds(null);
     persistProgress(
       activeStory.id,
       activePorbo.id,
@@ -825,16 +1040,35 @@ export default function App() {
       activePorbo.totalDurationSec,
       activePorbo.id
     );
-    openPorboForStory(activeStory, nextPorbo.id, 0, 0, false);
-    showToast(`পর্ব ${toBengaliDigits(nextPorbo.number)}: ${nextPorbo.title}`);
-  }, [
-    nextPorbo,
-    activeStory,
-    activePorbo,
-    persistProgress,
-    openPorboForStory,
-    showToast,
-  ]);
+    markPorboCompletedInStreak(activeStory.id, activePorbo.id);
+    setCompletionModalOpen(true);
+  }, [activeStory, activePorbo, persistProgress, markPorboCompletedInStreak]);
+
+  const handleNextPorboClick = useCallback(
+    (autoPlayNext = false) => {
+      if (!activeStory || !activePorbo || !nextPorbo) return;
+      setCompletionModalOpen(false);
+      persistProgress(
+        activeStory.id,
+        activePorbo.id,
+        activePorbo.pages.length - 1,
+        activePorbo.totalDurationSec,
+        activePorbo.id
+      );
+      markPorboCompletedInStreak(activeStory.id, activePorbo.id);
+      openPorboForStory(activeStory, nextPorbo.id, 0, 0, autoPlayNext);
+      showToast(`পর্ব ${toBengaliDigits(nextPorbo.number)}: ${nextPorbo.title}`);
+    },
+    [
+      nextPorbo,
+      activeStory,
+      activePorbo,
+      persistProgress,
+      markPorboCompletedInStreak,
+      openPorboForStory,
+      showToast,
+    ]
+  );
 
   const handleExitAdmin = useCallback(() => {
     if (typeof window !== 'undefined') {
@@ -905,8 +1139,9 @@ export default function App() {
   useEffect(() => {
     if (isAdminRoute) {
       audioRef.current?.pause();
+      exitBedtimeDimMode();
     }
-  }, [isAdminRoute]);
+  }, [isAdminRoute, exitBedtimeDimMode]);
 
   // Dedicated full-page Super Admin Portal at `/admin` (never shown on public routes)
   if (isAdminRoute) {
@@ -956,6 +1191,7 @@ export default function App() {
           stories={resolvedStories}
           isLoading={catalogLoading}
           allProgress={allProgress}
+          streakState={streakState}
           myShelfIds={myShelfIds}
           onOpenStory={handleOpenStoryFromShelf}
           onToggleMyShelf={handleToggleMyShelf}
@@ -964,8 +1200,12 @@ export default function App() {
         />
       ) : (
         <div className="flex min-h-screen md:h-dvh md:overflow-hidden flex-col reader-desk-surface text-[var(--ink-primary)] transition-colors duration-300">
-          {/* Minimal Archival Reader Top Header */}
-          <header className="sticky top-0 z-30 shrink-0 border-b border-[var(--chrome-border)] bg-[var(--chrome-bg)] backdrop-blur-md">
+          {/* Minimal Archival Reader Top Header (dims softly during Bedtime Dim Mode) */}
+          <header
+            className={`sticky top-0 z-30 shrink-0 border-b border-[var(--chrome-border)] bg-[var(--chrome-bg)] backdrop-blur-md transition-opacity duration-500 ${
+              bedtimeDimMode ? 'opacity-10 pointer-events-none' : 'opacity-100'
+            }`}
+          >
             <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-3 py-2 sm:px-6">
               {/* Left: Back to 3D Bookshelf */}
               <button
@@ -988,7 +1228,7 @@ export default function App() {
                 </p>
               </div>
 
-              {/* Right: Porbo Drawer, Bookmarks, Reader Settings */}
+              {/* Right: Porbo Drawer, Bookmarks, Bedtime Dim Mode, Reader Settings */}
               <div className="relative flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
@@ -1019,6 +1259,23 @@ export default function App() {
                   <span className="tabular-nums">
                     {toBengaliDigits(bookmarks.length)}
                   </span>
+                </button>
+
+                {/* One-tap Bedtime Dim Mode (ঘুমের মোড) toggle */}
+                <button
+                  type="button"
+                  onClick={handleToggleBedtimeDimMode}
+                  aria-pressed={bedtimeDimMode}
+                  aria-label="ঘুমের মোড চালু করুন"
+                  title="ঘুমের মোড (নাইট থিম ও শান্ত প্লেয়ার)"
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-[4px] border px-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    bedtimeDimMode
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'border-[var(--desk-border)] bg-[var(--paper-bg)] text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)]'
+                  }`}
+                >
+                  <Moon className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden lg:inline">ঘুমের মোড</span>
                 </button>
 
                 <button
@@ -1055,7 +1312,11 @@ export default function App() {
           </header>
 
           {/* Main 3D Open-Book Reading Stage */}
-          <main className="flex flex-1 min-h-0 flex-col items-center justify-center pt-4 pb-24 sm:pt-5 sm:pb-24 md:pt-2 md:pb-[78px]">
+          <main
+            className={`flex flex-1 min-h-0 flex-col items-center justify-center pt-4 pb-24 sm:pt-5 sm:pb-24 md:pt-2 md:pb-[78px] transition-opacity duration-700 ${
+              bedtimeDimMode ? 'opacity-20 pointer-events-none' : 'opacity-100'
+            }`}
+          >
             <Suspense
               fallback={
                 <div className="flex items-center justify-center py-20 text-sm text-[var(--ink-muted)]">
@@ -1071,12 +1332,14 @@ export default function App() {
                 fontScale={settings.fontScale}
                 activeSegmentId={audioState.activeSegmentId}
                 activeSegmentProgress={audioState.activeSegmentProgress}
+                activeMood={audioState.activeMood}
                 isPlaying={audioState.isPlaying}
                 isBookmarked={isCurrentPageBookmarked}
                 autoAdvanceSeconds={autoAdvanceSeconds}
                 onCancelAutoAdvance={() => setAutoAdvanceSeconds(null)}
                 onGoToPage={handleGoToPage}
-                onNextPorbo={handleNextPorboClick}
+                onNextPorbo={() => handleNextPorboClick(false)}
+                onCompletePorbo={handleCompletePorboClick}
                 onBackToShelf={handleBackToBookshelf}
                 onSeekSegment={handleSeekSegment}
                 onToggleBookmark={handleToggleBookmark}
@@ -1088,37 +1351,143 @@ export default function App() {
             </Suspense>
           </main>
 
-          {/* Floating Bottom Audio Player Bar */}
-          <Suspense fallback={null}>
-            <LazyFloatingAudioBar
-              porbo={activePorbo}
-              audioState={audioState}
-              settings={settings}
-              onTogglePlay={() => {
-                sfxRef.current?.unlock();
-                setAutoAdvanceSeconds(null);
-                audioRef.current?.togglePlay();
-              }}
-              onSkip={handleSkipAudio}
-              onSeek={handleScrubAudio}
-              onChangeRate={(rate) => updateSettings({ playbackRate: rate })}
-              onChangeNeuralVoice={(neuralVoice) => {
-                updateSettings({ neuralVoice });
-                showToast(
-                  neuralVoice === 'bn-IN-BashkarNeural'
-                    ? 'গল্পকার: ভাস্কর - সাহিত্যিক পুরুষ কণ্ঠ চালু'
-                    : 'গল্পকার: প্রদীপ - গভীর পুরুষ কণ্ঠ চালু'
-                );
-              }}
-              onToggleAutoFlip={() =>
-                updateSettings({ autoFlip: !settings.autoFlip })
-              }
-              onChangeVolume={(volume) => {
-                sfxRef.current?.unlock();
-                updateSettings({ volume });
-              }}
-            />
-          </Suspense>
+          {/* Floating Bottom Audio Player Bar (hidden while serene Bedtime Dim overlay is active) */}
+          {!bedtimeDimMode && (
+            <Suspense fallback={null}>
+              <LazyFloatingAudioBar
+                porbo={activePorbo}
+                audioState={audioState}
+                settings={settings}
+                bedtimeDimMode={bedtimeDimMode}
+                onTogglePlay={() => {
+                  sfxRef.current?.unlock();
+                  setAutoAdvanceSeconds(null);
+                  audioRef.current?.togglePlay();
+                }}
+                onSkip={handleSkipAudio}
+                onSeek={handleScrubAudio}
+                onChangeRate={(rate) => updateSettings({ playbackRate: rate })}
+                onChangeNeuralVoice={(neuralVoice) => {
+                  updateSettings({ neuralVoice });
+                  showToast(
+                    neuralVoice === 'bn-IN-BashkarNeural'
+                      ? 'গল্পকার: ভাস্কর - সাহিত্যিক পুরুষ কণ্ঠ চালু'
+                      : 'গল্পকার: প্রদীপ - গভীর পুরুষ কণ্ঠ চালু'
+                  );
+                }}
+                onToggleAutoFlip={() =>
+                  updateSettings({ autoFlip: !settings.autoFlip })
+                }
+                onChangeVolume={(volume) => {
+                  sfxRef.current?.unlock();
+                  updateSettings({ volume });
+                }}
+                onSetSleepTimer={handleSetSleepTimer}
+                onToggleBedtimeDimMode={handleToggleBedtimeDimMode}
+              />
+            </Suspense>
+          )}
+
+          {/* Calm Minimal Bedtime Dim Mode Overlay (Play/Pause + Timer Only) */}
+          {bedtimeDimMode && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="ঘুমের মোড অডিও প্লেয়ার"
+              className="fixed inset-0 z-40 flex flex-col items-center justify-center bg-[#080605]/86 px-6 text-center backdrop-blur-xs select-none"
+            >
+              <div className="flex w-full max-w-sm flex-col items-center">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#d9a74a]/25 bg-[#1b1510]/90 px-3 py-1 text-[11px] font-medium text-[#d9a74a]/90">
+                  <Moon className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>ঘুমের মোড</span>
+                </span>
+
+                <h2 className="font-literary mt-5 text-xl sm:text-2xl font-bold text-[#e8e1d5]">
+                  {activeStory.title}
+                </h2>
+                <p className="mt-1 text-xs text-[#9c9284]">
+                  পর্ব {toBengaliDigits(activePorbo.number)}: {activePorbo.title}
+                </p>
+
+                {/* Calm Large Play / Pause Control */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    sfxRef.current?.unlock();
+                    setAutoAdvanceSeconds(null);
+                    audioRef.current?.togglePlay();
+                  }}
+                  aria-label={audioState.isPlaying ? 'বিরতি দিন' : 'শুনুন'}
+                  className="mt-8 inline-flex h-20 w-20 items-center justify-center rounded-full border border-[#d9a74a]/45 bg-[#1e1812] text-[#e5be70] shadow-[0_0_40px_rgba(217,167,74,0.16)] hover:border-[#d9a74a]/80 hover:bg-[#292017] transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#d9a74a]"
+                >
+                  {audioState.isBuffering ? (
+                    <Loader2 className="h-8 w-8 animate-spin" />
+                  ) : audioState.isPlaying ? (
+                    <Pause className="h-8 w-8 fill-current" />
+                  ) : (
+                    <Play className="h-8 w-8 translate-x-[2px] fill-current" />
+                  )}
+                </button>
+
+                {/* Active Countdown or Sleep Timer Presets */}
+                <div className="mt-7 w-full">
+                  <div className="mb-2.5 flex items-center justify-center gap-2 text-xs text-[#b7ad9f]">
+                    <Moon className="h-3.5 w-3.5 text-[#d9a74a]/80" aria-hidden="true" />
+                    {audioState.sleepTimer.mode === 'off' ? (
+                      <span>ঘুমের টাইমার নির্বাচন করুন</span>
+                    ) : audioState.sleepTimer.mode === 'end-of-porbo' ? (
+                      <span className="text-[#e5be70] font-medium">
+                        {audioState.sleepTimer.isFadingOut
+                          ? 'পর্ব শেষে ধীরে ধীরে বন্ধ হচ্ছে...'
+                          : 'এই পর্ব শেষে অডিও বন্ধ হবে'}
+                      </span>
+                    ) : (
+                      <span
+                        className={`text-[#e5be70] font-semibold tabular-nums ${
+                          audioState.sleepTimer.isFadingOut ? 'animate-pulse' : ''
+                        }`}
+                      >
+                        {audioState.sleepTimer.isFadingOut ? 'বন্ধ হচ্ছে · ' : 'বাকি সময়: '}
+                        {formatBengaliTime(audioState.sleepTimer.remainingSec ?? 0)}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-center gap-1.5">
+                    {(
+                      ['off', '10m', '20m', '30m', 'end-of-porbo'] as SleepTimerMode[]
+                    ).map((mode) => {
+                      const active = audioState.sleepTimer.mode === mode;
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => handleSetSleepTimer(mode)}
+                          className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'border-[#d9a74a]/70 bg-[#d9a74a]/20 text-[#f3cf85]'
+                              : 'border-[#e8e1d5]/12 bg-[#16120f]/80 text-[#9c9284] hover:border-[#d9a74a]/35 hover:text-[#e8e1d5]'
+                          }`}
+                        >
+                          {SLEEP_TIMER_LABELS[mode]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Exit Bedtime Dim Mode */}
+                <button
+                  type="button"
+                  onClick={exitBedtimeDimMode}
+                  className="mt-9 inline-flex items-center gap-1.5 rounded-full border border-[#e8e1d5]/16 bg-[#171310]/85 px-4 py-2 text-xs font-medium text-[#b7ad9f] hover:border-[#d9a74a]/45 hover:text-[#f0e6d6] transition-colors cursor-pointer"
+                >
+                  <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>ঘুমের মোড বন্ধ করুন</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1174,6 +1543,22 @@ export default function App() {
           <LazyIllustrationLightbox
             page={lightboxPage}
             onClose={() => setLightboxPage(null)}
+          />
+        </Suspense>
+      )}
+
+      {/* End-of-Porbo Reflection, Mini-Quiz & Shareable Takeaway Card Modal */}
+      {completionModalOpen && activeStory && activePorbo && (
+        <Suspense fallback={null}>
+          <LazyPorboCompletionModal
+            isOpen={completionModalOpen}
+            story={activeStory}
+            porbo={activePorbo}
+            nextPorbo={nextPorbo}
+            streakState={streakState}
+            onClose={() => setCompletionModalOpen(false)}
+            onNextPorbo={() => handleNextPorboClick(true)}
+            onBackToShelf={handleBackToBookshelf}
           />
         </Suspense>
       )}

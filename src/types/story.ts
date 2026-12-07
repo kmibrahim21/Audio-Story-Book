@@ -53,6 +53,8 @@ export type SegmentMood =
   | 'dramatic'
   | 'dialogue';
 
+export type SegmentSpeakerVoice = 'narrator' | 'female' | 'secondary';
+
 export interface AudioSegment {
   id: string;
   text: string;
@@ -60,6 +62,8 @@ export interface AudioSegment {
   endTime: number;
   /** Optional storytelling emotion cue for expressive narration prosody */
   mood?: SegmentMood;
+  /** Optional per-segment voice role for multi-voice radio-drama narration */
+  speakerVoice?: SegmentSpeakerVoice;
 }
 
 export interface BookIllustration {
@@ -80,6 +84,8 @@ export interface BookPage {
   pageNumber: number;
   isPorboOpener?: boolean;
   chapterMotif?: string;
+  /** Optional story scene/place name for the Story Journey progress strip (e.g., "মক্কা", "বদরের প্রান্তর") */
+  sceneLocation?: string;
   /** Optional page-specific MP3/WAV audio URL */
   audioUrl?: string;
   illustration: BookIllustration;
@@ -110,6 +116,13 @@ export interface PorboDeeVoxSettings {
   accent?: string;
 }
 
+export interface PorboQuizQuestion {
+  questionBn: string;
+  optionsBn: string[];
+  correctIndex: number;
+  explanationBn?: string;
+}
+
 export interface Porbo {
   id: string;
   number: number;
@@ -127,6 +140,10 @@ export interface Porbo {
   sentenceTimings?: SentenceTiming[];
   /** Optional DeeVox narrator voice/mood settings stored with the episode */
   deevoxSettings?: PorboDeeVoxSettings;
+  /** Optional 1–2 sentence Bengali moral/reflection shown on episode completion and shareable card */
+  takeawayBn?: string;
+  /** Optional 2–3 question Bengali mini-quiz shown on episode completion */
+  quiz?: PorboQuizQuestion[];
 }
 
 export interface GlossaryTerm {
@@ -184,6 +201,10 @@ export type BengaliNeuralVoice =
   | 'bn-BD-PradeepNeural'
   | 'bn-IN-BashkarNeural';
 
+export type BengaliTtsVoice = BengaliNeuralVoice | 'bn-BD-NabanitaNeural';
+
+export type SleepTimerMode = 'off' | '10m' | '20m' | '30m' | 'end-of-porbo';
+
 export interface ReaderSettings {
   theme: ReaderTheme;
   fontScale: number; // 0 (small), 1 (normal), 2 (large), 3 (xlarge)
@@ -193,6 +214,20 @@ export interface ReaderSettings {
   flipSoundEnabled: boolean;
   /** Selected free male Bengali storytelling neural voice */
   neuralVoice: BengaliNeuralVoice;
+  /** Enable contrasting voice for dialogue lines in Neural TTS (Dual-Voice Dialogue Mode) */
+  dualVoiceDialogue: boolean;
   /** User-selected Web Speech API Bengali voiceURI (used only if backend TTS is offline) */
   preferredVoiceURI: string | null;
+}
+
+export interface ListeningStreakState {
+  currentStreak: number;
+  longestStreak: number;
+  /** Sorted unique YYYY-MM-DD local calendar dates where user listened >= 60s or completed a Porbo */
+  activeDates: string[];
+  /** Listening seconds accumulated per local YYYY-MM-DD date (pruned to recent 30 days) */
+  dailySeconds: Record<string, number>;
+  /** Unique `storyId::porboId` completed Porbo keys */
+  completedPorboKeys: string[];
+  updatedAt: number;
 }

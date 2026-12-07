@@ -188,6 +188,26 @@ export const ReaderSettingsPopover: React.FC<ReaderSettingsPopoverProps> = ({
             <span className="text-[10px] opacity-75">সাহিত্য</span>
           </button>
         </div>
+
+        {/* Dual-Voice Dialogue Mode toggle */}
+        <label className="mt-2.5 flex items-start justify-between gap-2.5 rounded-[4px] border border-[var(--desk-border)] bg-[var(--paper-alt)]/70 px-2.5 py-2 text-xs cursor-pointer">
+          <span className="flex flex-col">
+            <span className="font-medium text-[var(--ink-primary)]">
+              ডায়ালগে আলাদা কণ্ঠ (বিটা)
+            </span>
+            <span className="mt-0.5 text-[11px] leading-snug text-[var(--ink-muted)]">
+              ডুয়াল-ভয়েস ডায়ালগ মোড — সংলাপে ভিন্ন কণ্ঠস্বর
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            checked={settings.dualVoiceDialogue}
+            onChange={(e) =>
+              onUpdateSettings({ dualVoiceDialogue: e.target.checked })
+            }
+            className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)] cursor-pointer"
+          />
+        </label>
       </div>
 
       {/* Sound & Reading Preferences */}

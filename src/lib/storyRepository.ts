@@ -18,6 +18,7 @@ import {
   type BookPage,
   type Porbo,
   type PorboDeeVoxSettings,
+  type PorboQuizQuestion,
   type SahabaSubcategory,
   type SentenceTiming,
   type Story,
@@ -85,6 +86,8 @@ export interface FirestorePorboDoc {
   pages: BookPage[];
   sentenceTimings?: SentenceTiming[];
   deevoxSettings?: PorboDeeVoxSettings;
+  takeawayBn?: string;
+  quiz?: PorboQuizQuestion[];
   published: boolean;
   createdBy: string;
 }
@@ -120,6 +123,8 @@ export interface PublishPorboInput {
   pages: BookPage[];
   sentenceTimings?: SentenceTiming[];
   deevoxSettings?: PorboDeeVoxSettings;
+  takeawayBn?: string;
+  quiz?: PorboQuizQuestion[];
   published?: boolean;
 }
 
@@ -176,6 +181,7 @@ interface RawFirestorePage {
   pageNumber?: number;
   isPorboOpener?: boolean;
   chapterMotif?: string;
+  sceneLocation?: string;
   imageUrl?: string;
   caption?: string;
   plateNumber?: string;
@@ -233,22 +239,32 @@ function normalizePages(rawPages: unknown, porboId: string): BookPage[] {
 
     const safeSegments: AudioSegment[] =
       Array.isArray(p.segments) && p.segments.length > 0
-        ? p.segments.map((seg, sIdx) => ({
-            id:
-              clampString(seg?.id, 64) ||
-              `${porboId}-p${idx + 1}-s${sIdx + 1}`,
-            text: clampString(seg?.text, 1200) || '...',
-            startTime:
-              typeof seg?.startTime === 'number' &&
-              Number.isFinite(seg.startTime)
-                ? Math.max(0, Number(seg.startTime.toFixed(2)))
-                : 0,
-            endTime:
-              typeof seg?.endTime === 'number' && Number.isFinite(seg.endTime)
-                ? Math.max(0.5, Number(seg.endTime.toFixed(2)))
-                : 3,
-            mood: seg?.mood ?? 'narration',
-          }))
+        ? p.segments.map((seg, sIdx) => {
+            const rawSpeaker = seg?.speakerVoice;
+            const validSpeaker =
+              rawSpeaker === 'narrator' ||
+              rawSpeaker === 'female' ||
+              rawSpeaker === 'secondary'
+                ? rawSpeaker
+                : undefined;
+            return {
+              id:
+                clampString(seg?.id, 64) ||
+                `${porboId}-p${idx + 1}-s${sIdx + 1}`,
+              text: clampString(seg?.text, 1200) || '...',
+              startTime:
+                typeof seg?.startTime === 'number' &&
+                Number.isFinite(seg.startTime)
+                  ? Math.max(0, Number(seg.startTime.toFixed(2)))
+                  : 0,
+              endTime:
+                typeof seg?.endTime === 'number' && Number.isFinite(seg.endTime)
+                  ? Math.max(0.5, Number(seg.endTime.toFixed(2)))
+                  : 3,
+              mood: seg?.mood ?? 'narration',
+              ...(validSpeaker ? { speakerVoice: validSpeaker } : {}),
+            };
+          })
         : [
             {
               id: `${porboId}-p${idx + 1}-s1`,
@@ -259,6 +275,8 @@ function normalizePages(rawPages: unknown, porboId: string): BookPage[] {
             },
           ];
 
+    const resolvedSceneLocation = clampString(p.sceneLocation, 80) || undefined;
+
     return {
       id: clampString(p.id, 64) || `${porboId}-pg-${idx + 1}`,
       pageNumber:
@@ -267,6 +285,7 @@ function normalizePages(rawPages: unknown, porboId: string): BookPage[] {
           : idx + 1,
       isPorboOpener: idx === 0 || Boolean(p.isPorboOpener),
       chapterMotif: clampString(p.chapterMotif, 120) || undefined,
+      ...(resolvedSceneLocation ? { sceneLocation: resolvedSceneLocation } : {}),
       illustration: {
         imageUrl: resolvedImageUrl || undefined,
         woodcutSvgScene: resolvedScene,
@@ -280,23 +299,28 @@ function normalizePages(rawPages: unknown, porboId: string): BookPage[] {
 }
 
 function serializePagesForFirestore(pages: BookPage[], porboId: string) {
-  return normalizePages(pages, porboId).map((pg) => ({
-    id: pg.id,
-    pageNumber: pg.pageNumber,
-    isPorboOpener: Boolean(pg.isPorboOpener),
-    chapterMotif: pg.chapterMotif ?? '',
-    imageUrl: sanitizeAssetUrl(pg.illustration.imageUrl, 1000),
-    caption: clampString(pg.illustration.caption, 280),
-    plateNumber: clampString(pg.illustration.plateNumber, 60),
-    woodcutSvgScene: pg.illustration.woodcutSvgScene,
-    segments: pg.segments.map((seg) => ({
-      id: seg.id,
-      text: clampString(seg.text, 1200),
-      startTime: Number(Math.max(0, seg.startTime).toFixed(2)),
-      endTime: Number(Math.max(0.2, seg.endTime).toFixed(2)),
-      mood: seg.mood ?? 'narration',
-    })),
-  }));
+  return normalizePages(pages, porboId).map((pg) => {
+    const cleanSceneLocation = clampString(pg.sceneLocation, 80);
+    return {
+      id: pg.id,
+      pageNumber: pg.pageNumber,
+      isPorboOpener: Boolean(pg.isPorboOpener),
+      chapterMotif: pg.chapterMotif ?? '',
+      ...(cleanSceneLocation ? { sceneLocation: cleanSceneLocation } : {}),
+      imageUrl: sanitizeAssetUrl(pg.illustration.imageUrl, 1000),
+      caption: clampString(pg.illustration.caption, 280),
+      plateNumber: clampString(pg.illustration.plateNumber, 60),
+      woodcutSvgScene: pg.illustration.woodcutSvgScene,
+      segments: pg.segments.map((seg) => ({
+        id: seg.id,
+        text: clampString(seg.text, 1200),
+        startTime: Number(Math.max(0, seg.startTime).toFixed(2)),
+        endTime: Number(Math.max(0.2, seg.endTime).toFixed(2)),
+        mood: seg.mood ?? 'narration',
+        ...(seg.speakerVoice ? { speakerVoice: seg.speakerVoice } : {}),
+      })),
+    };
+  });
 }
 
 function normalizeSentenceTimings(raw: unknown): SentenceTiming[] | undefined {
@@ -347,6 +371,45 @@ function normalizeDeeVoxSettings(
     mood: mood || 'Calm',
     accent: accent || 'Bengali',
   };
+}
+
+function normalizePorboQuiz(raw: unknown): PorboQuizQuestion[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const cleaned: PorboQuizQuestion[] = [];
+  for (const item of raw.slice(0, 5)) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const questionBn =
+      typeof rec.questionBn === 'string'
+        ? rec.questionBn.trim().slice(0, 240)
+        : '';
+    const rawOptions = Array.isArray(rec.optionsBn) ? rec.optionsBn : [];
+    const optionsBn = rawOptions
+      .filter((opt): opt is string => typeof opt === 'string')
+      .map((opt) => opt.trim().slice(0, 140))
+      .filter((opt) => opt.length > 0)
+      .slice(0, 4);
+
+    if (!questionBn || optionsBn.length < 2) continue;
+
+    const rawIdx =
+      typeof rec.correctIndex === 'number' && Number.isInteger(rec.correctIndex)
+        ? rec.correctIndex
+        : 0;
+    const correctIndex = Math.max(0, Math.min(optionsBn.length - 1, rawIdx));
+    const explanationBn =
+      typeof rec.explanationBn === 'string'
+        ? rec.explanationBn.trim().slice(0, 280)
+        : '';
+
+    cleaned.push({
+      questionBn,
+      optionsBn,
+      correctIndex,
+      ...(explanationBn ? { explanationBn } : {}),
+    });
+  }
+  return cleaned.length > 0 ? cleaned : undefined;
 }
 
 /**
@@ -425,6 +488,8 @@ function mapBookAndPorbosToStory(
               ? { sentenceTimings: timings }
               : {}),
             ...(p.deevoxSettings ? { deevoxSettings: p.deevoxSettings } : {}),
+            ...(p.takeawayBn ? { takeawayBn: p.takeawayBn } : {}),
+            ...(p.quiz && p.quiz.length > 0 ? { quiz: p.quiz } : {}),
           };
         })
       : [
@@ -578,6 +643,8 @@ function mapPorboDocsToPorbos(
       pages,
       ...(timings && timings.length > 0 ? { sentenceTimings: timings } : {}),
       ...(p.deevoxSettings ? { deevoxSettings: p.deevoxSettings } : {}),
+      ...(p.takeawayBn ? { takeawayBn: p.takeawayBn } : {}),
+      ...(p.quiz && p.quiz.length > 0 ? { quiz: p.quiz } : {}),
     };
   });
 }
@@ -694,6 +761,11 @@ export async function fetchPublishedPorbosForBook(
         pages: normalizePages(pd.pages, pSnap.id),
         sentenceTimings: normalizeSentenceTimings(pd.sentenceTimings),
         deevoxSettings: normalizeDeeVoxSettings(pd.deevoxSettings),
+        takeawayBn:
+          typeof pd.takeawayBn === 'string' && pd.takeawayBn.trim().length > 0
+            ? pd.takeawayBn.trim().slice(0, 600)
+            : undefined,
+        quiz: normalizePorboQuiz(pd.quiz),
         published: pd.published !== false,
         createdBy: typeof pd.createdBy === 'string' ? pd.createdBy : '',
       };
@@ -788,6 +860,11 @@ export async function fetchAdminBooksWithPorbos(): Promise<AdminBookRecord[]> {
           pages: normalizePages(pd.pages, pSnap.id),
           sentenceTimings: normalizeSentenceTimings(pd.sentenceTimings),
           deevoxSettings: normalizeDeeVoxSettings(pd.deevoxSettings),
+          takeawayBn:
+            typeof pd.takeawayBn === 'string' && pd.takeawayBn.trim().length > 0
+              ? pd.takeawayBn.trim().slice(0, 600)
+              : undefined,
+          quiz: normalizePorboQuiz(pd.quiz),
           published: pd.published !== false,
           createdBy: typeof pd.createdBy === 'string' ? pd.createdBy : '',
         };
@@ -968,6 +1045,10 @@ export async function publishPorboToFirestore(
 
   const serializedTimings = normalizeSentenceTimings(input.sentenceTimings);
   const serializedDeeVoxSettings = normalizeDeeVoxSettings(input.deevoxSettings);
+  const cleanedTakeaway =
+    input.takeawayBn !== undefined ? clampString(input.takeawayBn, 600) : undefined;
+  const serializedQuiz =
+    input.quiz !== undefined ? normalizePorboQuiz(input.quiz) : undefined;
 
   const optionalTimingFields: Record<string, unknown> = {};
   if (serializedTimings && serializedTimings.length > 0) {
@@ -975,6 +1056,23 @@ export async function publishPorboToFirestore(
   }
   if (serializedDeeVoxSettings) {
     optionalTimingFields.deevoxSettings = serializedDeeVoxSettings;
+  }
+
+  const optionalReflectionCreateFields: Record<string, unknown> = {};
+  if (cleanedTakeaway) {
+    optionalReflectionCreateFields.takeawayBn = cleanedTakeaway;
+  }
+  if (serializedQuiz && serializedQuiz.length > 0) {
+    optionalReflectionCreateFields.quiz = serializedQuiz;
+  }
+
+  const optionalReflectionUpdateFields: Record<string, unknown> = {};
+  if (input.takeawayBn !== undefined) {
+    optionalReflectionUpdateFields.takeawayBn = cleanedTakeaway || deleteField();
+  }
+  if (input.quiz !== undefined) {
+    optionalReflectionUpdateFields.quiz =
+      serializedQuiz && serializedQuiz.length > 0 ? serializedQuiz : deleteField();
   }
 
   const batch = writeBatch(db);
@@ -990,6 +1088,7 @@ export async function publishPorboToFirestore(
       audioDuration: safeDuration,
       pages: serializedPages,
       ...optionalTimingFields,
+      ...optionalReflectionUpdateFields,
       published: input.published ?? true,
       updatedAt: serverTimestamp(),
     });
@@ -1005,6 +1104,7 @@ export async function publishPorboToFirestore(
       audioDuration: safeDuration,
       pages: serializedPages,
       ...optionalTimingFields,
+      ...optionalReflectionCreateFields,
       published: input.published ?? true,
       createdBy: user.uid,
       publishedAt: serverTimestamp(),

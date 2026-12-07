@@ -2,6 +2,7 @@ import type { User } from 'firebase/auth';
 import type {
   BookPage,
   PorboDeeVoxSettings,
+  PorboQuizQuestion,
   SentenceTiming,
 } from '../types/story';
 import { toBengaliDigits } from '../utils/bengali';
@@ -1190,6 +1191,8 @@ export interface AutoRecordAndPublishParams {
     subtitle?: string;
     summary?: string;
     pages: BookPage[];
+    takeawayBn?: string;
+    quiz?: PorboQuizQuestion[];
     published?: boolean;
   };
   newTotalPorbos: number;
@@ -1314,6 +1317,8 @@ export async function autoRecordAndPublishPorbo(
       pages: syncedPages,
       sentenceTimings: finalTimings.length > 0 ? finalTimings : undefined,
       deevoxSettings,
+      ...(porbo.takeawayBn !== undefined ? { takeawayBn: porbo.takeawayBn } : {}),
+      ...(porbo.quiz !== undefined ? { quiz: porbo.quiz } : {}),
       published: porbo.published ?? true,
     };
 
@@ -1352,6 +1357,8 @@ export interface ResyncPorboParams {
     subtitle?: string;
     summary?: string;
     pages: BookPage[];
+    takeawayBn?: string;
+    quiz?: PorboQuizQuestion[];
     published?: boolean;
     deevoxSettings?: PorboDeeVoxSettings;
   };
@@ -1385,6 +1392,10 @@ export async function resyncPorboWithDeeVox(
       subtitle: params.porbo.subtitle,
       summary: params.porbo.summary,
       pages: params.porbo.pages,
+      ...(params.porbo.takeawayBn !== undefined
+        ? { takeawayBn: params.porbo.takeawayBn }
+        : {}),
+      ...(params.porbo.quiz !== undefined ? { quiz: params.porbo.quiz } : {}),
       published: params.porbo.published,
     },
     newTotalPorbos: params.totalPorbos,

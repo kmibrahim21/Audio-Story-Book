@@ -1,4 +1,9 @@
-import type { BengaliNeuralVoice, SegmentMood } from '../types/story';
+import type {
+  AudioSegment,
+  BengaliNeuralVoice,
+  BengaliTtsVoice,
+  SegmentMood,
+} from '../types/story';
 
 export interface ProsodyProfile {
   mood: SegmentMood | 'question';
@@ -41,21 +46,73 @@ const EMOTIONAL_CUES = [
   'বিদায়',
 ];
 
+function hasDialogueQuotation(text: string): boolean {
+  return (
+    text.includes('“') ||
+    text.includes('”') ||
+    text.includes('‘') ||
+    text.includes('"')
+  );
+}
+
 /**
- * Resolves clean, natural, unwarped Bengali male storytelling settings for
- * `bn-BD-PradeepNeural` (default: rate -4%, pitch +0Hz) and
- * `bn-IN-BashkarNeural` (default: rate -3%, pitch +0Hz).
+ * Resolves the Edge Neural voice for an individual story segment for lively,
+ * $0-cost radio-drama narration:
+ * - `speakerVoice === 'female'` -> `bn-BD-NabanitaNeural`
+ * - `speakerVoice === 'secondary'` -> contrasting male voice (`bn-IN-BashkarNeural`
+ *   when narrator is Pradeep, or `bn-BD-PradeepNeural` when narrator is Bashkar)
+ * - `mood === 'dialogue'` (or quoted dialogue) when Dual-Voice Dialogue Mode is enabled
+ *   -> contrasting male voice
+ * - Standard narration (or `speakerVoice === 'narrator'`) -> user's selected `defaultVoice`
+ */
+export function resolveSegmentVoice(
+  segment: AudioSegment,
+  defaultVoice: BengaliNeuralVoice,
+  dualVoiceDialogue = true
+): BengaliTtsVoice {
+  if (segment.speakerVoice === 'female') {
+    return 'bn-BD-NabanitaNeural';
+  }
+  if (segment.speakerVoice === 'narrator') {
+    return defaultVoice;
+  }
+
+  const contrastingMaleVoice: BengaliNeuralVoice =
+    defaultVoice === 'bn-IN-BashkarNeural'
+      ? 'bn-BD-PradeepNeural'
+      : 'bn-IN-BashkarNeural';
+
+  if (segment.speakerVoice === 'secondary') {
+    return contrastingMaleVoice;
+  }
+
+  if (
+    dualVoiceDialogue &&
+    (segment.mood === 'dialogue' || hasDialogueQuotation(segment.text))
+  ) {
+    return contrastingMaleVoice;
+  }
+
+  return defaultVoice;
+}
+
+/**
+ * Resolves clean, natural, unwarped Bengali storytelling settings for
+ * `bn-BD-PradeepNeural` (default: rate -4%, pitch +0Hz),
+ * `bn-IN-BashkarNeural` (default: rate -3%, pitch +0Hz), and
+ * `bn-BD-NabanitaNeural` (default: rate -2%, pitch +0Hz).
  *
- * Avoids heavy pitch/speed warping so the HD neural voice sounds crisp,
+ * Avoids heavy pitch/speed warping so the HD neural voices sound crisp,
  * authentic, and human while using natural 350ms–500ms inter-sentence pauses.
  */
 export function resolveSentenceProsody(
   text: string,
   explicitMood?: SegmentMood,
-  voice: BengaliNeuralVoice = 'bn-BD-PradeepNeural'
+  voice: BengaliTtsVoice = 'bn-BD-PradeepNeural'
 ): ProsodyProfile {
   const trimmed = text.trim();
   const isBashkar = voice === 'bn-IN-BashkarNeural';
+  const isNabanita = voice === 'bn-BD-NabanitaNeural';
 
   const makeProfile = (
     mood: SegmentMood | 'question',
@@ -66,8 +123,18 @@ export function resolveSentenceProsody(
     labelBn: string
   ): ProsodyProfile => ({
     mood,
-    edgeRate: isBashkar ? bashkarRate : pradeepRate,
-    edgePitch: isBashkar ? '+0Hz' : pradeepPitch,
+    edgeRate: isNabanita
+      ? mood === 'dramatic'
+        ? '+0%'
+        : mood === 'suspense'
+          ? '-4%'
+          : mood === 'emotional'
+            ? '-3%'
+            : '-2%'
+      : isBashkar
+        ? bashkarRate
+        : pradeepRate,
+    edgePitch: isBashkar || isNabanita ? '+0Hz' : pradeepPitch,
     pauseAfterMs,
     labelBn,
   });
@@ -114,12 +181,7 @@ export function resolveSentenceProsody(
   if (EMOTIONAL_CUES.some((cue) => trimmed.includes(cue))) {
     return makeProfile('emotional', '-5%', '-4%', '-1Hz', 450, 'আবেগঘন');
   }
-  if (
-    trimmed.includes('“') ||
-    trimmed.includes('”') ||
-    trimmed.includes('‘') ||
-    trimmed.includes('"')
-  ) {
+  if (hasDialogueQuotation(trimmed)) {
     return makeProfile('dialogue', '-3%', '-2%', '+0Hz', 380, 'সংলাপ');
   }
 

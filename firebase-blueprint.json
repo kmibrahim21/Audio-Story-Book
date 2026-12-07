@@ -158,6 +158,15 @@
           "type": "array",
           "description": "Ordered array of illustrated book pages with synced sentence segments (1..80 pages)"
         },
+        "takeawayBn": {
+          "type": "string",
+          "description": "Optional 1–2 sentence Bengali moral/reflection shown on episode completion and shareable card",
+          "maxLength": 600
+        },
+        "quiz": {
+          "type": "array",
+          "description": "Optional array of 1–5 Bengali mini-quiz questions shown on episode completion"
+        },
         "published": {
           "type": "boolean",
           "description": "Whether this Porbo is visible to public readers"
@@ -209,6 +218,45 @@
         }
       },
       "required": ["role", "createdAt"]
+    },
+    "UserProgress": {
+      "title": "UserProgress",
+      "description": "Owner-only daily listening streak and completed Porbo tracker synced for signed-in Firebase Auth users.",
+      "type": "object",
+      "properties": {
+        "currentStreak": {
+          "type": "number",
+          "description": "Consecutive local calendar days with >= 60s listening or a completed Porbo"
+        },
+        "longestStreak": {
+          "type": "number",
+          "description": "All-time longest consecutive active day streak"
+        },
+        "activeDates": {
+          "type": "array",
+          "description": "Bounded list of active YYYY-MM-DD local calendar dates"
+        },
+        "dailySeconds": {
+          "type": "object",
+          "description": "Map of recent YYYY-MM-DD dates to listening seconds"
+        },
+        "completedPorboKeys": {
+          "type": "array",
+          "description": "Bounded list of unique storyId::porboId completed episode keys"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when listening streak stats were last synced"
+        }
+      },
+      "required": [
+        "currentStreak",
+        "longestStreak",
+        "activeDates",
+        "completedPorboKeys",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -229,6 +277,12 @@
         "$ref": "#/entities/AdminUser"
       },
       "description": "Trusted admin UID registry; readable only by the user themselves or an admin, writable only by existing verified admins."
+    },
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProgress"
+      },
+      "description": "Private owner-only listening streak and completed Porbo progress document."
     }
   }
 }

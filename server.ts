@@ -6,7 +6,11 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
-import type { BengaliNeuralVoice, SegmentMood } from './src/types/story.ts';
+import type {
+  BengaliNeuralVoice,
+  BengaliTtsVoice,
+  SegmentMood,
+} from './src/types/story.ts';
 import { resolveSentenceProsody } from './src/utils/storyProsody.ts';
 import {
   AUDIO_STREAM_HEADER,
@@ -23,10 +27,17 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
 
-// Allowed free HD Male Bengali storytelling neural voices
+// Allowed free HD Male Bengali storytelling neural voices (default narrator)
 const ALLOWED_VOICES = new Set<BengaliNeuralVoice>([
   'bn-BD-PradeepNeural',
   'bn-IN-BashkarNeural',
+]);
+
+// Allowed per-segment neural voices for multi-voice radio-drama narration
+const ALLOWED_SEGMENT_VOICES = new Set<BengaliTtsVoice>([
+  'bn-BD-PradeepNeural',
+  'bn-IN-BashkarNeural',
+  'bn-BD-NabanitaNeural',
 ]);
 
 const ALLOWED_MOODS = new Set<SegmentMood>([
@@ -41,6 +52,7 @@ interface InputSegment {
   id: string;
   text: string;
   mood?: SegmentMood;
+  voice?: BengaliTtsVoice;
 }
 
 interface SegmentTiming {
@@ -372,13 +384,46 @@ async function synthesizeSegments(
   if (existing) return existing;
 
   const task = (async () => {
-    const tts = new MsEdgeTTS();
-    try {
-      await tts.setMetadata(
+    const uniqueVoices = Array.from(
+      new Set<BengaliTtsVoice>([
         voice,
-        OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3,
-        { wordBoundaryEnabled: true }
+        ...segments.map((seg) => seg.voice ?? voice),
+      ])
+    );
+    const ttsPool = new Map<BengaliTtsVoice, MsEdgeTTS>();
+
+    try {
+      // Pre-connect unique voices for this page in parallel so voice switching adds zero extra latency
+      await Promise.all(
+        uniqueVoices.map(async (targetVoice) => {
+          const instance = new MsEdgeTTS();
+          try {
+            await instance.setMetadata(
+              targetVoice,
+              OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3,
+              { wordBoundaryEnabled: true }
+            );
+            ttsPool.set(targetVoice, instance);
+          } catch (err) {
+            try {
+              instance.close();
+            } catch {
+              // Ignore close errors
+            }
+            if (targetVoice === voice) {
+              throw err;
+            }
+            console.warn(
+              `[/api/bengali-tts] Secondary voice ${targetVoice} unavailable, falling back to ${voice}`
+            );
+          }
+        })
       );
+
+      const primaryTts = ttsPool.get(voice);
+      if (!primaryTts) {
+        throw new Error(`Failed to initialize primary voice ${voice}`);
+      }
 
       const audioParts: Buffer[] = [];
       const segmentTimings: SegmentTiming[] = [];
@@ -387,11 +432,16 @@ async function synthesizeSegments(
 
       for (let i = 0; i < segments.length; i++) {
         const seg = segments[i];
-        const prosody = resolveSentenceProsody(seg.text, seg.mood, voice);
+        const requestedVoice = seg.voice ?? voice;
+        const activeTts = ttsPool.get(requestedVoice) ?? primaryTts;
+        const activeVoice: BengaliTtsVoice = ttsPool.has(requestedVoice)
+          ? requestedVoice
+          : voice;
+        const prosody = resolveSentenceProsody(seg.text, seg.mood, activeVoice);
         const segStartSec = cursorSec;
 
         const res = await synthesizeSentenceViaMsEdge(
-          tts,
+          activeTts,
           seg.text,
           prosody.edgeRate,
           prosody.edgePitch
@@ -443,10 +493,12 @@ async function synthesizeSegments(
       writeToCache(entry);
       return entry;
     } finally {
-      try {
-        tts.close();
-      } catch {
-        // Ignore close errors
+      for (const instance of ttsPool.values()) {
+        try {
+          instance.close();
+        } catch {
+          // Ignore close errors
+        }
       }
     }
   })();
@@ -469,6 +521,19 @@ function parseAllowedVoice(raw: unknown): BengaliNeuralVoice {
   return 'bn-BD-PradeepNeural';
 }
 
+function parseAllowedSegmentVoice(
+  raw: unknown,
+  fallback: BengaliNeuralVoice
+): BengaliTtsVoice {
+  if (
+    typeof raw === 'string' &&
+    ALLOWED_SEGMENT_VOICES.has(raw as BengaliTtsVoice)
+  ) {
+    return raw as BengaliTtsVoice;
+  }
+  return fallback;
+}
+
 function parseAllowedMood(raw: unknown): SegmentMood | undefined {
   if (typeof raw === 'string' && ALLOWED_MOODS.has(raw as SegmentMood)) {
     return raw as SegmentMood;
@@ -481,12 +546,13 @@ function computeCacheKey(
   segments: InputSegment[]
 ): string {
   const payload = JSON.stringify({
-    v: 4, // v4: HD 96kbps msedge-tts Pradeep/Bashkar clean unwarped audio
+    v: 5, // v5: HD 96kbps msedge-tts multi-voice radio-drama narration (Pradeep/Bashkar/Nabanita)
     voice,
     segments: segments.map((s) => ({
       id: s.id,
       text: s.text,
       mood: s.mood ?? null,
+      voice: s.voice ?? voice,
     })),
   });
   return crypto
@@ -506,14 +572,15 @@ async function startServer() {
       status: 'ok',
       narration: 'hd-msedge-neural-bengali-male',
       defaultVoice: 'bn-BD-PradeepNeural',
-      voices: Array.from(ALLOWED_VOICES),
+      voices: Array.from(ALLOWED_SEGMENT_VOICES),
     });
   });
 
   /**
    * POST /api/bengali-tts
-   * Free HD 96kbps Microsoft Edge Neural Bengali Male narration (`bn-BD-PradeepNeural` /
-   * `bn-IN-BashkarNeural`) with exact WordBoundary timings and disk+memory caching.
+   * Free HD 96kbps Microsoft Edge Neural Bengali narration (`bn-BD-PradeepNeural` /
+   * `bn-IN-BashkarNeural` / `bn-BD-NabanitaNeural`) with per-segment radio-drama voice
+   * routing, exact WordBoundary timings, and disk+memory caching.
    */
   app.post('/api/bengali-tts', async (req, res) => {
     const voice = parseAllowedVoice(req.body?.voice);
@@ -533,8 +600,9 @@ async function startServer() {
             ? item.id.trim().slice(0, 64)
             : `seg-${i}`;
         const mood = parseAllowedMood(item?.mood);
+        const segVoice = parseAllowedSegmentVoice(item?.voice, voice);
         if (text) {
-          segments.push({ id, text, mood });
+          segments.push({ id, text, mood, voice: segVoice });
         }
       }
     } else if (typeof req.body?.text === 'string' && req.body.text.trim()) {
@@ -543,6 +611,7 @@ async function startServer() {
           id: 'single',
           text: req.body.text.trim(),
           mood: parseAllowedMood(req.body?.mood),
+          voice: parseAllowedSegmentVoice(req.body?.segmentVoice, voice),
         },
       ];
     }

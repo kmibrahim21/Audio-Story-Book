@@ -156,6 +156,7 @@ body {
     0 26px 48px -18px var(--book-shadow),
     0 12px 22px -10px var(--book-shadow),
     0 3px 6px rgba(0, 0, 0, 0.22);
+  transition: box-shadow 1.2s ease, border-color 1.2s ease;
 }
 
 [data-reader-theme="night"] .book-hardcover-board {
@@ -169,6 +170,118 @@ body {
     ),
     linear-gradient(180deg, #2b211a 0%, #1e1712 52%, #15100c 100%);
   border-color: rgba(214, 174, 108, 0.18);
+}
+
+/* Mood-Reactive Page Atmosphere (1.2s ease ambient vignette & subtle border glow) */
+.mood-atmosphere-layer {
+  transition: opacity 1.2s ease;
+}
+
+.mood-atmosphere-suspense {
+  background:
+    radial-gradient(ellipse 78% 72% at 50% 50%, transparent 46%, rgba(22, 42, 78, 0.22) 100%),
+    radial-gradient(ellipse 64% 58% at 50% 50%, rgba(44, 74, 128, 0.1) 0%, transparent 72%);
+}
+
+[data-reader-theme="night"] .mood-atmosphere-suspense {
+  background:
+    radial-gradient(ellipse 78% 72% at 50% 50%, transparent 40%, rgba(16, 36, 74, 0.46) 100%),
+    radial-gradient(ellipse 66% 60% at 50% 50%, rgba(56, 98, 168, 0.16) 0%, transparent 70%);
+}
+
+.mood-atmosphere-emotional {
+  background:
+    radial-gradient(ellipse 74% 68% at 50% 48%, rgba(224, 162, 62, 0.14) 0%, transparent 72%),
+    radial-gradient(ellipse 84% 78% at 50% 50%, transparent 50%, rgba(196, 134, 42, 0.16) 100%);
+}
+
+[data-reader-theme="night"] .mood-atmosphere-emotional {
+  background:
+    radial-gradient(ellipse 74% 68% at 50% 48%, rgba(232, 174, 72, 0.16) 0%, transparent 72%),
+    radial-gradient(ellipse 84% 78% at 50% 50%, transparent 46%, rgba(186, 126, 36, 0.24) 100%);
+}
+
+.mood-atmosphere-dramatic {
+  background:
+    radial-gradient(ellipse 76% 70% at 50% 50%, transparent 48%, rgba(132, 34, 28, 0.2) 100%),
+    radial-gradient(ellipse 62% 54% at 50% 50%, rgba(160, 48, 36, 0.1) 0%, transparent 72%);
+}
+
+[data-reader-theme="night"] .mood-atmosphere-dramatic {
+  background:
+    radial-gradient(ellipse 76% 70% at 50% 50%, transparent 42%, rgba(140, 32, 26, 0.38) 100%),
+    radial-gradient(ellipse 64% 58% at 50% 50%, rgba(178, 52, 42, 0.16) 0%, transparent 70%);
+}
+
+.book-hardcover-board[data-book-mood="suspense"] {
+  border-color: rgba(112, 152, 214, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(168, 198, 240, 0.16),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.48),
+    0 0 38px -8px rgba(42, 78, 146, 0.34),
+    0 26px 48px -18px var(--book-shadow),
+    0 12px 22px -10px var(--book-shadow);
+}
+
+.book-hardcover-board[data-book-mood="emotional"] {
+  border-color: rgba(232, 182, 88, 0.48);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 156, 0.24),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.42),
+    0 0 40px -8px rgba(218, 158, 56, 0.34),
+    0 26px 48px -18px var(--book-shadow),
+    0 12px 22px -10px var(--book-shadow);
+}
+
+.book-hardcover-board[data-book-mood="dramatic"] {
+  border-color: rgba(188, 72, 60, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(235, 148, 134, 0.18),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.48),
+    0 0 38px -8px rgba(154, 42, 34, 0.34),
+    0 26px 48px -18px var(--book-shadow),
+    0 12px 22px -10px var(--book-shadow);
+}
+
+.book-mobile-shell {
+  transition: box-shadow 1.2s ease, border-color 1.2s ease;
+}
+
+.book-mobile-shell[data-book-mood="suspense"] {
+  border-color: rgba(112, 152, 214, 0.48);
+  box-shadow:
+    0 0 28px -6px rgba(42, 78, 146, 0.36),
+    0 16px 32px -10px var(--book-shadow) !important;
+}
+
+.book-mobile-shell[data-book-mood="emotional"] {
+  border-color: rgba(232, 182, 88, 0.52);
+  box-shadow:
+    0 0 30px -6px rgba(218, 158, 56, 0.34),
+    0 16px 32px -10px var(--book-shadow) !important;
+}
+
+.book-mobile-shell[data-book-mood="dramatic"] {
+  border-color: rgba(188, 72, 60, 0.48);
+  box-shadow:
+    0 0 28px -6px rgba(154, 42, 34, 0.36),
+    0 16px 32px -10px var(--book-shadow) !important;
+}
+
+.story-journey-scroll {
+  scrollbar-width: none;
+}
+
+.story-journey-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mood-atmosphere-layer,
+  .book-hardcover-board,
+  .book-mobile-shell {
+    transition-duration: 200ms;
+  }
 }
 
 /* Curved open-page luminance gradients (simulates physical arched pages) */

@@ -3,6 +3,7 @@ import {
   Bookmark,
   BookOpen,
   ExternalLink,
+  Flame,
   Headphones,
   Mail,
   MessageCircle,
@@ -16,6 +17,7 @@ import {
   SAHABA_CATEGORY_LABEL,
   SAHABA_CATEGORY_VALUE,
   type BookCategory,
+  type ListeningStreakState,
   type ReadingProgress,
   type SahabaSubcategory,
   type Story,
@@ -43,6 +45,7 @@ interface BookshelfHomeViewProps {
   stories: Story[];
   isLoading?: boolean;
   allProgress: Record<string, ReadingProgress>;
+  streakState: ListeningStreakState;
   myShelfIds: string[];
   onOpenStory: (story: Story, options?: { autoPlay?: boolean; resume?: boolean }) => void;
   onToggleMyShelf: (storyId: string) => void;
@@ -79,6 +82,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
   stories,
   isLoading = false,
   allProgress,
+  streakState,
   myShelfIds,
   onOpenStory,
   onToggleMyShelf,
@@ -423,15 +427,57 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
           }`}
         >
           <div>
-            <h1 className="font-literary text-2xl sm:text-3xl font-bold text-[#FAF0DE]">
-              {isSahabaTab
-                ? SAHABA_CATEGORY_LABEL
-                : navTab === 'my_shelf'
-                  ? 'আমার ব্যক্তিগত বইয়ের তাক'
-                  : navTab === 'library'
-                    ? 'সম্পূর্ণ বাংলা অডিও গ্রন্থাগার'
-                    : 'বাংলা চিত্রিত অডিও বইয়ের তাক'}
-            </h1>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="font-literary text-2xl sm:text-3xl font-bold text-[#FAF0DE]">
+                {isSahabaTab
+                  ? SAHABA_CATEGORY_LABEL
+                  : navTab === 'my_shelf'
+                    ? 'আমার ব্যক্তিগত বইয়ের তাক'
+                    : navTab === 'library'
+                      ? 'সম্পূর্ণ বাংলা অডিও গ্রন্থাগার'
+                      : 'বাংলা চিত্রিত অডিও বইয়ের তাক'}
+              </h1>
+
+              {(streakState.currentStreak > 0 ||
+                streakState.completedPorboKeys.length > 0) && (
+                <div
+                  title={
+                    streakState.longestStreak > 0
+                      ? `সর্বোচ্চ ধারাবাহিকতা: ${toBengaliDigits(streakState.longestStreak)} দিন`
+                      : 'দৈনিক শ্রবণ ধারাবাহিকতা'
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#E5B869]/32 bg-gradient-to-r from-[#2D1A0E]/95 to-[#22140B]/95 px-3 py-1 text-[11.5px] font-medium text-[#F5D38C] shadow-sm tabular-nums"
+                >
+                  <Flame
+                    className="h-3.5 w-3.5 shrink-0 text-[#F29D38]"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {streakState.currentStreak > 0 ? (
+                      <>
+                        {toBengaliDigits(streakState.currentStreak)} দিনের
+                        ধারাবাহিকতা
+                        {streakState.completedPorboKeys.length > 0 && (
+                          <span className="text-[#D8C09B]">
+                            {' '}
+                            •{' '}
+                            {toBengaliDigits(
+                              streakState.completedPorboKeys.length
+                            )}
+                            টি পর্ব সম্পন্ন
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        {toBengaliDigits(streakState.completedPorboKeys.length)}
+                        টি পর্ব সম্পন্ন
+                      </>
+                    )}
+                  </span>
+                </div>
+              )}
+            </div>
             <p className="mt-1 text-xs sm:text-sm text-[#C8B294]">
               {isSahabaTab
                 ? 'সাহাবিদের ঈমানদীপ্ত জীবনঘটনা ও স্মৃতিগাথা — যেকোনো বইয়ে ক্লিক করে পড়া ও শোনা শুরু করুন · '

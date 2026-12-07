@@ -5,20 +5,15 @@ import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
-  Compass,
-  Image as ImageIcon,
   MapPin,
   Maximize2,
   RotateCcw,
   Sparkles,
-  UserRound,
 } from 'lucide-react';
 import type { AudioSyncSnapshot } from '../audio/AudioSyncController';
 import type {
   BookPage,
   GlossaryTerm,
-  LivingCharacterCard,
-  LivingMapConfig,
   Porbo,
   ReaderTheme,
   Story,
@@ -26,8 +21,6 @@ import type {
 import { toBengaliDigits } from '../utils/bengali';
 import { WoodcutPlateArt } from './WoodcutPlateArt';
 import { InteractiveProse } from './InteractiveProse';
-import { LivingStoryMap } from './LivingStoryMap';
-import { CharacterCardPopover } from './CharacterCardPopover';
 
 interface OpenBookReaderProps {
   story: Story;
@@ -36,7 +29,6 @@ interface OpenBookReaderProps {
   pageIndex: number;
   fontScale: number;
   theme?: ReaderTheme;
-  livingMapConfig?: LivingMapConfig | null;
   activeSegmentId: string | null;
   activeSegmentProgress: number;
   activeMood?: AudioSyncSnapshot['activeMood'];
@@ -83,8 +75,6 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
   nextPorbo,
   pageIndex,
   fontScale,
-  theme = 'warm',
-  livingMapConfig = null,
   activeSegmentId,
   activeSegmentProgress,
   activeMood = 'narration',
@@ -106,21 +96,6 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
   const isFirstPage = pageIndex === 0;
   const isLastPage = pageIndex === totalPages - 1;
   const atmosphereMood = resolveBookAtmosphereMood(activeMood);
-
-  // Prototype Living Map & Character Cards state (strictly active ONLY for books with livingMapConfig)
-  const hasLivingMap = Boolean(livingMapConfig);
-  const [leftPlateMode, setLeftPlateMode] = useState<'map' | 'plate'>(() =>
-    livingMapConfig ? 'map' : 'plate'
-  );
-  const [activeCharacterCard, setActiveCharacterCard] =
-    useState<LivingCharacterCard | null>(null);
-
-  useEffect(() => {
-    setLeftPlateMode(livingMapConfig ? 'map' : 'plate');
-    setActiveCharacterCard(null);
-  }, [story.id, livingMapConfig]);
-
-  const showLivingMap = hasLivingMap && leftPlateMode === 'map';
 
   // Build optional Story Journey stops ONLY if at least one page defines `sceneLocation`
   const journeyStops = useMemo<JourneyStop[]>(() => {
@@ -571,136 +546,49 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                   </button>
                 </div>
 
-                {/* Matted Archival Illustration Plate OR Living Interactive Map */}
+                {/* Matted Archival Illustration Plate */}
                 <div
                   onContextMenu={(e) => e.preventDefault()}
                   onDragStart={(e) => e.preventDefault()}
                   className="relative z-10 my-2 flex min-h-0 flex-1 flex-col items-center justify-center select-none"
                 >
-                  {/* Archival [ চিত্রপ্লেট | জীবন্ত মানচিত্র ] Pill Toggle (prototype book only) */}
-                  {hasLivingMap && (
-                    <div
-                      role="tablist"
-                      aria-label="বাম পৃষ্ঠার দৃশ্য নির্বাচন"
-                      className="mb-2 inline-flex shrink-0 items-center rounded-full border border-[var(--desk-border)] bg-[var(--paper-alt)] p-0.5 shadow-xs"
-                    >
+                  <div className="group relative flex min-h-0 flex-1 w-full items-center justify-center">
+                    <div className="relative h-full max-h-[340px] aspect-[3/4] max-w-full rounded-[2px] border border-[var(--desk-border)] bg-[var(--paper-alt)] p-1.5 shadow-[inset_0_1px_3px_rgba(32,20,10,0.12),0_1px_2px_rgba(255,255,255,0.45)] select-none">
                       <button
                         type="button"
-                        role="tab"
-                        aria-selected={!showLivingMap}
-                        onClick={() => setLeftPlateMode('plate')}
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                          !showLivingMap
-                            ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs'
-                            : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                        }`}
+                        onClick={() => onOpenLightbox(displayedLeftPage)}
+                        aria-label="চিত্রটি বড় করে দেখুন"
+                        className="block h-full w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                       >
-                        <ImageIcon className="h-3 w-3" aria-hidden="true" />
-                        <span>চিত্রপ্লেট</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={showLivingMap}
-                        onClick={() => setLeftPlateMode('map')}
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                          showLivingMap
-                            ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs'
-                            : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                        }`}
-                      >
-                        <Compass className="h-3 w-3" aria-hidden="true" />
-                        <span>জীবন্ত মানচিত্র</span>
-                      </button>
-                    </div>
-                  )}
-
-                  {showLivingMap && livingMapConfig ? (
-                    <div className="relative flex min-h-0 flex-1 w-full items-center justify-center">
-                      <div className="relative h-full max-h-[296px] w-full rounded-[3px] border border-[var(--desk-border)] bg-[var(--paper-alt)] p-1 shadow-[inset_0_1px_3px_rgba(32,20,10,0.12),0_1px_2px_rgba(255,255,255,0.35)]">
-                        <LivingStoryMap
-                          config={livingMapConfig}
-                          activePageIndex={pageIndex}
-                          totalPages={totalPages}
-                          theme={theme}
-                          isPlaying={isPlaying}
-                          onJumpToPage={(idx) =>
-                            onGoToPage(idx, idx > pageIndex ? 'next' : 'prev')
+                        <WoodcutPlateArt
+                          imageUrl={displayedLeftPage.illustration.imageUrl}
+                          sceneId={
+                            displayedLeftPage.illustration.woodcutSvgScene
                           }
-                          onOpenCharacter={(char) =>
-                            setActiveCharacterCard(char)
-                          }
+                          alt={displayedLeftPage.illustration.alt}
+                          className="h-full w-full"
                         />
-                      </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenLightbox(displayedLeftPage)}
+                        aria-label="বড় করে দেখুন"
+                        className="absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-[3px] bg-[#161310]/80 px-2 py-1 text-[10.5px] font-medium text-[#FAF6EE] opacity-80 transition-opacity group-hover:opacity-100 cursor-pointer"
+                      >
+                        <Maximize2 className="h-3 w-3" aria-hidden="true" />
+                        <span>বড় করে দেখুন</span>
+                      </button>
                     </div>
-                  ) : (
-                    <>
-                      <div className="group relative flex min-h-0 flex-1 w-full items-center justify-center">
-                        <div className="relative h-full max-h-[340px] aspect-[3/4] max-w-full rounded-[2px] border border-[var(--desk-border)] bg-[var(--paper-alt)] p-1.5 shadow-[inset_0_1px_3px_rgba(32,20,10,0.12),0_1px_2px_rgba(255,255,255,0.45)] select-none">
-                          <button
-                            type="button"
-                            onClick={() => onOpenLightbox(displayedLeftPage)}
-                            aria-label="চিত্রটি বড় করে দেখুন"
-                            className="block h-full w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                          >
-                            <WoodcutPlateArt
-                              imageUrl={displayedLeftPage.illustration.imageUrl}
-                              sceneId={
-                                displayedLeftPage.illustration.woodcutSvgScene
-                              }
-                              alt={displayedLeftPage.illustration.alt}
-                              className="h-full w-full"
-                            />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onOpenLightbox(displayedLeftPage)}
-                            aria-label="বড় করে দেখুন"
-                            className="absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-[3px] bg-[#161310]/80 px-2 py-1 text-[10.5px] font-medium text-[#FAF6EE] opacity-80 transition-opacity group-hover:opacity-100 cursor-pointer"
-                          >
-                            <Maximize2 className="h-3 w-3" aria-hidden="true" />
-                            <span>বড় করে দেখুন</span>
-                          </button>
-                        </div>
-                      </div>
+                  </div>
 
-                      {/* Archival Figure Caption */}
-                      <p className="font-literary mt-2 shrink-0 max-w-[320px] text-center text-[11.5px] leading-snug text-[var(--ink-secondary)] line-clamp-2">
-                        <span className="font-semibold text-[var(--ink-primary)]">
-                          {displayedLeftPage.illustration.plateNumber}
-                        </span>
-                        {' — '}
-                        {displayedLeftPage.illustration.caption}
-                      </p>
-                    </>
-                  )}
-
-                  {/* Compact "চরিত্র ও স্থান" Clickable Archival Chips (prototype book only) */}
-                  {hasLivingMap &&
-                    livingMapConfig &&
-                    livingMapConfig.characters.length > 0 && (
-                      <div className="mt-2 w-full shrink-0">
-                        <div className="flex flex-wrap items-center justify-center gap-1">
-                          <span className="mr-0.5 text-[10px] font-semibold text-[var(--ink-muted)]">
-                            চরিত্র ও স্থান:
-                          </span>
-                          {livingMapConfig.characters.map((char) => (
-                            <button
-                              key={char.id}
-                              type="button"
-                              onClick={() => setActiveCharacterCard(char)}
-                              className="inline-flex items-center gap-1 rounded-full border border-[var(--desk-border)] bg-[var(--paper-alt)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] transition-colors cursor-pointer whitespace-nowrap"
-                            >
-                              <UserRound
-                                className="h-2.5 w-2.5 shrink-0 text-[var(--accent)]"
-                                aria-hidden="true"
-                              />
-                              <span>{char.chipLabelBn}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+                  {/* Archival Figure Caption */}
+                  <p className="font-literary mt-2 shrink-0 max-w-[320px] text-center text-[11.5px] leading-snug text-[var(--ink-secondary)] line-clamp-2">
+                    <span className="font-semibold text-[var(--ink-primary)]">
+                      {displayedLeftPage.illustration.plateNumber}
+                    </span>
+                    {' — '}
+                    {displayedLeftPage.illustration.caption}
+                  </p>
                 </div>
 
                 {/* Left Classical Folio Footer */}
@@ -709,7 +597,7 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                   <span aria-hidden="true" className="text-[9px] opacity-55">
                     ❖
                   </span>
-                  <span>{showLivingMap ? 'জীবন্ত মানচিত্র' : 'চিত্রপ্লেট'}</span>
+                  <span>চিত্রপ্লেট</span>
                 </div>
 
                 {/* Soft Inner Gutter Shadow along Right Edge */}
@@ -1053,125 +941,43 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
               </button>
             </div>
 
-            {/* Illustration Plate OR Living Interactive Map (Mobile) */}
+            {/* Illustration Plate (Mobile) */}
             <div
               onContextMenu={(e) => e.preventDefault()}
               onDragStart={(e) => e.preventDefault()}
               className="mt-3.5 select-none"
             >
-              {hasLivingMap && (
-                <div className="mb-2.5 flex justify-center">
-                  <div
-                    role="tablist"
-                    aria-label="দৃশ্য নির্বাচন"
-                    className="inline-flex items-center rounded-full border border-[var(--desk-border)] bg-[var(--paper-alt)] p-0.5"
-                  >
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={!showLivingMap}
-                      onClick={() => setLeftPlateMode('plate')}
-                      className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold transition-all cursor-pointer ${
-                        !showLivingMap
-                          ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                          : 'text-[var(--ink-secondary)]'
-                      }`}
-                    >
-                      <ImageIcon className="h-3 w-3" aria-hidden="true" />
-                      <span>চিত্রপ্লেট</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={showLivingMap}
-                      onClick={() => setLeftPlateMode('map')}
-                      className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold transition-all cursor-pointer ${
-                        showLivingMap
-                          ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                          : 'text-[var(--ink-secondary)]'
-                      }`}
-                    >
-                      <Compass className="h-3 w-3" aria-hidden="true" />
-                      <span>জীবন্ত মানচিত্র</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {showLivingMap && livingMapConfig ? (
-                <div className="relative mx-auto aspect-[4/3] w-full overflow-hidden rounded-[3px]">
-                  <LivingStoryMap
-                    config={livingMapConfig}
-                    activePageIndex={pageIndex}
-                    totalPages={totalPages}
-                    theme={theme}
-                    isPlaying={isPlaying}
-                    onJumpToPage={(idx) =>
-                      onGoToPage(idx, idx > pageIndex ? 'next' : 'prev')
-                    }
-                    onOpenCharacter={(char) => setActiveCharacterCard(char)}
+              <div className="relative mx-auto aspect-[4/3] w-full overflow-hidden rounded-[2px] select-none">
+                <button
+                  type="button"
+                  onClick={() => onOpenLightbox(currentPage)}
+                  className="block h-full w-full cursor-zoom-in"
+                  aria-label="চিত্রটি বড় করে দেখুন"
+                >
+                  <WoodcutPlateArt
+                    imageUrl={currentPage.illustration.imageUrl}
+                    sceneId={currentPage.illustration.woodcutSvgScene}
+                    alt={currentPage.illustration.alt}
+                    className="h-full w-full"
                   />
-                </div>
-              ) : (
-                <>
-                  <div className="relative mx-auto aspect-[4/3] w-full overflow-hidden rounded-[2px] select-none">
-                    <button
-                      type="button"
-                      onClick={() => onOpenLightbox(currentPage)}
-                      className="block h-full w-full cursor-zoom-in"
-                      aria-label="চিত্রটি বড় করে দেখুন"
-                    >
-                      <WoodcutPlateArt
-                        imageUrl={currentPage.illustration.imageUrl}
-                        sceneId={currentPage.illustration.woodcutSvgScene}
-                        alt={currentPage.illustration.alt}
-                        className="h-full w-full"
-                      />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onOpenLightbox(currentPage)}
-                      aria-label="বড় করে দেখুন"
-                      className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-[3px] bg-[#161310]/80 px-2 py-1 text-[11px] text-[#FAF6EE]"
-                    >
-                      <Maximize2 className="h-3 w-3" />
-                      <span>জুম</span>
-                    </button>
-                  </div>
-                  <p className="font-literary mt-2 text-center text-xs text-[var(--ink-secondary)]">
-                    <strong className="text-[var(--ink-primary)]">
-                      {currentPage.illustration.plateNumber}
-                    </strong>
-                    {' — '}
-                    {currentPage.illustration.caption}
-                  </p>
-                </>
-              )}
-
-              {/* Compact "চরিত্র ও স্থান" Chips (Mobile, prototype book only) */}
-              {hasLivingMap &&
-                livingMapConfig &&
-                livingMapConfig.characters.length > 0 && (
-                  <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
-                    <span className="text-[11px] font-semibold text-[var(--ink-muted)]">
-                      চরিত্র ও স্থান:
-                    </span>
-                    {livingMapConfig.characters.map((char) => (
-                      <button
-                        key={char.id}
-                        type="button"
-                        onClick={() => setActiveCharacterCard(char)}
-                        className="inline-flex items-center gap-1 rounded-full border border-[var(--desk-border)] bg-[var(--paper-alt)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors cursor-pointer"
-                      >
-                        <UserRound
-                          className="h-3 w-3 shrink-0 text-[var(--accent)]"
-                          aria-hidden="true"
-                        />
-                        <span>{char.chipLabelBn}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenLightbox(currentPage)}
+                  aria-label="বড় করে দেখুন"
+                  className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-[3px] bg-[#161310]/80 px-2 py-1 text-[11px] text-[#FAF6EE]"
+                >
+                  <Maximize2 className="h-3 w-3" />
+                  <span>জুম</span>
+                </button>
+              </div>
+              <p className="font-literary mt-2 text-center text-xs text-[var(--ink-secondary)]">
+                <strong className="text-[var(--ink-primary)]">
+                  {currentPage.illustration.plateNumber}
+                </strong>
+                {' — '}
+                {currentPage.illustration.caption}
+              </p>
             </div>
 
             {/* Prose Block */}
@@ -1329,14 +1135,6 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
             <span className="truncate">{story.sourceRefBn}</span>
           </p>
         </div>
-      )}
-
-      {/* Tap-to-Explore Vintage Character & Place Card Modal (prototype book only) */}
-      {hasLivingMap && (
-        <CharacterCardPopover
-          character={activeCharacterCard}
-          onClose={() => setActiveCharacterCard(null)}
-        />
       )}
     </div>
   );

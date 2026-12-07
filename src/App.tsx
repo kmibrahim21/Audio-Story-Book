@@ -37,10 +37,6 @@ import {
   fetchPublishedPorbosForBook,
   readCachedShelfStories,
 } from './lib/storyRepository';
-import {
-  resolveLivingMapConfigForStory,
-  resolvePrototypeTargetBookId,
-} from './data/livingMapPrototype';
 import type {
   BookPage,
   BookmarkItem,
@@ -418,17 +414,6 @@ export default function App() {
       resolvedStories[0] ??
       null,
     [resolvedStories, activeStoryId]
-  );
-
-  // Prototype Living Interactive Documentary Map applies strictly to ONE book
-  // ("সালমান আল-ফারসি (রা.)", fallback first book in sahabider-smritikotha, or explicit livingMapConfig)
-  const prototypeMapTargetBookId = useMemo(
-    () => resolvePrototypeTargetBookId(resolvedStories),
-    [resolvedStories]
-  );
-  const activeLivingMapConfig = useMemo(
-    () => resolveLivingMapConfigForStory(activeStory, prototypeMapTargetBookId),
-    [activeStory, prototypeMapTargetBookId]
   );
 
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>([]);
@@ -1524,7 +1509,6 @@ export default function App() {
                 pageIndex={pageIndex}
                 fontScale={settings.fontScale}
                 theme={settings.theme}
-                livingMapConfig={activeLivingMapConfig}
                 activeSegmentId={audioState.activeSegmentId}
                 activeSegmentProgress={audioState.activeSegmentProgress}
                 activeMood={audioState.activeMood}

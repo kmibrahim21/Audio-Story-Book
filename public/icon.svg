@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="walnutBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2c1b11" />
+      <stop offset="55%" stop-color="#1c140e" />
+      <stop offset="100%" stop-color="#120b07" />
+    </linearGradient>
+    <linearGradient id="goldLeaf" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f5d287" />
+      <stop offset="100%" stop-color="#d49e49" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="96" fill="url(#walnutBg)" />
+  <rect x="28" y="28" width="456" height="456" rx="74" fill="none" stroke="url(#goldLeaf)" stroke-opacity="0.45" stroke-width="6" />
+  <rect x="44" y="44" width="424" height="424" rx="60" fill="none" stroke="#e5b869" stroke-opacity="0.18" stroke-width="2" />
+  <!-- Open heritage storybook emblem -->
+  <g transform="translate(256 258)" fill="none" stroke="url(#goldLeaf)" stroke-width="14" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Left page -->
+    <path d="M-10 72 C-50 48 -104 46 -142 62 L-142 -78 C-102 -96 -48 -92 -10 -66 Z" fill="#2a1910" fill-opacity="0.65" />
+    <!-- Right page -->
+    <path d="M10 72 C50 48 104 46 142 62 L142 -78 C102 -96 48 -92 10 -66 Z" fill="#2a1910" fill-opacity="0.65" />
+    <!-- Center spine -->
+    <line x1="0" y1="-64" x2="0" y2="76" />
+    <!-- Subtle printed text lines -->
+    <line x1="-110" y1="-38" x2="-40" y2="-32" stroke-width="8" stroke-opacity="0.72" />
+    <line x1="-110" y1="-8" x2="-40" y2="-2" stroke-width="8" stroke-opacity="0.72" />
+    <line x1="-110" y1="22" x2="-52" y2="27" stroke-width="8" stroke-opacity="0.58" />
+    <line x1="40" y1="-32" x2="110" y2="-38" stroke-width="8" stroke-opacity="0.72" />
+    <line x1="40" y1="-2" x2="110" y2="-8" stroke-width="8" stroke-opacity="0.72" />
+    <line x1="52" y1="27" x2="110" y2="22" stroke-width="8" stroke-opacity="0.58" />
+    <!-- Crescent/star crest above open book -->
+    <circle cx="0" cy="-118" r="10" fill="url(#goldLeaf)" stroke="none" />
+  </g>
+</svg>

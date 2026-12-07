@@ -251,5 +251,49 @@ service cloud.firestore {
           isAdmin();
       }
     }
+
+    function isValidStoryRequest(data) {
+      return data.keys().hasAll(['title', 'category', 'note', 'votes', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['title', 'category', 'note', 'votes', 'status', 'createdAt']) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.category is string && data.category in [
+          'সাহাবিদের স্মৃতিকথা',
+          'ইতিহাস',
+          'রহস্য ও অ্যাডভেঞ্চার',
+          'রূপকথা',
+          'অন্যান্য'
+        ] &&
+        data.note is string && data.note.size() <= 240 &&
+        data.votes is int && data.votes >= 1 && data.votes <= 1000000 &&
+        data.status is string && data.status in ['pending', 'planned', 'published'] &&
+        data.createdAt is timestamp;
+    }
+
+    match /story_requests/{requestId} {
+      allow get: if isValidId(requestId);
+      allow list: if request.query.limit != null && request.query.limit <= 200;
+
+      allow create: if isValidId(requestId) &&
+        isValidStoryRequest(incoming()) &&
+        incoming().votes == 1 &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time;
+
+      allow update: if isValidStoryRequest(incoming()) &&
+        isValidId(requestId) &&
+        incoming().createdAt == existing().createdAt && (
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['votes']) &&
+            existing().votes is int &&
+            incoming().votes == existing().votes + 1
+          ) || (
+            isSignedIn() &&
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'title', 'category', 'note'])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(requestId) && isAdmin();
+    }
   }
 }

@@ -153,6 +153,46 @@ export interface GlossaryTerm {
   context: string;
 }
 
+export interface LivingMapWaypoint {
+  id: string;
+  nameBn: string;
+  subtitleBn: string;
+  arabicLabel: string;
+  eraBn: string;
+  x: number;
+  y: number;
+  zoom?: number;
+  descriptionBn: string;
+  highlightFactBn: string;
+  relatedCharacterId?: string;
+}
+
+export interface LivingCharacterQA {
+  questionBn: string;
+  answerBn: string;
+}
+
+export interface LivingCharacterCard {
+  id: string;
+  nameBn: string;
+  arabicName: string;
+  chipLabelBn: string;
+  kind: 'character' | 'place' | 'theme';
+  eraBn: string;
+  roleBn: string;
+  qaList: LivingCharacterQA[];
+}
+
+export interface LivingMapConfig {
+  id: string;
+  titleBn: string;
+  subtitleBn: string;
+  /** Ordered SVG cubic Bézier segments connecting waypoint[i] -> waypoint[i+1] */
+  segmentPaths: string[];
+  waypoints: LivingMapWaypoint[];
+  characters: LivingCharacterCard[];
+}
+
 export interface Story {
   id: string;
   title: string;
@@ -174,6 +214,8 @@ export interface Story {
   porbosLoaded?: boolean;
   porbos: Porbo[];
   glossary: Record<string, GlossaryTerm>;
+  /** Optional interactive documentary map & character card configuration */
+  livingMapConfig?: LivingMapConfig;
 }
 
 export interface ReadingProgress {
@@ -230,4 +272,26 @@ export interface ListeningStreakState {
   /** Unique `storyId::porboId` completed Porbo keys */
   completedPorboKeys: string[];
   updatedAt: number;
+}
+
+export const STORY_REQUEST_CATEGORIES = [
+  'সাহাবিদের স্মৃতিকথা',
+  'ইতিহাস',
+  'রহস্য ও অ্যাডভেঞ্চার',
+  'রূপকথা',
+  'অন্যান্য',
+] as const;
+
+export type StoryRequestCategory = (typeof STORY_REQUEST_CATEGORIES)[number];
+
+export type StoryRequestStatus = 'pending' | 'planned' | 'published';
+
+export interface StoryRequestItem {
+  id: string;
+  title: string;
+  category: StoryRequestCategory;
+  note: string;
+  votes: number;
+  status: StoryRequestStatus;
+  createdAtMs: number;
 }

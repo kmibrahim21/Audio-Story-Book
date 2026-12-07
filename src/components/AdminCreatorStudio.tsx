@@ -28,6 +28,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  MessageSquarePlus,
   Mic,
   Pencil,
   Plus,
@@ -43,6 +44,7 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
+import { AdminStoryRequestsTab } from './AdminStoryRequestsTab';
 import { SuperAdminProfileTab } from './SuperAdminProfileTab';
 import {
   CLOUD_NAME,
@@ -112,7 +114,7 @@ interface AdminCreatorStudioProps {
   onOpenPublishedBook?: (bookId: string, porboId?: string) => void;
 }
 
-type StudioTab = 'audio-manager' | 'text-builder' | 'profile';
+type StudioTab = 'audio-manager' | 'text-builder' | 'requests' | 'profile';
 
 const SPINE_SWATCHES = [
   '#4B2818',
@@ -1865,7 +1867,7 @@ export function AdminCreatorStudio({
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         {/* Top 2-Tab Navigation Bar */}
         <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="inline-flex rounded-[5px] border border-[#E5B869]/25 bg-[#1F140D] p-1">
+          <div className="inline-flex flex-wrap rounded-[5px] border border-[#E5B869]/25 bg-[#1F140D] p-1">
             <button
               type="button"
               onClick={() => setActiveTab('audio-manager')}
@@ -1889,6 +1891,18 @@ export function AdminCreatorStudio({
             >
               <FileText className="h-4 w-4" aria-hidden="true" />
               <span>টেক্সট বিল্ডার (নতুন পর্ব)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('requests')}
+              className={`inline-flex items-center gap-2 rounded-[4px] px-4 py-2 text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                activeTab === 'requests'
+                  ? 'bg-[#E5B869] text-[#1B110B]'
+                  : 'text-[#D8C5A8] hover:text-[#FAF0DE]'
+              }`}
+            >
+              <MessageSquarePlus className="h-4 w-4" aria-hidden="true" />
+              <span>পাঠকদের অনুরোধ</span>
             </button>
             <button
               type="button"
@@ -3526,7 +3540,14 @@ export function AdminCreatorStudio({
         )}
 
         {/* ============================================================ */}
-        {/* TAB 3: অ্যাডমিন প্রোফাইল ও পাসওয়ার্ড আপডেট                    */}
+        {/* TAB 3: পাঠকদের অনুরোধ (Community Story Requests)               */}
+        {/* ============================================================ */}
+        {activeTab === 'requests' && (
+          <AdminStoryRequestsTab onNotify={setBanner} />
+        )}
+
+        {/* ============================================================ */}
+        {/* TAB 4: অ্যাডমিন প্রোফাইল ও পাসওয়ার্ড আপডেট                    */}
         {/* ============================================================ */}
         {activeTab === 'profile' && (
           <SuperAdminProfileTab

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   BookOpen,
+  Download,
   ExternalLink,
   Flame,
   Headphones,
@@ -9,6 +10,7 @@ import {
   MessageCircle,
   Play,
   Search,
+  Share,
   ShieldCheck,
   Sparkles,
   X,
@@ -23,7 +25,9 @@ import {
   type Story,
 } from '../types/story';
 import { BOOK_CATEGORIES, SAHABA_FILTER_OPTIONS } from '../data/storyData';
+import { usePwaInstall } from '../hooks/usePwaInstall';
 import { toBengaliDigits } from '../utils/bengali';
+import { StoryRequestSection } from './StoryRequestSection';
 import { WoodcutPlateArt } from './WoodcutPlateArt';
 
 type ShelfNavTab = 'home' | 'library' | 'my_shelf' | 'sahabider_smritikotha';
@@ -103,6 +107,18 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
   const logoTapTimestampsRef = useRef<number[]>([]);
   const isSahabaTab = navTab === 'sahabider_smritikotha';
   const shelfCols = useShelfColumns(isSahabaTab);
+  const pwaInstall = usePwaInstall();
+  const [iosInstallModalOpen, setIosInstallModalOpen] = useState(false);
+
+  const handlePwaInstallClick = async () => {
+    if (pwaInstall.canInstall) {
+      await pwaInstall.triggerInstall();
+      return;
+    }
+    if (pwaInstall.isIos) {
+      setIosInstallModalOpen(true);
+    }
+  };
 
   // Keep navTab synchronized with URL hash (#/sahabider-smritikotha) on direct link or back/forward
   useEffect(() => {
@@ -352,6 +368,31 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
       </header>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-14 sm:px-8">
+        {/* Subtle Archival PWA Install Pill (Android/Chrome/Edge + iOS Safari) */}
+        {pwaInstall.shouldShowPrompt && (
+          <div className="mb-4 flex items-center justify-end">
+            <div className="inline-flex items-center gap-1 rounded-full border border-[#E5B869]/32 bg-[#24160D]/92 p-1 pl-1.5 shadow-md">
+              <button
+                type="button"
+                onClick={() => void handlePwaInstallClick()}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#362113] px-3 py-1.5 text-xs font-semibold text-[#F5D083] hover:bg-[#462B19] hover:text-[#FFE3A6] transition-colors cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>ফোনে অ্যাপ হিসেবে সেভ করুন</span>
+              </button>
+              <button
+                type="button"
+                onClick={pwaInstall.dismissPrompt}
+                aria-label="অ্যাপ ইনস্টল বার্তা বন্ধ করুন"
+                title="বন্ধ করুন"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[#BDA78A] hover:bg-[#352114] hover:text-[#FAF0DE] transition-colors cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Compact Continue Reading Strip (when saved progress exists on Home) */}
         {navTab === 'home' && recentStoryEntry && !searchQuery && (
           <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-[8px] border border-[#E5B869]/22 bg-[#25170E]/90 px-4 py-3 shadow-lg">
@@ -811,6 +852,9 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
             </>
           )}
         </section>
+
+        {/* Community Story Request & Upvote Box */}
+        <StoryRequestSection />
       </main>
 
       {/* Archival Walnut & Gold Footer: Hadith Intention, Correction Contact & Powered By */}
@@ -926,6 +970,76 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
           </div>
         </div>
       </footer>
+
+      {/* iOS Safari Add to Home Screen Guide Modal */}
+      {iosInstallModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ios-install-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+          onClick={() => setIosInstallModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-[8px] border border-[#E5B869]/35 bg-[#1E130C] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between gap-2 border-b border-[#E5B869]/18 pb-2.5">
+              <h3
+                id="ios-install-modal-title"
+                className="flex items-center gap-2 font-literary text-base font-bold text-[#FAF0DE]"
+              >
+                <Download className="h-4 w-4 text-[#E5B869]" aria-hidden="true" />
+                <span>ফোনে অ্যাপ হিসেবে সেভ করুন</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIosInstallModalOpen(false)}
+                aria-label="বন্ধ করুন"
+                className="rounded-full p-1 text-[#CBB799] hover:bg-[#2F1E13] hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-sm leading-relaxed text-[#E5D4BA]">
+              <p>
+                Safari-এর নিচের{' '}
+                <span className="inline-flex items-center gap-1 rounded-[4px] border border-[#E5B869]/35 bg-[#2B1B11] px-1.5 py-0.5 text-xs font-semibold text-[#F4CC7C] align-middle">
+                  <Share className="h-3 w-3" aria-hidden="true" />
+                  <span>Share</span>
+                </span>{' '}
+                আইকনে ট্যাপ করে{' '}
+                <strong className="text-[#FAF0DE]">“Add to Home Screen”</strong>{' '}
+                সিলেক্ট করুন।
+              </p>
+              <p className="text-xs text-[#BDA78A]">
+                এরপর ফোনের হোম স্ক্রিন থেকেই এক ট্যাপে পুঁথিঘর খুলতে পারবেন।
+              </p>
+            </div>
+
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setIosInstallModalOpen(false);
+                  pwaInstall.dismissPrompt();
+                }}
+                className="rounded-[4px] border border-[#E5B869]/25 bg-[#2A1A10] px-3 py-1.5 text-xs font-medium text-[#D5BFA0] hover:text-white cursor-pointer"
+              >
+                পরে দেখব না
+              </button>
+              <button
+                type="button"
+                onClick={() => setIosInstallModalOpen(false)}
+                className="rounded-[4px] bg-[#E5B869] px-4 py-1.5 text-xs font-semibold text-[#1B110B] hover:bg-[#F3CB7A] cursor-pointer"
+              >
+                বুঝেছি
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -257,6 +257,47 @@
         "completedPorboKeys",
         "updatedAt"
       ]
+    },
+    "StoryRequest": {
+      "title": "StoryRequest",
+      "description": "Community-submitted story or Sahaba topic request with upvote counter and admin moderation status.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Requested story or Sahaba title (1-100 chars)"
+        },
+        "category": {
+          "type": "string",
+          "description": "Category selected from allowed Bengali reader request categories"
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional short reader note (0-240 chars)"
+        },
+        "votes": {
+          "type": "number",
+          "description": "Total community votes (starts at 1, increments by +1)"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "planned", "published"],
+          "description": "Admin moderation and production status"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server timestamp when the request was submitted"
+        }
+      },
+      "required": [
+        "title",
+        "category",
+        "note",
+        "votes",
+        "status",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -283,6 +324,12 @@
         "$ref": "#/entities/UserProgress"
       },
       "description": "Private owner-only listening streak and completed Porbo progress document."
+    },
+    "/story_requests/{requestId}": {
+      "schema": {
+        "$ref": "#/entities/StoryRequest"
+      },
+      "description": "Publicly readable community story requests; public create with strict validation and public +1 vote increment only; admin-only status updates and deletion."
     }
   }
 }

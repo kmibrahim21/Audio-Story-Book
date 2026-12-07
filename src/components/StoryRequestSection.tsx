@@ -247,8 +247,9 @@ export const StoryRequestSection = () => {
 
   return (
     <section
+      id="story-request-section"
       aria-labelledby="story-request-heading"
-      className="mt-10 rounded-[8px] border border-[#E5B869]/24 bg-gradient-to-br from-[#23150C]/95 via-[#1C110A]/95 to-[#160D08]/95 p-5 sm:p-6 shadow-xl"
+      className="mt-10 scroll-mt-24 rounded-[8px] border border-[#E5B869]/24 bg-gradient-to-br from-[#23150C]/95 via-[#1C110A]/95 to-[#160D08]/95 p-5 sm:p-6 shadow-xl"
     >
       {/* Header */}
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-[#E5B869]/15 pb-3.5">

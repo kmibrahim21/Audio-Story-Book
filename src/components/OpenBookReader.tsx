@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
   Bookmark,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   Compass,
@@ -1316,6 +1317,19 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
           );
         })}
       </div>
+
+      {/* Subtle Authentic Reference Citation (when configured on book) */}
+      {story.sourceRefBn && (
+        <div className="relative z-10 mt-2 flex items-center justify-center px-4">
+          <p className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[var(--desk-border)]/80 bg-[var(--paper-alt)]/75 px-3 py-0.5 text-[11px] text-[var(--ink-secondary)]">
+            <BookOpen
+              className="h-3 w-3 shrink-0 text-[var(--accent)]"
+              aria-hidden="true"
+            />
+            <span className="truncate">{story.sourceRefBn}</span>
+          </p>
+        </div>
+      )}
 
       {/* Tap-to-Explore Vintage Character & Place Card Modal (prototype book only) */}
       {hasLivingMap && (

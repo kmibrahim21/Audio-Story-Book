@@ -38,6 +38,22 @@ export type BookCategory =
 
 export type StoryCategory = Exclude<BookCategory, 'সব'>;
 
+export type TimelineEraId =
+  | 'creation'
+  | 'prophets'
+  | 'seerah-sahaba'
+  | 'present-earth'
+  | 'barzakh-qiyamah'
+  | 'akhirah';
+
+export type KnowledgeDomain =
+  | 'ইতিহাস ও সীরাত'
+  | 'সৃষ্টিজগৎ ও সৌরজগৎ'
+  | 'রাষ্ট্রনীতি ও সমাজ'
+  | 'পরিবার ও জীবন'
+  | 'ভূগোল ও অভিযান'
+  | 'আখিরাত';
+
 export type WoodcutSceneId =
   | 'compass_chart'
   | 'breathing_roots'
@@ -227,6 +243,12 @@ export interface Story {
   porbosLoaded?: boolean;
   porbos: Porbo[];
   glossary: Record<string, GlossaryTerm>;
+  /** Optional Grand Timeline of Truth ("সত্যের মহাকাল") metadata */
+  timelineEra?: TimelineEraId;
+  knowledgeDomain?: KnowledgeDomain;
+  seriesName?: string;
+  sourceRefBn?: string;
+  connectedBookIds?: string[];
   /** Optional interactive documentary map & character card configuration */
   livingMapConfig?: LivingMapConfig;
 }

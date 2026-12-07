@@ -62,6 +62,44 @@
             "অন্যান্য নিদর্শন"
           ]
         },
+        "timelineEra": {
+          "type": "string",
+          "description": "Optional Grand Timeline of Truth era identifier",
+          "enum": [
+            "creation",
+            "prophets",
+            "seerah-sahaba",
+            "present-earth",
+            "barzakh-qiyamah",
+            "akhirah"
+          ]
+        },
+        "knowledgeDomain": {
+          "type": "string",
+          "description": "Optional knowledge domain tag within the Grand Timeline",
+          "enum": [
+            "ইতিহাস ও সীরাত",
+            "সৃষ্টিজগৎ ও সৌরজগৎ",
+            "রাষ্ট্রনীতি ও সমাজ",
+            "পরিবার ও জীবন",
+            "ভূগোল ও অভিযান",
+            "আখিরাত"
+          ]
+        },
+        "seriesName": {
+          "type": "string",
+          "description": "Optional series name grouping related books",
+          "maxLength": 120
+        },
+        "sourceRefBn": {
+          "type": "string",
+          "description": "Optional authentic Bengali reference citation",
+          "maxLength": 240
+        },
+        "connectedBookIds": {
+          "type": "array",
+          "description": "Optional list of related Book IDs in the same timeline universe"
+        },
         "coverUrl": {
           "type": "string",
           "description": "Permanent Cloudinary HTTPS URL for the book cover",

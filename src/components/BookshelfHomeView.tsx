@@ -21,16 +21,22 @@ import {
   SAHABA_CATEGORY_LABEL,
   SAHABA_CATEGORY_VALUE,
   type BookCategory,
+  type KnowledgeDomain,
   type ListeningStreakState,
   type MujizaSubcategory,
   type ReadingProgress,
   type SahabaSubcategory,
   type Story,
+  type TimelineEraId,
 } from '../types/story';
 import {
   BOOK_CATEGORIES,
+  getTimelineEraMeta,
+  KNOWLEDGE_DOMAINS,
   MUJIZA_FILTER_OPTIONS,
+  resolveEffectiveTimelineEra,
   SAHABA_FILTER_OPTIONS,
+  TIMELINE_ERAS,
 } from '../data/storyData';
 import { usePwaInstall } from '../hooks/usePwaInstall';
 import { toBengaliDigits } from '../utils/bengali';
@@ -125,6 +131,11 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
     useState<SahabaFilterOption>('সব');
   const [activeMujizaSubcategory, setActiveMujizaSubcategory] =
     useState<MujizaFilterOption>('সব');
+  const [activeTimelineEra, setActiveTimelineEra] =
+    useState<TimelineEraId | null>(null);
+  const [activeKnowledgeDomain, setActiveKnowledgeDomain] = useState<
+    'সব' | KnowledgeDomain
+  >('সব');
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleRowCount, setVisibleRowCount] = useState<number>(
     INITIAL_VISIBLE_ROWS
@@ -151,8 +162,10 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
     const syncFromHash = () => {
       if (isSahabaRouteHash()) {
         setNavTab('sahabider_smritikotha');
+        setActiveTimelineEra(null);
       } else if (isMujizaRouteHash()) {
         setNavTab('rasulullah_mujiza');
+        setActiveTimelineEra(null);
       } else {
         setNavTab((prev) =>
           prev === 'sahabider_smritikotha' || prev === 'rasulullah_mujiza'
@@ -171,6 +184,8 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
 
   const selectNavTab = (tab: ShelfNavTab) => {
     setNavTab(tab);
+    setActiveTimelineEra(null);
+    setActiveKnowledgeDomain('সব');
     if (tab === 'sahabider_smritikotha') {
       setActiveSubcategory('সব');
       if (typeof window !== 'undefined' && !isSahabaRouteHash()) {
@@ -194,6 +209,8 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
     setActiveCategory('সব');
     setActiveSubcategory('সব');
     setActiveMujizaSubcategory('সব');
+    setActiveTimelineEra(null);
+    setActiveKnowledgeDomain('সব');
     setSearchQuery('');
 
     if (!onSecretAdminTrigger) return;
@@ -240,6 +257,29 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
     [stories]
   );
 
+  const eraBookCounts = useMemo(() => {
+    const counts: Record<TimelineEraId, number> = {
+      creation: 0,
+      prophets: 0,
+      'seerah-sahaba': 0,
+      'present-earth': 0,
+      'barzakh-qiyamah': 0,
+      akhirah: 0,
+    };
+    for (const story of stories) {
+      const effectiveEra = resolveEffectiveTimelineEra(story);
+      if (effectiveEra) {
+        counts[effectiveEra] += 1;
+      }
+    }
+    return counts;
+  }, [stories]);
+
+  const activeEraMeta = useMemo(
+    () => getTimelineEraMeta(activeTimelineEra ?? undefined),
+    [activeTimelineEra]
+  );
+
   const filteredStories = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return stories.filter((story) => {
@@ -272,6 +312,17 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
         ) {
           return false;
         }
+      } else if (activeTimelineEra) {
+        // Grand Timeline Era filter includes auto-mapped Era 3 books (sahabider-smritikotha, etc.)
+        if (resolveEffectiveTimelineEra(story) !== activeTimelineEra) {
+          return false;
+        }
+        if (
+          activeKnowledgeDomain !== 'সব' &&
+          story.knowledgeDomain !== activeKnowledgeDomain
+        ) {
+          return false;
+        }
       } else {
         if (isSahabaBook || isMujizaBook) return false;
         if (
@@ -284,7 +335,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
 
       if (q) {
         const haystack =
-          `${story.title} ${story.subtitle} ${story.author} ${story.genre} ${story.subcategory ?? ''} ${story.categories.join(' ')} ${story.synopsis}`.toLowerCase();
+          `${story.title} ${story.subtitle} ${story.author} ${story.genre} ${story.subcategory ?? ''} ${story.seriesName ?? ''} ${story.knowledgeDomain ?? ''} ${story.sourceRefBn ?? ''} ${story.categories.join(' ')} ${story.synopsis}`.toLowerCase();
         if (!haystack.includes(q)) return false;
       }
 
@@ -296,6 +347,8 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
     activeCategory,
     activeSubcategory,
     activeMujizaSubcategory,
+    activeTimelineEra,
+    activeKnowledgeDomain,
     searchQuery,
     myShelfIds,
     allProgress,
@@ -318,6 +371,8 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
     activeCategory,
     activeSubcategory,
     activeMujizaSubcategory,
+    activeTimelineEra,
+    activeKnowledgeDomain,
     searchQuery,
     shelfCols,
   ]);
@@ -527,10 +582,131 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
           </div>
         )}
 
+        {/* Archival "সত্যের মহাকাল" 6-Era Timeline Strip (Home & Library) */}
+        {(navTab === 'home' || navTab === 'library') && (
+          <section
+            aria-label="সত্যের মহাকাল — ৬ যুগের কালানুক্রম"
+            className="mb-6 rounded-[8px] border border-[#E5B869]/22 bg-gradient-to-b from-[#23150C]/92 to-[#190F09]/92 px-4 py-3.5 shadow-md"
+          >
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#E5B869]"
+                />
+                <h2 className="font-literary text-sm sm:text-[15px] font-bold text-[#F5DCAB] truncate">
+                  সত্যের মহাকাল — সৃষ্টির শুরু থেকে চিরস্থায়ী ঠিকানা
+                </h2>
+              </div>
+
+              {activeTimelineEra && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTimelineEra(null);
+                    setActiveKnowledgeDomain('সব');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#E5B869]/30 bg-[#2C1B11] px-2.5 py-0.5 text-[11px] font-medium text-[#F2CA7B] hover:border-[#E5B869] hover:text-[#FFE3A6] transition-colors cursor-pointer shrink-0"
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                  <span>সব বইয়ে ফিরুন</span>
+                </button>
+              )}
+            </div>
+
+            <div
+              role="tablist"
+              aria-label="সত্যের মহাকালের যুগ নির্বাচন"
+              className="flex items-stretch gap-2 overflow-x-auto pb-1"
+            >
+              {TIMELINE_ERAS.map((era) => {
+                const selected = activeTimelineEra === era.id;
+                const count = eraBookCounts[era.id];
+                return (
+                  <button
+                    key={era.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selected}
+                    onClick={() => {
+                      if (selected) {
+                        setActiveTimelineEra(null);
+                        setActiveKnowledgeDomain('সব');
+                      } else {
+                        setActiveTimelineEra(era.id);
+                        setActiveKnowledgeDomain('সব');
+                      }
+                    }}
+                    className={`flex min-w-[156px] shrink-0 items-center gap-2.5 rounded-[6px] border px-3 py-2 text-left transition-colors cursor-pointer ${
+                      selected
+                        ? 'border-[#E5B869] bg-[#362214] text-[#FAF0DE] shadow-sm'
+                        : 'border-[#E5B869]/18 bg-[#160E09]/80 text-[#D8C3A5] hover:border-[#E5B869]/50 hover:bg-[#24160D]'
+                    }`}
+                  >
+                    <span
+                      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${
+                        selected
+                          ? 'bg-[#E5B869] text-[#1A1009]'
+                          : 'border border-[#E5B869]/35 bg-[#24160D] text-[#E5B869]'
+                      }`}
+                    >
+                      {toBengaliDigits(era.order)}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-literary text-xs font-semibold leading-snug text-current whitespace-nowrap">
+                        {era.labelBn}
+                      </span>
+                      <span className="mt-0.5 block text-[10.5px] text-[#B39B7C] tabular-nums">
+                        {count > 0
+                          ? `${toBengaliDigits(count)}টি বই`
+                          : 'শীঘ্রই আসছে'}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Optional Knowledge Domain Sub-Filter when an Era is selected */}
+            {activeTimelineEra && (
+              <div
+                role="tablist"
+                aria-label="জ্ঞানক্ষেত্র অনুযায়ী ফিল্টার"
+                className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-[#E5B869]/14 pt-2.5"
+              >
+                <span className="mr-1 text-[11px] font-medium text-[#B89F7E]">
+                  বিষয়:
+                </span>
+                {(['সব', ...KNOWLEDGE_DOMAINS] as const).map((domain) => {
+                  const active = activeKnowledgeDomain === domain;
+                  return (
+                    <button
+                      key={domain}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setActiveKnowledgeDomain(domain)}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'bg-[#D9A148] text-[#1A1009] font-semibold'
+                          : 'border border-[#E5B869]/20 bg-[#1B110B] text-[#D7C3A5] hover:border-[#E5B869]/50 hover:text-[#FAF0DE]'
+                      }`}
+                    >
+                      {domain === 'সব' ? 'সব বিষয়' : domain}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
         {/* Section Heading + Category / Subcategory Filter Pills */}
         <div
           className={`mb-6 flex flex-col gap-4 ${
-            isCompactShelf ? '' : 'md:flex-row md:items-end md:justify-between'
+            isCompactShelf || Boolean(activeTimelineEra)
+              ? ''
+              : 'md:flex-row md:items-end md:justify-between'
           }`}
         >
           <div>
@@ -540,11 +716,13 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                   ? SAHABA_CATEGORY_LABEL
                   : isMujizaTab
                     ? MUJIZA_CATEGORY_LABEL
-                    : navTab === 'my_shelf'
-                      ? 'আমার ব্যক্তিগত বইয়ের তাক'
-                      : navTab === 'library'
-                        ? 'সম্পূর্ণ বাংলা অডিও গ্রন্থাগার'
-                        : 'বাংলা চিত্রিত অডিও বইয়ের তাক'}
+                    : activeEraMeta
+                      ? `${toBengaliDigits(activeEraMeta.order)}. ${activeEraMeta.labelBn}`
+                      : navTab === 'my_shelf'
+                        ? 'আমার ব্যক্তিগত বইয়ের তাক'
+                        : navTab === 'library'
+                          ? 'সম্পূর্ণ বাংলা অডিও গ্রন্থাগার'
+                          : 'বাংলা চিত্রিত অডিও বইয়ের তাক'}
               </h1>
 
               {streakState.currentStreak > 0 ||
@@ -603,7 +781,9 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                 ? 'সাহাবিদের ঈমানদীপ্ত জীবনঘটনা ও স্মৃতিগাথা — যেকোনো বইয়ে ক্লিক করে পড়া ও শোনা শুরু করুন · '
                 : isMujizaTab
                   ? 'রাসুলুল্লাহ ﷺ-এর বিস্ময়কর মুজিযা ও নবুওয়াতের সত্য নিদর্শন — প্রতিটি বইয়ে একটি করে মুজিযার ঘটনা · '
-                  : 'যেকোনো বইয়ে মাউস রাখুন বা ক্লিক করে ৩ডি পাতা উল্টে পড়া ও শোনা শুরু করুন · '}
+                  : activeEraMeta
+                    ? 'সত্যের মহাকাল সংগ্রহশালা — ইতিহাস, সীরাত ও সৃষ্টিতত্ত্বের প্রামাণ্য অডিও অধ্যায় · '
+                    : 'যেকোনো বইয়ে মাউস রাখুন বা ক্লিক করে ৩ডি পাতা উল্টে পড়া ও শোনা শুরু করুন · '}
               <span className="text-[#E6B866] tabular-nums">
                 {toBengaliDigits(filteredStories.length)}টি বই
               </span>
@@ -663,7 +843,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                 );
               })}
             </div>
-          ) : (
+          ) : activeTimelineEra ? null : (
             <div
               role="tablist"
               aria-label="গল্পের বিভাগ নির্বাচন"
@@ -800,6 +980,63 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                     সব মুজিযা দেখুন
                   </button>
                 )}
+            </div>
+          ) : activeTimelineEra && shelfRows.length === 0 ? (
+            <div className="wood-shelf-bay flex flex-col items-center justify-center px-6 py-20 text-center">
+              <div className="max-w-md rounded-[8px] border border-[#E5B869]/24 bg-[#1B110A]/90 px-6 py-7 shadow-lg">
+                <BookOpen
+                  className="mx-auto h-8 w-8 text-[#E5B869]/75"
+                  aria-hidden="true"
+                />
+                {activeEraMeta && (
+                  <p className="mt-2.5 text-[11px] font-semibold tracking-wide text-[#E5B869]">
+                    যুগ {toBengaliDigits(activeEraMeta.order)} ·{' '}
+                    {activeEraMeta.labelBn}
+                  </p>
+                )}
+                <p className="font-literary mt-2 text-lg sm:text-xl font-semibold text-[#FAF0DE]">
+                  এই অধ্যায়ের কাজ চলছে — শীঘ্রই আসছে
+                </p>
+                <p className="mt-1.5 text-xs sm:text-[13px] leading-relaxed text-[#C7B194]">
+                  প্রামাণ্য তথ্যসূত্রসহ এই যুগের চিত্রিত অডিও গ্রন্থ প্রস্তুত
+                  হচ্ছে। এই অধ্যায়ে কোন ঘটনাটি আগে শুনতে চান তা আমাদের জানাতে
+                  পারেন।
+                </p>
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = document.getElementById(
+                        'story-request-section'
+                      );
+                      target?.scrollIntoView({
+                        behavior: 'smooth',
+                        block: 'start',
+                      });
+                    }}
+                    className="rounded-[5px] bg-[#D9A148] px-4 py-2 text-xs font-semibold text-[#1B110A] hover:bg-[#E7B45C] transition-colors cursor-pointer"
+                  >
+                    গল্পের অনুরোধ জানান
+                  </button>
+                  {activeKnowledgeDomain !== 'সব' ? (
+                    <button
+                      type="button"
+                      onClick={() => setActiveKnowledgeDomain('সব')}
+                      className="rounded-[5px] border border-[#E5B869]/30 bg-[#2A1A10] px-3.5 py-2 text-xs font-medium text-[#E8D5B8] hover:border-[#E5B869] cursor-pointer"
+                    >
+                      এই যুগের সব বিষয় দেখুন
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTimelineEra(null)}
+                      className="rounded-[5px] border border-[#E5B869]/30 bg-[#2A1A10] px-3.5 py-2 text-xs font-medium text-[#E8D5B8] hover:border-[#E5B869] cursor-pointer"
+                    >
+                      সব বই দেখুন
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
           ) : stories.length === 0 ? (
             <div className="wood-shelf-bay flex flex-col items-center justify-center px-6 py-24 text-center">

@@ -4,12 +4,14 @@ import {
   SAHABA_CATEGORY_LABEL,
   SAHABA_CATEGORY_VALUE,
   type BookCategory,
+  type KnowledgeDomain,
   type MujizaSubcategory,
   type Porbo,
   type PorboQuizQuestion,
   type SahabaSubcategory,
   type Story,
   type StoryCategory,
+  type TimelineEraId,
 } from '../types/story';
 
 export const BOOK_CATEGORIES: BookCategory[] = [
@@ -62,6 +64,104 @@ export const MUJIZA_FILTER_OPTIONS: ('সব' | MujizaSubcategory)[] = [
   'সব',
   ...MUJIZA_SUBCATEGORIES,
 ];
+
+export interface TimelineEraMeta {
+  id: TimelineEraId;
+  order: number;
+  labelBn: string;
+}
+
+export const TIMELINE_ERAS: TimelineEraMeta[] = [
+  { id: 'creation', order: 1, labelBn: 'সৃষ্টির সূচনা ও মহাবিশ্ব' },
+  { id: 'prophets', order: 2, labelBn: 'নবী-রাসূলদের যুগ' },
+  { id: 'seerah-sahaba', order: 3, labelBn: 'সীরাত ও সাহাবীদের যুগ' },
+  { id: 'present-earth', order: 4, labelBn: 'বর্তমান পৃথিবী ও পরীক্ষা' },
+  { id: 'barzakh-qiyamah', order: 5, labelBn: 'বারযাখ ও কিয়ামত' },
+  { id: 'akhirah', order: 6, labelBn: 'জান্নাত ও জাহান্নাম' },
+];
+
+export const KNOWLEDGE_DOMAINS: KnowledgeDomain[] = [
+  'ইতিহাস ও সীরাত',
+  'সৃষ্টিজগৎ ও সৌরজগৎ',
+  'রাষ্ট্রনীতি ও সমাজ',
+  'পরিবার ও জীবন',
+  'ভূগোল ও অভিযান',
+  'আখিরাত',
+];
+
+export function resolveEffectiveTimelineEra(
+  story: Pick<Story, 'timelineEra' | 'categories'>
+): TimelineEraId | undefined {
+  if (story.timelineEra) return story.timelineEra;
+  if (
+    story.categories.includes(SAHABA_CATEGORY_VALUE) ||
+    story.categories.includes(MUJIZA_CATEGORY_VALUE)
+  ) {
+    return 'seerah-sahaba';
+  }
+  return undefined;
+}
+
+export function getTimelineEraMeta(
+  eraId?: TimelineEraId
+): TimelineEraMeta | undefined {
+  if (!eraId) return undefined;
+  return TIMELINE_ERAS.find((era) => era.id === eraId);
+}
+
+/**
+ * Resolves related stories in the same Grand Timeline universe:
+ * 1) explicit connectedBookIds, 2) shared seriesName, 3) shared effective timelineEra.
+ */
+export function findConnectedStories(
+  currentStory: Story,
+  allStories: Story[],
+  maxItems = 3
+): Story[] {
+  const result: Story[] = [];
+  const seen = new Set<string>([currentStory.id]);
+  const byId = new Map<string, Story>();
+  for (const s of allStories) {
+    byId.set(s.id, s);
+  }
+
+  const pushUnique = (candidate?: Story) => {
+    if (!candidate || seen.has(candidate.id) || result.length >= maxItems) {
+      return;
+    }
+    seen.add(candidate.id);
+    result.push(candidate);
+  };
+
+  // 1. Explicit connectedBookIds
+  if (Array.isArray(currentStory.connectedBookIds)) {
+    for (const id of currentStory.connectedBookIds) {
+      pushUnique(byId.get(id));
+    }
+  }
+
+  // 2. Same seriesName
+  const normalizedSeries = currentStory.seriesName?.trim().toLowerCase();
+  if (normalizedSeries && result.length < maxItems) {
+    for (const s of allStories) {
+      if (s.seriesName?.trim().toLowerCase() === normalizedSeries) {
+        pushUnique(s);
+      }
+    }
+  }
+
+  // 3. Same effective timelineEra
+  const effectiveEra = resolveEffectiveTimelineEra(currentStory);
+  if (effectiveEra && result.length < maxItems) {
+    for (const s of allStories) {
+      if (resolveEffectiveTimelineEra(s) === effectiveEra) {
+        pushUnique(s);
+      }
+    }
+  }
+
+  return result;
+}
 
 export interface SamplePorboReflection {
   takeawayBn: string;

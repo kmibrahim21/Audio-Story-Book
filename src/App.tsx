@@ -1750,10 +1750,16 @@ export default function App() {
             story={activeStory}
             porbo={activePorbo}
             nextPorbo={nextPorbo}
+            allStories={resolvedStories}
             streakState={streakState}
             onClose={() => setCompletionModalOpen(false)}
             onNextPorbo={() => handleNextPorboClick(true)}
             onBackToShelf={handleBackToBookshelf}
+            onOpenConnectedStory={(connectedStory) => {
+              setCompletionModalOpen(false);
+              audioRef.current?.pause();
+              handleOpenStoryFromShelf(connectedStory, { autoPlay: false });
+            }}
           />
         </Suspense>
       )}

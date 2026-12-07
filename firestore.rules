@@ -82,6 +82,28 @@ service cloud.firestore {
       ];
     }
 
+    function isValidTimelineEra(era) {
+      return era is string && era in [
+        'creation',
+        'prophets',
+        'seerah-sahaba',
+        'present-earth',
+        'barzakh-qiyamah',
+        'akhirah'
+      ];
+    }
+
+    function isValidKnowledgeDomain(domain) {
+      return domain is string && domain.size() <= 60 && domain in [
+        'ইতিহাস ও সীরাত',
+        'সৃষ্টিজগৎ ও সৌরজগৎ',
+        'রাষ্ট্রনীতি ও সমাজ',
+        'পরিবার ও জীবন',
+        'ভূগোল ও অভিযান',
+        'আখিরাত'
+      ];
+    }
+
     function isValidBook(data) {
       return data.keys().hasAll([
         'title',
@@ -100,6 +122,11 @@ service cloud.firestore {
         'illustrator',
         'category',
         'subcategory',
+        'timelineEra',
+        'knowledgeDomain',
+        'seriesName',
+        'sourceRefBn',
+        'connectedBookIds',
         'coverUrl',
         'coverFallbackScene',
         'description',
@@ -124,6 +151,15 @@ service cloud.firestore {
         )
       )) &&
       (data.category != 'রাসুলুল্লাহ ﷺ-এর মুজিযা' || ('subcategory' in data && isValidMujizaSubcategory(data.subcategory))) &&
+      (!('timelineEra' in data) || isValidTimelineEra(data.timelineEra)) &&
+      (!('knowledgeDomain' in data) || isValidKnowledgeDomain(data.knowledgeDomain)) &&
+      (!('seriesName' in data) || (data.seriesName is string && data.seriesName.size() <= 120)) &&
+      (!('sourceRefBn' in data) || (data.sourceRefBn is string && data.sourceRefBn.size() <= 240)) &&
+      (!('connectedBookIds' in data) || (
+        data.connectedBookIds is list &&
+        data.connectedBookIds.size() <= 20 &&
+        (data.connectedBookIds.size() == 0 || data.connectedBookIds[0] is string)
+      )) &&
       isSafeAssetUrl(data.coverUrl, 1000) &&
       data.description is string && data.description.size() <= 2000 &&
       data.totalPorbos is number && data.totalPorbos >= 0 && data.totalPorbos <= 500 &&

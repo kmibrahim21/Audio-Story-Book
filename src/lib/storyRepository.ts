@@ -17,6 +17,7 @@ import {
   SAHABA_CATEGORY_VALUE,
   type AudioSegment,
   type BookPage,
+  type KnowledgeDomain,
   type MujizaSubcategory,
   type Porbo,
   type PorboDeeVoxSettings,
@@ -26,12 +27,15 @@ import {
   type Story,
   type StoryCategory,
   type StorySubcategory,
+  type TimelineEraId,
   type WoodcutSceneId,
 } from '../types/story';
 import {
   getCategoryLabel,
+  KNOWLEDGE_DOMAINS,
   MUJIZA_SUBCATEGORIES,
   SAHABA_SUBCATEGORIES,
+  TIMELINE_ERAS,
 } from '../data/storyData';
 import { toBengaliDigits } from '../utils/bengali';
 import { resolveSentenceProsody } from '../utils/storyProsody';
@@ -80,6 +84,11 @@ export interface FirestoreBookDoc {
   totalPorbos: number;
   published: boolean;
   createdBy: string;
+  timelineEra?: TimelineEraId;
+  knowledgeDomain?: KnowledgeDomain;
+  seriesName?: string;
+  sourceRefBn?: string;
+  connectedBookIds?: string[];
 }
 
 export interface FirestorePorboDoc {
@@ -118,6 +127,11 @@ export interface SaveBookInput {
   ribbonColor?: string;
   published?: boolean;
   existingTotalPorbos?: number;
+  timelineEra?: TimelineEraId;
+  knowledgeDomain?: KnowledgeDomain;
+  seriesName?: string;
+  sourceRefBn?: string;
+  connectedBookIds?: string[];
 }
 
 export interface PublishPorboInput {
@@ -191,6 +205,44 @@ function normalizeSubcategory(
     return trimmed as MujizaSubcategory;
   }
   return undefined;
+}
+
+const VALID_TIMELINE_ERA_SET = new Set<string>(TIMELINE_ERAS.map((e) => e.id));
+const VALID_KNOWLEDGE_DOMAIN_SET = new Set<string>(KNOWLEDGE_DOMAINS);
+
+function normalizeTimelineEra(raw: unknown): TimelineEraId | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return VALID_TIMELINE_ERA_SET.has(trimmed)
+    ? (trimmed as TimelineEraId)
+    : undefined;
+}
+
+function normalizeKnowledgeDomain(raw: unknown): KnowledgeDomain | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return VALID_KNOWLEDGE_DOMAIN_SET.has(trimmed)
+    ? (trimmed as KnowledgeDomain)
+    : undefined;
+}
+
+function normalizeConnectedBookIds(
+  raw: unknown,
+  selfBookId?: string
+): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  if (selfBookId) seen.add(selfBookId);
+  for (const entry of raw) {
+    if (typeof entry !== 'string') continue;
+    const cleaned = entry.trim().slice(0, 128);
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    unique.push(cleaned);
+    if (unique.length >= 20) break;
+  }
+  return unique.length > 0 ? unique : undefined;
 }
 
 interface RawFirestorePage {
@@ -543,6 +595,13 @@ function mapBookAndPorbosToStory(
     porbosLoaded: true,
     porbos,
     glossary: {},
+    ...(book.timelineEra ? { timelineEra: book.timelineEra } : {}),
+    ...(book.knowledgeDomain ? { knowledgeDomain: book.knowledgeDomain } : {}),
+    ...(book.seriesName ? { seriesName: book.seriesName } : {}),
+    ...(book.sourceRefBn ? { sourceRefBn: book.sourceRefBn } : {}),
+    ...(book.connectedBookIds && book.connectedBookIds.length > 0
+      ? { connectedBookIds: book.connectedBookIds }
+      : {}),
   };
 }
 
@@ -554,6 +613,18 @@ function parseBookSnapshot(
 ): FirestoreBookDoc {
   const category = normalizeCategory(d.category);
   const subcategory = normalizeSubcategory(category, d.subcategory);
+  const timelineEra = normalizeTimelineEra(d.timelineEra);
+  const knowledgeDomain = normalizeKnowledgeDomain(d.knowledgeDomain);
+  const seriesName =
+    typeof d.seriesName === 'string' && d.seriesName.trim()
+      ? d.seriesName.trim().slice(0, 120)
+      : undefined;
+  const sourceRefBn =
+    typeof d.sourceRefBn === 'string' && d.sourceRefBn.trim()
+      ? d.sourceRefBn.trim().slice(0, 240)
+      : undefined;
+  const connectedBookIds = normalizeConnectedBookIds(d.connectedBookIds, id);
+
   return {
     id,
     title: typeof d.title === 'string' ? d.title : 'শিরোনামহীন বই',
@@ -562,6 +633,11 @@ function parseBookSnapshot(
     illustrator: typeof d.illustrator === 'string' ? d.illustrator : '',
     category,
     ...(subcategory ? { subcategory } : {}),
+    ...(timelineEra ? { timelineEra } : {}),
+    ...(knowledgeDomain ? { knowledgeDomain } : {}),
+    ...(seriesName ? { seriesName } : {}),
+    ...(sourceRefBn ? { sourceRefBn } : {}),
+    ...(connectedBookIds ? { connectedBookIds } : {}),
     coverUrl: typeof d.coverUrl === 'string' ? d.coverUrl : '',
     coverFallbackScene:
       typeof d.coverFallbackScene === 'string'
@@ -588,6 +664,13 @@ function mapBookDocToShelfStory(book: FirestoreBookDoc): Story {
     genre: `${categoryLabel} • অডিওবুক`,
     categories: [book.category],
     ...(book.subcategory ? { subcategory: book.subcategory } : {}),
+    ...(book.timelineEra ? { timelineEra: book.timelineEra } : {}),
+    ...(book.knowledgeDomain ? { knowledgeDomain: book.knowledgeDomain } : {}),
+    ...(book.seriesName ? { seriesName: book.seriesName } : {}),
+    ...(book.sourceRefBn ? { sourceRefBn: book.sourceRefBn } : {}),
+    ...(book.connectedBookIds && book.connectedBookIds.length > 0
+      ? { connectedBookIds: book.connectedBookIds }
+      : {}),
     editionYear: 'লাইভ সংস্করণ',
     synopsis: book.description,
     coverImage: book.coverUrl || '',
@@ -890,6 +973,20 @@ export async function fetchAdminBooksWithPorbos(): Promise<AdminBookRecord[]> {
 
     const category = normalizeCategory(d.category);
     const subcategory = normalizeSubcategory(category, d.subcategory);
+    const timelineEra = normalizeTimelineEra(d.timelineEra);
+    const knowledgeDomain = normalizeKnowledgeDomain(d.knowledgeDomain);
+    const seriesName =
+      typeof d.seriesName === 'string' && d.seriesName.trim()
+        ? d.seriesName.trim().slice(0, 120)
+        : undefined;
+    const sourceRefBn =
+      typeof d.sourceRefBn === 'string' && d.sourceRefBn.trim()
+        ? d.sourceRefBn.trim().slice(0, 240)
+        : undefined;
+    const connectedBookIds = normalizeConnectedBookIds(
+      d.connectedBookIds,
+      docSnap.id
+    );
 
     results.push({
       id: docSnap.id,
@@ -899,6 +996,11 @@ export async function fetchAdminBooksWithPorbos(): Promise<AdminBookRecord[]> {
       illustrator: typeof d.illustrator === 'string' ? d.illustrator : '',
       category,
       ...(subcategory ? { subcategory } : {}),
+      ...(timelineEra ? { timelineEra } : {}),
+      ...(knowledgeDomain ? { knowledgeDomain } : {}),
+      ...(seriesName ? { seriesName } : {}),
+      ...(sourceRefBn ? { sourceRefBn } : {}),
+      ...(connectedBookIds ? { connectedBookIds } : {}),
       coverUrl: typeof d.coverUrl === 'string' ? d.coverUrl : '',
       coverFallbackScene:
         typeof d.coverFallbackScene === 'string'
@@ -945,6 +1047,18 @@ export async function saveBookToFirestore(
   const bookPath = `books/${bookId}`;
   const bookRef = doc(db, 'books', bookId);
 
+  const normalizedTimelineEra = normalizeTimelineEra(input.timelineEra);
+  const normalizedKnowledgeDomain = normalizeKnowledgeDomain(
+    input.knowledgeDomain
+  );
+  const normalizedSeriesName = clampString(input.seriesName, 120) || undefined;
+  const normalizedSourceRefBn =
+    clampString(input.sourceRefBn, 240) || undefined;
+  const normalizedConnectedBookIds = normalizeConnectedBookIds(
+    input.connectedBookIds,
+    bookId
+  );
+
   const sharedFields = {
     id: bookId,
     title,
@@ -969,6 +1083,11 @@ export async function saveBookToFirestore(
       await updateDoc(bookRef, {
         ...sharedFields,
         subcategory: normalizedSubcategory ?? deleteField(),
+        timelineEra: normalizedTimelineEra ?? deleteField(),
+        knowledgeDomain: normalizedKnowledgeDomain ?? deleteField(),
+        seriesName: normalizedSeriesName ?? deleteField(),
+        sourceRefBn: normalizedSourceRefBn ?? deleteField(),
+        connectedBookIds: normalizedConnectedBookIds ?? deleteField(),
       });
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, bookPath);
@@ -979,6 +1098,17 @@ export async function saveBookToFirestore(
         ...sharedFields,
         ...(normalizedSubcategory
           ? { subcategory: normalizedSubcategory }
+          : {}),
+        ...(normalizedTimelineEra
+          ? { timelineEra: normalizedTimelineEra }
+          : {}),
+        ...(normalizedKnowledgeDomain
+          ? { knowledgeDomain: normalizedKnowledgeDomain }
+          : {}),
+        ...(normalizedSeriesName ? { seriesName: normalizedSeriesName } : {}),
+        ...(normalizedSourceRefBn ? { sourceRefBn: normalizedSourceRefBn } : {}),
+        ...(normalizedConnectedBookIds
+          ? { connectedBookIds: normalizedConnectedBookIds }
           : {}),
         createdBy: user.uid,
         createdAt: serverTimestamp(),

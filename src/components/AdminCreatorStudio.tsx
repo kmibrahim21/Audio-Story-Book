@@ -97,16 +97,20 @@ import {
   ADMIN_CATEGORY_OPTIONS,
   getAdminSampleReflectionTemplate,
   getCategoryLabel,
+  KNOWLEDGE_DOMAINS,
   MUJIZA_SUBCATEGORIES,
   SAHABA_SUBCATEGORIES,
+  TIMELINE_ERAS,
 } from '../data/storyData';
 import {
   MUJIZA_CATEGORY_VALUE,
   SAHABA_CATEGORY_VALUE,
   type BookPage,
+  type KnowledgeDomain,
   type PorboQuizQuestion,
   type StoryCategory,
   type StorySubcategory,
+  type TimelineEraId,
 } from '../types/story';
 import { formatBengaliTime, toBengaliDigits } from '../utils/bengali';
 
@@ -243,6 +247,17 @@ export function AdminCreatorStudio({
   const [bookSubcategory, setBookSubcategory] = useState<
     StorySubcategory | ''
   >('');
+  const [bookTimelineEra, setBookTimelineEra] = useState<TimelineEraId | ''>(
+    ''
+  );
+  const [bookKnowledgeDomain, setBookKnowledgeDomain] = useState<
+    KnowledgeDomain | ''
+  >('');
+  const [bookSeriesName, setBookSeriesName] = useState('');
+  const [bookSourceRefBn, setBookSourceRefBn] = useState('');
+  const [bookConnectedBookIds, setBookConnectedBookIds] = useState<string[]>(
+    []
+  );
   const [bookDescription, setBookDescription] = useState('');
   const [bookCoverUrl, setBookCoverUrl] = useState('');
   const [bookSpineColor, setBookSpineColor] = useState(SPINE_SWATCHES[0]);
@@ -529,6 +544,11 @@ export function AdminCreatorStudio({
     setBookAuthor('');
     setBookCategory('অ্যাডভেঞ্চার');
     setBookSubcategory('');
+    setBookTimelineEra('');
+    setBookKnowledgeDomain('');
+    setBookSeriesName('');
+    setBookSourceRefBn('');
+    setBookConnectedBookIds([]);
     setBookDescription('');
     setBookCoverUrl('');
     setBookSpineColor(SPINE_SWATCHES[0]);
@@ -549,6 +569,11 @@ export function AdminCreatorStudio({
         ? (book.subcategory ?? '')
         : ''
     );
+    setBookTimelineEra(book.timelineEra ?? '');
+    setBookKnowledgeDomain(book.knowledgeDomain ?? '');
+    setBookSeriesName(book.seriesName ?? '');
+    setBookSourceRefBn(book.sourceRefBn ?? '');
+    setBookConnectedBookIds(book.connectedBookIds ?? []);
     setBookDescription(book.description);
     setBookCoverUrl(book.coverUrl);
     setBookSpineColor(book.spineColor || SPINE_SWATCHES[0]);
@@ -631,6 +656,12 @@ export function AdminCreatorStudio({
             needsSubcategory && bookSubcategory
               ? bookSubcategory
               : undefined,
+          timelineEra: bookTimelineEra || undefined,
+          knowledgeDomain: bookKnowledgeDomain || undefined,
+          seriesName: bookSeriesName.trim() || undefined,
+          sourceRefBn: bookSourceRefBn.trim() || undefined,
+          connectedBookIds:
+            bookConnectedBookIds.length > 0 ? bookConnectedBookIds : undefined,
           description: bookDescription,
           coverUrl: bookCoverUrl,
           spineColor: bookSpineColor,
@@ -3719,6 +3750,135 @@ export function AdminCreatorStudio({
                   placeholder="বইটির কাহিনী সংক্ষেপ..."
                   className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] p-3 text-sm text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
                 />
+              </div>
+
+              {/* Grand Timeline of Truth ("সত্যের মহাকাল") Optional Metadata */}
+              <div className="space-y-3 rounded-[5px] border border-[#E5B869]/20 bg-[#170F0A]/90 p-3.5">
+                <p className="text-xs font-semibold text-[#E5B869]">
+                  সত্যের মহাকাল মেটাডেটা (ঐচ্ছিক)
+                </p>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs text-[#D8C5A8]">
+                      মহাকালের যুগ (Timeline Era)
+                    </label>
+                    <select
+                      value={bookTimelineEra}
+                      onChange={(e) =>
+                        setBookTimelineEra(e.target.value as TimelineEraId | '')
+                      }
+                      className="h-10 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-xs sm:text-sm text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
+                    >
+                      <option value="">নির্ধারিত নয় (স্বয়ংক্রিয়)</option>
+                      {TIMELINE_ERAS.map((era) => (
+                        <option key={era.id} value={era.id}>
+                          {toBengaliDigits(era.order)}. {era.labelBn}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs text-[#D8C5A8]">
+                      জ্ঞানক্ষেত্র (Knowledge Domain)
+                    </label>
+                    <select
+                      value={bookKnowledgeDomain}
+                      onChange={(e) =>
+                        setBookKnowledgeDomain(
+                          e.target.value as KnowledgeDomain | ''
+                        )
+                      }
+                      className="h-10 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-xs sm:text-sm text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
+                    >
+                      <option value="">নির্ধারিত নয়</option>
+                      {KNOWLEDGE_DOMAINS.map((domain) => (
+                        <option key={domain} value={domain}>
+                          {domain}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs text-[#D8C5A8]">
+                      সিরিজের নাম (ঐচ্ছিক)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={bookSeriesName}
+                      onChange={(e) => setBookSeriesName(e.target.value)}
+                      placeholder="যেমন: খুলাফায়ে রাশেদীন"
+                      className="h-10 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-xs sm:text-sm text-[#FAF0DE] placeholder:text-[#846D52] focus:border-[#E5B869] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs text-[#D8C5A8]">
+                      তথ্যসূত্র (ঐচ্ছিক)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={240}
+                      value={bookSourceRefBn}
+                      onChange={(e) => setBookSourceRefBn(e.target.value)}
+                      placeholder="যেমন: তথ্যসূত্র: আর-রাহীকুল মাখতুম"
+                      className="h-10 w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-xs sm:text-sm text-[#FAF0DE] placeholder:text-[#846D52] focus:border-[#E5B869] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {books.filter((b) => b.id !== editingBookId).length > 0 && (
+                  <div>
+                    <label className="mb-1 block text-xs text-[#D8C5A8]">
+                      সম্পর্কিত বইসমূহ (ঐচ্ছিক)
+                    </label>
+                    <div className="max-h-28 overflow-y-auto rounded-[4px] border border-[#E5B869]/20 bg-[#150E09] p-2 space-y-1">
+                      {books
+                        .filter((b) => b.id !== editingBookId)
+                        .map((other) => {
+                          const checked = bookConnectedBookIds.includes(
+                            other.id
+                          );
+                          return (
+                            <label
+                              key={other.id}
+                              className="flex items-center gap-2 rounded-[3px] px-2 py-1 text-xs text-[#E5D3B8] hover:bg-[#23160E] cursor-pointer"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setBookConnectedBookIds((prev) =>
+                                      prev.includes(other.id)
+                                        ? prev
+                                        : [...prev, other.id].slice(0, 20)
+                                    );
+                                  } else {
+                                    setBookConnectedBookIds((prev) =>
+                                      prev.filter((id) => id !== other.id)
+                                    );
+                                  }
+                                }}
+                                className="h-3.5 w-3.5 accent-[#E5B869]"
+                              />
+                              <span className="truncate">{other.title}</span>
+                              {other.seriesName && (
+                                <span className="shrink-0 text-[10px] text-[#A99072]">
+                                  ({other.seriesName})
+                                </span>
+                              )}
+                            </label>
+                          );
+                        })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Cover Upload */}

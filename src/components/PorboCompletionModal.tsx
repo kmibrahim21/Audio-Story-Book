@@ -14,7 +14,13 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { getCategoryLabel, resolvePorboReflection } from '../data/storyData';
+import {
+  findConnectedStories,
+  getCategoryLabel,
+  getTimelineEraMeta,
+  resolveEffectiveTimelineEra,
+  resolvePorboReflection,
+} from '../data/storyData';
 import type { ListeningStreakState, Porbo, Story } from '../types/story';
 import { toBengaliDigits } from '../utils/bengali';
 import { shareOrDownloadTakeawayCard } from '../utils/takeawayCardCanvas';
@@ -26,10 +32,12 @@ interface PorboCompletionModalProps {
   story: Story;
   porbo: Porbo;
   nextPorbo: Porbo | null;
+  allStories?: Story[];
   streakState: ListeningStreakState;
   onClose: () => void;
   onNextPorbo: () => void;
   onBackToShelf: () => void;
+  onOpenConnectedStory?: (connectedStory: Story) => void;
 }
 
 export const PorboCompletionModal: React.FC<PorboCompletionModalProps> = ({
@@ -37,14 +45,21 @@ export const PorboCompletionModal: React.FC<PorboCompletionModalProps> = ({
   story,
   porbo,
   nextPorbo,
+  allStories = [],
   streakState,
   onClose,
   onNextPorbo,
   onBackToShelf,
+  onOpenConnectedStory,
 }) => {
   const { takeawayBn, quiz } = useMemo(
     () => resolvePorboReflection(story, porbo),
     [story, porbo]
+  );
+
+  const connectedStories = useMemo(
+    () => findConnectedStories(story, allStories, 3),
+    [story, allStories]
   );
 
   const [selectedAnswers, setSelectedAnswers] = useState<
@@ -206,6 +221,16 @@ export const PorboCompletionModal: React.FC<PorboCompletionModalProps> = ({
             <blockquote className="font-literary text-sm sm:text-[15.5px] font-medium leading-[1.85] text-[var(--ink-primary)]">
               “{takeawayBn}”
             </blockquote>
+
+            {story.sourceRefBn && (
+              <p className="mt-2.5 inline-flex items-center gap-1.5 text-[11px] text-[var(--ink-secondary)]">
+                <BookOpen
+                  className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
+                  aria-hidden="true"
+                />
+                <span>{story.sourceRefBn}</span>
+              </p>
+            )}
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 border-t border-[var(--desk-border)] pt-3">
               <button
@@ -381,6 +406,67 @@ export const PorboCompletionModal: React.FC<PorboCompletionModalProps> = ({
                   </span>
                 </div>
               )}
+            </section>
+          )}
+
+          {/* 3. Connected Universe Next-Story Card ("এই মহাকালের সম্পর্কিত গল্প") */}
+          {connectedStories.length > 0 && onOpenConnectedStory && (
+            <section
+              aria-label="এই মহাকালের সম্পর্কিত গল্প"
+              className="space-y-2.5 border-t border-[var(--desk-border)] pt-4"
+            >
+              <div className="flex items-center gap-2">
+                <BookOpen
+                  className="h-4 w-4 text-[var(--accent)] shrink-0"
+                  aria-hidden="true"
+                />
+                <h3 className="font-literary text-sm sm:text-base font-bold text-[var(--ink-primary)]">
+                  এই মহাকালের সম্পর্কিত গল্প
+                </h3>
+              </div>
+
+              <div className="space-y-2">
+                {connectedStories.map((related) => {
+                  const relatedEra = getTimelineEraMeta(
+                    resolveEffectiveTimelineEra(related)
+                  );
+                  const badgeText =
+                    related.seriesName ||
+                    related.knowledgeDomain ||
+                    relatedEra?.labelBn ||
+                    (related.categories[0]
+                      ? getCategoryLabel(related.categories[0])
+                      : '');
+
+                  return (
+                    <button
+                      key={related.id}
+                      type="button"
+                      onClick={() => onOpenConnectedStory(related)}
+                      className="group flex w-full items-center justify-between gap-3 rounded-[6px] border border-[var(--desk-border)] bg-[var(--paper-alt)]/80 px-3.5 py-2.5 text-left hover:border-[var(--accent)] hover:bg-[var(--paper-alt)] transition-colors cursor-pointer"
+                    >
+                      <div className="min-w-0 flex-1">
+                        {badgeText && (
+                          <span className="inline-block rounded-[3px] bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                            {badgeText}
+                          </span>
+                        )}
+                        <p className="font-literary mt-1 text-sm font-bold text-[var(--ink-primary)] truncate group-hover:text-[var(--accent)] transition-colors">
+                          {related.title}
+                        </p>
+                        <p className="text-[11px] text-[var(--ink-secondary)] truncate">
+                          {related.author}
+                          {related.sourceRefBn ? ` · ${related.sourceRefBn}` : ''}
+                        </p>
+                      </div>
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-[4px] border border-[var(--accent)]/40 bg-[var(--paper-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent)] group-hover:bg-[var(--accent)] group-hover:text-[var(--accent-fg)] transition-colors">
+                        <span>শুনুন</span>
+                        <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </section>
           )}
         </div>

@@ -13,9 +13,11 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  MUJIZA_CATEGORY_VALUE,
   SAHABA_CATEGORY_VALUE,
   type AudioSegment,
   type BookPage,
+  type MujizaSubcategory,
   type Porbo,
   type PorboDeeVoxSettings,
   type PorboQuizQuestion,
@@ -23,9 +25,14 @@ import {
   type SentenceTiming,
   type Story,
   type StoryCategory,
+  type StorySubcategory,
   type WoodcutSceneId,
 } from '../types/story';
-import { getCategoryLabel, SAHABA_SUBCATEGORIES } from '../data/storyData';
+import {
+  getCategoryLabel,
+  MUJIZA_SUBCATEGORIES,
+  SAHABA_SUBCATEGORIES,
+} from '../data/storyData';
 import { toBengaliDigits } from '../utils/bengali';
 import { resolveSentenceProsody } from '../utils/storyProsody';
 import {
@@ -43,6 +50,7 @@ const ALLOWED_CATEGORIES: StoryCategory[] = [
   'ইতিহাস',
   'আমার উপন্যাস',
   SAHABA_CATEGORY_VALUE,
+  MUJIZA_CATEGORY_VALUE,
 ];
 
 const DEFAULT_FALLBACK_SCENES: WoodcutSceneId[] = [
@@ -63,7 +71,7 @@ export interface FirestoreBookDoc {
   author: string;
   illustrator: string;
   category: StoryCategory;
-  subcategory?: SahabaSubcategory;
+  subcategory?: StorySubcategory;
   coverUrl: string;
   coverFallbackScene?: WoodcutSceneId;
   description: string;
@@ -103,7 +111,7 @@ export interface SaveBookInput {
   author: string;
   illustrator?: string;
   category: StoryCategory;
-  subcategory?: SahabaSubcategory;
+  subcategory?: StorySubcategory;
   coverUrl?: string;
   description: string;
   spineColor?: string;
@@ -165,13 +173,22 @@ function normalizeCategory(raw: unknown): StoryCategory {
 function normalizeSubcategory(
   category: StoryCategory,
   raw: unknown
-): SahabaSubcategory | undefined {
-  if (category !== SAHABA_CATEGORY_VALUE || typeof raw !== 'string') {
+): StorySubcategory | undefined {
+  if (typeof raw !== 'string') {
     return undefined;
   }
   const trimmed = raw.trim();
-  if (SAHABA_SUBCATEGORIES.includes(trimmed as SahabaSubcategory)) {
+  if (
+    category === SAHABA_CATEGORY_VALUE &&
+    SAHABA_SUBCATEGORIES.includes(trimmed as SahabaSubcategory)
+  ) {
     return trimmed as SahabaSubcategory;
+  }
+  if (
+    category === MUJIZA_CATEGORY_VALUE &&
+    MUJIZA_SUBCATEGORIES.includes(trimmed as MujizaSubcategory)
+  ) {
+    return trimmed as MujizaSubcategory;
   }
   return undefined;
 }
@@ -919,6 +936,9 @@ export async function saveBookToFirestore(
   );
   if (normalizedCategory === SAHABA_CATEGORY_VALUE && !normalizedSubcategory) {
     throw new Error('সাহাবিদের স্মৃতিকথার জন্য সাব-ক্যাটাগরি নির্বাচন করুন।');
+  }
+  if (normalizedCategory === MUJIZA_CATEGORY_VALUE && !normalizedSubcategory) {
+    throw new Error('রাসুলুল্লাহ ﷺ-এর মুজিযা বিভাগের জন্য সাব-ক্যাটাগরি নির্বাচন করুন।');
   }
 
   const bookId = input.id ? input.id : generateSafeDocId('book');

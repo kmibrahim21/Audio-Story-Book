@@ -2,6 +2,8 @@ export type ReaderTheme = 'warm' | 'sepia' | 'night';
 
 export const SAHABA_CATEGORY_VALUE = 'sahabider-smritikotha' as const;
 export const SAHABA_CATEGORY_LABEL = 'সাহাবিদের স্মৃতিকথা' as const;
+export const MUJIZA_CATEGORY_VALUE = 'রাসুলুল্লাহ ﷺ-এর মুজিযা' as const;
+export const MUJIZA_CATEGORY_LABEL = 'রাসুলুল্লাহ ﷺ-এর মুজিযা' as const;
 
 export type SahabaSubcategory =
   | 'মুসলমান হওয়ার ঘটনা'
@@ -13,6 +15,16 @@ export type SahabaSubcategory =
   | 'যুদ্ধের ঘটনা'
   | 'শাহাদাত';
 
+export type MujizaSubcategory =
+  | 'চাঁদ ও আকাশের নিদর্শন'
+  | 'খাবারের বরকত'
+  | 'পানির বরকত'
+  | 'আরোগ্য ও দোয়া'
+  | 'ভবিষ্যদ্বাণী'
+  | 'অন্যান্য নিদর্শন';
+
+export type StorySubcategory = SahabaSubcategory | MujizaSubcategory;
+
 export type BookCategory =
   | 'সব'
   | 'অ্যাডভেঞ্চার'
@@ -21,7 +33,8 @@ export type BookCategory =
   | 'রূপকথা'
   | 'ইতিহাস'
   | 'আমার উপন্যাস'
-  | typeof SAHABA_CATEGORY_VALUE;
+  | typeof SAHABA_CATEGORY_VALUE
+  | typeof MUJIZA_CATEGORY_VALUE;
 
 export type StoryCategory = Exclude<BookCategory, 'সব'>;
 
@@ -201,7 +214,7 @@ export interface Story {
   illustrator: string;
   genre: string;
   categories: StoryCategory[];
-  subcategory?: SahabaSubcategory;
+  subcategory?: StorySubcategory;
   editionYear: string;
   synopsis: string;
   coverImage: string;

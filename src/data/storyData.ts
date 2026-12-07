@@ -1,7 +1,10 @@
 import {
+  MUJIZA_CATEGORY_LABEL,
+  MUJIZA_CATEGORY_VALUE,
   SAHABA_CATEGORY_LABEL,
   SAHABA_CATEGORY_VALUE,
   type BookCategory,
+  type MujizaSubcategory,
   type Porbo,
   type PorboQuizQuestion,
   type SahabaSubcategory,
@@ -27,6 +30,7 @@ export const ADMIN_CATEGORY_OPTIONS: { value: StoryCategory; label: string }[] =
   { value: 'ইতিহাস', label: 'ইতিহাস' },
   { value: 'আমার উপন্যাস', label: 'আমার উপন্যাস' },
   { value: SAHABA_CATEGORY_VALUE, label: SAHABA_CATEGORY_LABEL },
+  { value: MUJIZA_CATEGORY_VALUE, label: MUJIZA_CATEGORY_LABEL },
 ];
 
 export const SAHABA_SUBCATEGORIES: SahabaSubcategory[] = [
@@ -43,6 +47,20 @@ export const SAHABA_SUBCATEGORIES: SahabaSubcategory[] = [
 export const SAHABA_FILTER_OPTIONS: ('সব' | SahabaSubcategory)[] = [
   'সব',
   ...SAHABA_SUBCATEGORIES,
+];
+
+export const MUJIZA_SUBCATEGORIES: MujizaSubcategory[] = [
+  'চাঁদ ও আকাশের নিদর্শন',
+  'খাবারের বরকত',
+  'পানির বরকত',
+  'আরোগ্য ও দোয়া',
+  'ভবিষ্যদ্বাণী',
+  'অন্যান্য নিদর্শন',
+];
+
+export const MUJIZA_FILTER_OPTIONS: ('সব' | MujizaSubcategory)[] = [
+  'সব',
+  ...MUJIZA_SUBCATEGORIES,
 ];
 
 export interface SamplePorboReflection {
@@ -136,6 +154,8 @@ export const CATEGORY_FALLBACK_TAKEAWAYS: Record<StoryCategory, string> = {
     'মানুষের অনুভূতি, সংগ্রাম আর সম্পর্কের সূক্ষ্ম টানাপোড়েনই জীবনের প্রকৃত সৌন্দর্যকে তুলে ধরে।',
   [SAHABA_CATEGORY_VALUE]:
     'সাহাবিদের ঈমান, ধৈর্য ও ত্যাগের স্মৃতি আমাদের হৃদয়ে সত্যের পথে অবিচল থাকার প্রেরণা জাগায়।',
+  [MUJIZA_CATEGORY_VALUE]:
+    'রাসুলুল্লাহ ﷺ-এর মুজিযা আমাদের হৃদয়ে নবুওয়াতের সত্যতা, আল্লাহর অসীম কুদরত ও গভীর ঈমানের আলো জাগিয়ে তোলে।',
 };
 
 export function getAdminSampleReflectionTemplate(
@@ -186,6 +206,7 @@ export function resolvePorboReflection(
 
 export function getCategoryLabel(category: BookCategory | string): string {
   if (category === SAHABA_CATEGORY_VALUE) return SAHABA_CATEGORY_LABEL;
+  if (category === MUJIZA_CATEGORY_VALUE) return MUJIZA_CATEGORY_LABEL;
   return category;
 }
 

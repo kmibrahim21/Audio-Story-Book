@@ -97,14 +97,16 @@ import {
   ADMIN_CATEGORY_OPTIONS,
   getAdminSampleReflectionTemplate,
   getCategoryLabel,
+  MUJIZA_SUBCATEGORIES,
   SAHABA_SUBCATEGORIES,
 } from '../data/storyData';
 import {
+  MUJIZA_CATEGORY_VALUE,
   SAHABA_CATEGORY_VALUE,
   type BookPage,
   type PorboQuizQuestion,
-  type SahabaSubcategory,
   type StoryCategory,
+  type StorySubcategory,
 } from '../types/story';
 import { formatBengaliTime, toBengaliDigits } from '../utils/bengali';
 
@@ -239,7 +241,7 @@ export function AdminCreatorStudio({
   const [bookAuthor, setBookAuthor] = useState('');
   const [bookCategory, setBookCategory] = useState<StoryCategory>('অ্যাডভেঞ্চার');
   const [bookSubcategory, setBookSubcategory] = useState<
-    SahabaSubcategory | ''
+    StorySubcategory | ''
   >('');
   const [bookDescription, setBookDescription] = useState('');
   const [bookCoverUrl, setBookCoverUrl] = useState('');
@@ -542,7 +544,10 @@ export function AdminCreatorStudio({
     setBookAuthor(book.author);
     setBookCategory(book.category);
     setBookSubcategory(
-      book.category === SAHABA_CATEGORY_VALUE ? (book.subcategory ?? '') : ''
+      book.category === SAHABA_CATEGORY_VALUE ||
+        book.category === MUJIZA_CATEGORY_VALUE
+        ? (book.subcategory ?? '')
+        : ''
     );
     setBookDescription(book.description);
     setBookCoverUrl(book.coverUrl);
@@ -597,6 +602,13 @@ export function AdminCreatorStudio({
       });
       return;
     }
+    if (bookCategory === MUJIZA_CATEGORY_VALUE && !bookSubcategory) {
+      setBanner({
+        type: 'error',
+        text: 'রাসুলুল্লাহ ﷺ-এর মুজিযা বিভাগের জন্য একটি সাব-ক্যাটাগরি নির্বাচন করুন।',
+      });
+      return;
+    }
 
     setSavingBook(true);
     setBanner(null);
@@ -605,6 +617,9 @@ export function AdminCreatorStudio({
         ? books.find((b) => b.id === editingBookId)
         : undefined;
       const isEditing = Boolean(editingBookId);
+      const needsSubcategory =
+        bookCategory === SAHABA_CATEGORY_VALUE ||
+        bookCategory === MUJIZA_CATEGORY_VALUE;
       const savedId = await saveBookToFirestore(
         {
           id: editingBookId ?? undefined,
@@ -613,7 +628,7 @@ export function AdminCreatorStudio({
           author: bookAuthor,
           category: bookCategory,
           subcategory:
-            bookCategory === SAHABA_CATEGORY_VALUE && bookSubcategory
+            needsSubcategory && bookSubcategory
               ? bookSubcategory
               : undefined,
           description: bookDescription,
@@ -3622,7 +3637,19 @@ export function AdminCreatorStudio({
                       setBookCategory(nextCat);
                       if (nextCat === SAHABA_CATEGORY_VALUE) {
                         setBookSubcategory((prev) =>
-                          prev || SAHABA_SUBCATEGORIES[0]
+                          SAHABA_SUBCATEGORIES.includes(
+                            prev as (typeof SAHABA_SUBCATEGORIES)[number]
+                          )
+                            ? prev
+                            : SAHABA_SUBCATEGORIES[0]
+                        );
+                      } else if (nextCat === MUJIZA_CATEGORY_VALUE) {
+                        setBookSubcategory((prev) =>
+                          MUJIZA_SUBCATEGORIES.includes(
+                            prev as (typeof MUJIZA_SUBCATEGORIES)[number]
+                          )
+                            ? prev
+                            : ''
                         );
                       } else {
                         setBookSubcategory('');
@@ -3639,7 +3666,8 @@ export function AdminCreatorStudio({
                 </div>
               </div>
 
-              {bookCategory === SAHABA_CATEGORY_VALUE && (
+              {(bookCategory === SAHABA_CATEGORY_VALUE ||
+                bookCategory === MUJIZA_CATEGORY_VALUE) && (
                 <div>
                   <label className="mb-1 block text-xs text-[#D8C5A8]">
                     সাব-ক্যাটাগরি *
@@ -3648,14 +3676,17 @@ export function AdminCreatorStudio({
                     required
                     value={bookSubcategory}
                     onChange={(e) =>
-                      setBookSubcategory(e.target.value as SahabaSubcategory)
+                      setBookSubcategory(e.target.value as StorySubcategory)
                     }
                     className="h-10 w-full rounded-[4px] border border-[#E5B869]/40 bg-[#150E09] px-3 text-sm text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
                   >
                     <option value="" disabled>
                       সাব-ক্যাটাগরি নির্বাচন করুন
                     </option>
-                    {SAHABA_SUBCATEGORIES.map((sub) => (
+                    {(bookCategory === MUJIZA_CATEGORY_VALUE
+                      ? MUJIZA_SUBCATEGORIES
+                      : SAHABA_SUBCATEGORIES
+                    ).map((sub) => (
                       <option key={sub} value={sub}>
                         {sub}
                       </option>

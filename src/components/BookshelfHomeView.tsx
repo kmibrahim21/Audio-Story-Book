@@ -16,24 +16,38 @@ import {
   X,
 } from 'lucide-react';
 import {
+  MUJIZA_CATEGORY_LABEL,
+  MUJIZA_CATEGORY_VALUE,
   SAHABA_CATEGORY_LABEL,
   SAHABA_CATEGORY_VALUE,
   type BookCategory,
   type ListeningStreakState,
+  type MujizaSubcategory,
   type ReadingProgress,
   type SahabaSubcategory,
   type Story,
 } from '../types/story';
-import { BOOK_CATEGORIES, SAHABA_FILTER_OPTIONS } from '../data/storyData';
+import {
+  BOOK_CATEGORIES,
+  MUJIZA_FILTER_OPTIONS,
+  SAHABA_FILTER_OPTIONS,
+} from '../data/storyData';
 import { usePwaInstall } from '../hooks/usePwaInstall';
 import { toBengaliDigits } from '../utils/bengali';
 import { StoryRequestSection } from './StoryRequestSection';
 import { WoodcutPlateArt } from './WoodcutPlateArt';
 
-type ShelfNavTab = 'home' | 'library' | 'my_shelf' | 'sahabider_smritikotha';
+type ShelfNavTab =
+  | 'home'
+  | 'library'
+  | 'my_shelf'
+  | 'sahabider_smritikotha'
+  | 'rasulullah_mujiza';
 type SahabaFilterOption = 'সব' | SahabaSubcategory;
+type MujizaFilterOption = 'সব' | MujizaSubcategory;
 
 const SAHABA_ROUTE_HASH = '#/sahabider-smritikotha';
+const MUJIZA_ROUTE_HASH = '#/rasulullah-mujiza';
 const INITIAL_VISIBLE_ROWS = 2;
 const ROWS_INCREMENT = 2;
 
@@ -42,6 +56,14 @@ function isSahabaRouteHash(): boolean {
   const hash = window.location.hash.trim().toLowerCase();
   return (
     hash === SAHABA_ROUTE_HASH || hash.startsWith(`${SAHABA_ROUTE_HASH}/`)
+  );
+}
+
+function isMujizaRouteHash(): boolean {
+  if (typeof window === 'undefined') return false;
+  const hash = window.location.hash.trim().toLowerCase();
+  return (
+    hash === MUJIZA_ROUTE_HASH || hash.startsWith(`${MUJIZA_ROUTE_HASH}/`)
   );
 }
 
@@ -93,12 +115,16 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
   onPrefetchStory,
   onSecretAdminTrigger,
 }) => {
-  const [navTab, setNavTab] = useState<ShelfNavTab>(() =>
-    isSahabaRouteHash() ? 'sahabider_smritikotha' : 'home'
-  );
+  const [navTab, setNavTab] = useState<ShelfNavTab>(() => {
+    if (isSahabaRouteHash()) return 'sahabider_smritikotha';
+    if (isMujizaRouteHash()) return 'rasulullah_mujiza';
+    return 'home';
+  });
   const [activeCategory, setActiveCategory] = useState<BookCategory>('সব');
   const [activeSubcategory, setActiveSubcategory] =
     useState<SahabaFilterOption>('সব');
+  const [activeMujizaSubcategory, setActiveMujizaSubcategory] =
+    useState<MujizaFilterOption>('সব');
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleRowCount, setVisibleRowCount] = useState<number>(
     INITIAL_VISIBLE_ROWS
@@ -106,7 +132,9 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   const logoTapTimestampsRef = useRef<number[]>([]);
   const isSahabaTab = navTab === 'sahabider_smritikotha';
-  const shelfCols = useShelfColumns(isSahabaTab);
+  const isMujizaTab = navTab === 'rasulullah_mujiza';
+  const isCompactShelf = isSahabaTab || isMujizaTab;
+  const shelfCols = useShelfColumns(isCompactShelf);
   const pwaInstall = usePwaInstall();
   const [iosInstallModalOpen, setIosInstallModalOpen] = useState(false);
 
@@ -115,18 +143,22 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
       await pwaInstall.triggerInstall();
       return;
     }
-    if (pwaInstall.isIos) {
-      setIosInstallModalOpen(true);
-    }
+    setIosInstallModalOpen(true);
   };
 
-  // Keep navTab synchronized with URL hash (#/sahabider-smritikotha) on direct link or back/forward
+  // Keep navTab synchronized with URL hashes (#/sahabider-smritikotha, #/rasulullah-mujiza)
   useEffect(() => {
     const syncFromHash = () => {
       if (isSahabaRouteHash()) {
         setNavTab('sahabider_smritikotha');
+      } else if (isMujizaRouteHash()) {
+        setNavTab('rasulullah_mujiza');
       } else {
-        setNavTab((prev) => (prev === 'sahabider_smritikotha' ? 'home' : prev));
+        setNavTab((prev) =>
+          prev === 'sahabider_smritikotha' || prev === 'rasulullah_mujiza'
+            ? 'home'
+            : prev
+        );
       }
     };
     window.addEventListener('hashchange', syncFromHash);
@@ -144,7 +176,15 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
       if (typeof window !== 'undefined' && !isSahabaRouteHash()) {
         window.location.hash = SAHABA_ROUTE_HASH;
       }
-    } else if (typeof window !== 'undefined' && isSahabaRouteHash()) {
+    } else if (tab === 'rasulullah_mujiza') {
+      setActiveMujizaSubcategory('সব');
+      if (typeof window !== 'undefined' && !isMujizaRouteHash()) {
+        window.location.hash = MUJIZA_ROUTE_HASH;
+      }
+    } else if (
+      typeof window !== 'undefined' &&
+      (isSahabaRouteHash() || isMujizaRouteHash())
+    ) {
       window.history.pushState({}, '', '/');
     }
   };
@@ -153,6 +193,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
     selectNavTab('home');
     setActiveCategory('সব');
     setActiveSubcategory('সব');
+    setActiveMujizaSubcategory('সব');
     setSearchQuery('');
 
     if (!onSecretAdminTrigger) return;
@@ -192,16 +233,32 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
     [stories]
   );
 
+  const mujizaStoriesCount = useMemo(
+    () =>
+      stories.filter((s) => s.categories.includes(MUJIZA_CATEGORY_VALUE))
+        .length,
+    [stories]
+  );
+
   const filteredStories = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return stories.filter((story) => {
       const isSahabaBook = story.categories.includes(SAHABA_CATEGORY_VALUE);
+      const isMujizaBook = story.categories.includes(MUJIZA_CATEGORY_VALUE);
 
       if (navTab === 'sahabider_smritikotha') {
         if (!isSahabaBook) return false;
         if (
           activeSubcategory !== 'সব' &&
           story.subcategory !== activeSubcategory
+        ) {
+          return false;
+        }
+      } else if (navTab === 'rasulullah_mujiza') {
+        if (!isMujizaBook) return false;
+        if (
+          activeMujizaSubcategory !== 'সব' &&
+          story.subcategory !== activeMujizaSubcategory
         ) {
           return false;
         }
@@ -216,7 +273,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
           return false;
         }
       } else {
-        if (isSahabaBook) return false;
+        if (isSahabaBook || isMujizaBook) return false;
         if (
           activeCategory !== 'সব' &&
           !story.categories.includes(activeCategory)
@@ -238,6 +295,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
     navTab,
     activeCategory,
     activeSubcategory,
+    activeMujizaSubcategory,
     searchQuery,
     myShelfIds,
     allProgress,
@@ -255,7 +313,14 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
   // Reset visible rows when filter/search/tab changes so rendering stays lightweight
   useEffect(() => {
     setVisibleRowCount(INITIAL_VISIBLE_ROWS);
-  }, [navTab, activeCategory, activeSubcategory, searchQuery, shelfCols]);
+  }, [
+    navTab,
+    activeCategory,
+    activeSubcategory,
+    activeMujizaSubcategory,
+    searchQuery,
+    shelfCols,
+  ]);
 
   const hasMoreRows = visibleRowCount < shelfRows.length;
   const renderedShelfRows = useMemo(
@@ -302,10 +367,10 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
             </span>
           </button>
 
-          {/* Navigation Links: হোম, লাইব্রেরি, আমার তাক, সাহাবিদের স্মৃতিকথা */}
+          {/* Navigation Links: হোম, লাইব্রেরি, আমার তাক, সাহাবিদের স্মৃতিকথা, রাসুলুল্লাহ ﷺ-এর মুজিযা */}
           <nav
             aria-label="প্রধান নেভিগেশন"
-            className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-x-6 text-[13px] sm:text-sm font-medium"
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-x-5 text-[13px] sm:text-sm font-medium"
           >
             {(
               [
@@ -313,6 +378,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                 { id: 'library', label: 'লাইব্রেরি' },
                 { id: 'my_shelf', label: 'আমার তাক' },
                 { id: 'sahabider_smritikotha', label: SAHABA_CATEGORY_LABEL },
+                { id: 'rasulullah_mujiza', label: MUJIZA_CATEGORY_LABEL },
               ] as { id: ShelfNavTab; label: string }[]
             ).map((item) => {
               const active = navTab === item.id;
@@ -464,7 +530,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
         {/* Section Heading + Category / Subcategory Filter Pills */}
         <div
           className={`mb-6 flex flex-col gap-4 ${
-            isSahabaTab ? '' : 'md:flex-row md:items-end md:justify-between'
+            isCompactShelf ? '' : 'md:flex-row md:items-end md:justify-between'
           }`}
         >
           <div>
@@ -472,11 +538,13 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
               <h1 className="font-literary text-2xl sm:text-3xl font-bold text-[#FAF0DE]">
                 {isSahabaTab
                   ? SAHABA_CATEGORY_LABEL
-                  : navTab === 'my_shelf'
-                    ? 'আমার ব্যক্তিগত বইয়ের তাক'
-                    : navTab === 'library'
-                      ? 'সম্পূর্ণ বাংলা অডিও গ্রন্থাগার'
-                      : 'বাংলা চিত্রিত অডিও বইয়ের তাক'}
+                  : isMujizaTab
+                    ? MUJIZA_CATEGORY_LABEL
+                    : navTab === 'my_shelf'
+                      ? 'আমার ব্যক্তিগত বইয়ের তাক'
+                      : navTab === 'library'
+                        ? 'সম্পূর্ণ বাংলা অডিও গ্রন্থাগার'
+                        : 'বাংলা চিত্রিত অডিও বইয়ের তাক'}
               </h1>
 
               {streakState.currentStreak > 0 ||
@@ -533,7 +601,9 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
             <p className="mt-1 text-xs sm:text-sm text-[#C8B294]">
               {isSahabaTab
                 ? 'সাহাবিদের ঈমানদীপ্ত জীবনঘটনা ও স্মৃতিগাথা — যেকোনো বইয়ে ক্লিক করে পড়া ও শোনা শুরু করুন · '
-                : 'যেকোনো বইয়ে মাউস রাখুন বা ক্লিক করে ৩ডি পাতা উল্টে পড়া ও শোনা শুরু করুন · '}
+                : isMujizaTab
+                  ? 'রাসুলুল্লাহ ﷺ-এর বিস্ময়কর মুজিযা ও নবুওয়াতের সত্য নিদর্শন — প্রতিটি বইয়ে একটি করে মুজিযার ঘটনা · '
+                  : 'যেকোনো বইয়ে মাউস রাখুন বা ক্লিক করে ৩ডি পাতা উল্টে পড়া ও শোনা শুরু করুন · '}
               <span className="text-[#E6B866] tabular-nums">
                 {toBengaliDigits(filteredStories.length)}টি বই
               </span>
@@ -556,6 +626,32 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                     role="tab"
                     aria-selected={active}
                     onClick={() => setActiveSubcategory(sub)}
+                    className={`rounded-full px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-[#D9A148] text-[#1A1009] font-semibold shadow-sm'
+                        : 'border border-[#E5B869]/22 bg-[#26170E]/85 text-[#DFCCB1] hover:border-[#E5B869]/55 hover:text-[#FAF0DE]'
+                    }`}
+                  >
+                    {sub}
+                  </button>
+                );
+              })}
+            </div>
+          ) : isMujizaTab ? (
+            <div
+              role="tablist"
+              aria-label="রাসুলুল্লাহ ﷺ-এর মুজিযার সাব-ক্যাটাগরি নির্বাচন"
+              className="flex flex-wrap items-center gap-2"
+            >
+              {MUJIZA_FILTER_OPTIONS.map((sub) => {
+                const active = activeMujizaSubcategory === sub;
+                return (
+                  <button
+                    key={sub}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setActiveMujizaSubcategory(sub)}
                     className={`rounded-full px-3 py-1.5 text-xs font-medium transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                       active
                         ? 'bg-[#D9A148] text-[#1A1009] font-semibold shadow-sm'
@@ -605,14 +701,14 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
             <div className="relative" aria-busy="true" aria-label="বইয়ের তাক লোড হচ্ছে">
               <div
                 className={`wood-shelf-bay pb-0 ${
-                  isSahabaTab
+                  isCompactShelf
                     ? 'px-3 pt-7 sm:px-6 sm:pt-9'
                     : 'px-4 pt-9 sm:px-8 sm:pt-11'
                 }`}
               >
                 <div
                   className={`relative z-10 grid items-end ${
-                    isSahabaTab
+                    isCompactShelf
                       ? 'gap-x-3 gap-y-5 sm:gap-x-4 md:gap-x-5'
                       : 'gap-x-5 gap-y-6 sm:gap-x-7 md:gap-x-8'
                   }`}
@@ -624,13 +720,13 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                     <div
                       key={idx}
                       className={`mx-auto w-full pb-[2px] ${
-                        isSahabaTab ? 'max-w-[148px]' : 'max-w-[228px]'
+                        isCompactShelf ? 'max-w-[148px]' : 'max-w-[228px]'
                       }`}
                     >
                       <div className="flex aspect-[3/4.25] w-full animate-pulse rounded-r-[5px] rounded-l-[3px] border border-[#E5B869]/15 bg-[#261810]/85 shadow-lg">
                         <div
                           className={`shrink-0 rounded-l-[3px] bg-[#362216] ${
-                            isSahabaTab ? 'w-[9px]' : 'w-[13px]'
+                            isCompactShelf ? 'w-[9px]' : 'w-[13px]'
                           }`}
                         />
                         <div className="flex flex-1 flex-col justify-between p-2.5 sm:p-3">
@@ -681,6 +777,30 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                   </button>
                 )}
             </div>
+          ) : isMujizaTab && shelfRows.length === 0 ? (
+            <div className="wood-shelf-bay flex flex-col items-center justify-center px-6 py-20 text-center">
+              <BookOpen
+                className="h-9 w-9 text-[#C8A46B]/65"
+                aria-hidden="true"
+              />
+              <p className="font-literary mt-3 text-xl font-semibold text-[#F5EAD8]">
+                এখনো কোনো বই যোগ করা হয়নি।
+              </p>
+              {mujizaStoriesCount > 0 &&
+                (activeMujizaSubcategory !== 'সব' ||
+                  Boolean(searchQuery.trim())) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveMujizaSubcategory('সব');
+                      setSearchQuery('');
+                    }}
+                    className="mt-5 rounded-[5px] bg-[#D49B42] px-4 py-2 text-xs font-semibold text-[#1B110A] hover:bg-[#E3AC54] transition-colors cursor-pointer"
+                  >
+                    সব মুজিযা দেখুন
+                  </button>
+                )}
+            </div>
           ) : stories.length === 0 ? (
             <div className="wood-shelf-bay flex flex-col items-center justify-center px-6 py-24 text-center">
               <BookOpen
@@ -725,7 +845,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                   {/* Recessed Walnut Cubby Bay with Top Warm Spotlights */}
                   <div
                     className={`wood-shelf-bay pb-0 ${
-                      isSahabaTab
+                      isCompactShelf
                         ? 'px-3 pt-7 sm:px-6 sm:pt-9'
                         : 'px-4 pt-9 sm:px-8 sm:pt-11'
                     }`}
@@ -750,7 +870,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                     {/* Row of 3D Hardcover Books Standing Directly on Shelf */}
                     <div
                       className={`relative z-10 grid items-end ${
-                        isSahabaTab
+                        isCompactShelf
                           ? 'gap-x-3 gap-y-5 sm:gap-x-4 md:gap-x-5'
                           : 'gap-x-5 gap-y-6 sm:gap-x-7 md:gap-x-8'
                       }`}
@@ -792,7 +912,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                           <HardcoverShelfBook
                             key={story.id}
                             story={story}
-                            compact={isSahabaTab}
+                            compact={isCompactShelf}
                             isPinned={isPinned}
                             progressPct={completedPct}
                             hasProgress={Boolean(prog)}
@@ -945,8 +1065,8 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
             </div>
           </div>
 
-          {/* Bottom Bar: Brand & Powered by tech.deenora.app */}
-          <div className="mt-7 flex flex-col items-center justify-between gap-3 border-t border-[#E5B869]/15 pt-5 text-xs text-[#BDA78A] sm:flex-row">
+          {/* Bottom Bar: Brand, Always-Available App Install Option & Powered by tech.deenora.app */}
+          <div className="mt-7 flex flex-col items-center justify-between gap-3.5 border-t border-[#E5B869]/15 pt-5 text-xs text-[#BDA78A] sm:flex-row">
             <p className="flex items-center gap-2 text-center sm:text-left">
               <BookOpen
                 className="h-3.5 w-3.5 text-[#E5B869]/80 shrink-0"
@@ -954,6 +1074,17 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
               />
               <span>পুঁথিঘর · বাংলা চিত্রিত অডিও গ্রন্থাগার</span>
             </p>
+
+            {!pwaInstall.isInstalled && (
+              <button
+                type="button"
+                onClick={() => void handlePwaInstallClick()}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#E5B869]/32 bg-[#25170E] px-3.5 py-1.5 text-xs font-semibold text-[#F4CE80] hover:border-[#E5B869] hover:bg-[#352113] hover:text-[#FFE3A6] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>অ্যাপ ডাউনলোড / ফোনে সেভ করুন</span>
+              </button>
+            )}
 
             <p className="flex items-center gap-1.5">
               <span>Powered by</span>
@@ -1003,32 +1134,48 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
             </div>
 
             <div className="space-y-3 text-sm leading-relaxed text-[#E5D4BA]">
-              <p>
-                Safari-এর নিচের{' '}
-                <span className="inline-flex items-center gap-1 rounded-[4px] border border-[#E5B869]/35 bg-[#2B1B11] px-1.5 py-0.5 text-xs font-semibold text-[#F4CC7C] align-middle">
-                  <Share className="h-3 w-3" aria-hidden="true" />
-                  <span>Share</span>
-                </span>{' '}
-                আইকনে ট্যাপ করে{' '}
-                <strong className="text-[#FAF0DE]">“Add to Home Screen”</strong>{' '}
-                সিলেক্ট করুন।
-              </p>
+              {pwaInstall.isIos ? (
+                <p>
+                  Safari-এর নিচের{' '}
+                  <span className="inline-flex items-center gap-1 rounded-[4px] border border-[#E5B869]/35 bg-[#2B1B11] px-1.5 py-0.5 text-xs font-semibold text-[#F4CC7C] align-middle">
+                    <Share className="h-3 w-3" aria-hidden="true" />
+                    <span>Share</span>
+                  </span>{' '}
+                  আইকনে ট্যাপ করে{' '}
+                  <strong className="text-[#FAF0DE]">“Add to Home Screen”</strong>{' '}
+                  সিলেক্ট করুন।
+                </p>
+              ) : (
+                <p>
+                  আপনার ব্রাউজারের উপরের মেনু{' '}
+                  <span className="inline-flex items-center rounded-[4px] border border-[#E5B869]/35 bg-[#2B1B11] px-1.5 py-0.5 text-xs font-semibold text-[#F4CC7C] align-middle">
+                    ⋮
+                  </span>{' '}
+                  থেকে{' '}
+                  <strong className="text-[#FAF0DE]">
+                    “Install app” বা “Add to Home screen”
+                  </strong>{' '}
+                  সিলেক্ট করুন।
+                </p>
+              )}
               <p className="text-xs text-[#BDA78A]">
                 এরপর ফোনের হোম স্ক্রিন থেকেই এক ট্যাপে পুঁথিঘর খুলতে পারবেন।
               </p>
             </div>
 
             <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setIosInstallModalOpen(false);
-                  pwaInstall.dismissPrompt();
-                }}
-                className="rounded-[4px] border border-[#E5B869]/25 bg-[#2A1A10] px-3 py-1.5 text-xs font-medium text-[#D5BFA0] hover:text-white cursor-pointer"
-              >
-                পরে দেখব না
-              </button>
+              {!pwaInstall.isDismissed && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIosInstallModalOpen(false);
+                    pwaInstall.dismissPrompt();
+                  }}
+                  className="rounded-[4px] border border-[#E5B869]/25 bg-[#2A1A10] px-3 py-1.5 text-xs font-medium text-[#D5BFA0] hover:text-white cursor-pointer"
+                >
+                  উপরের বার্তা বন্ধ রাখুন
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setIosInstallModalOpen(false)}

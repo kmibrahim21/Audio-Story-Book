@@ -46,14 +46,15 @@ service cloud.firestore {
     }
 
     function isValidCategory(cat) {
-      return cat is string && cat.size() <= 40 && cat in [
+      return cat is string && cat.size() <= 50 && cat in [
         'অ্যাডভেঞ্চার',
         'রহস্য',
         'ভৌতিক',
         'রূপকথা',
         'ইতিহাস',
         'আমার উপন্যাস',
-        'sahabider-smritikotha'
+        'sahabider-smritikotha',
+        'রাসুলুল্লাহ ﷺ-এর মুজিযা'
       ];
     }
 
@@ -67,6 +68,17 @@ service cloud.firestore {
         'ভ্রাতৃত্ব ও দান',
         'যুদ্ধের ঘটনা',
         'শাহাদাত'
+      ];
+    }
+
+    function isValidMujizaSubcategory(sub) {
+      return sub is string && sub.size() <= 80 && sub in [
+        'চাঁদ ও আকাশের নিদর্শন',
+        'খাবারের বরকত',
+        'পানির বরকত',
+        'আরোগ্য ও দোয়া',
+        'ভবিষ্যদ্বাণী',
+        'অন্যান্য নিদর্শন'
       ];
     }
 
@@ -105,8 +117,13 @@ service cloud.firestore {
       (!('subcategory' in data) || (
         data.subcategory is string &&
         data.subcategory.size() <= 80 &&
-        (data.subcategory == '' || (data.category == 'sahabider-smritikotha' && isValidSahabaSubcategory(data.subcategory)))
+        (
+          data.subcategory == '' ||
+          (data.category == 'sahabider-smritikotha' && isValidSahabaSubcategory(data.subcategory)) ||
+          (data.category == 'রাসুলুল্লাহ ﷺ-এর মুজিযা' && isValidMujizaSubcategory(data.subcategory))
+        )
       )) &&
+      (data.category != 'রাসুলুল্লাহ ﷺ-এর মুজিযা' || ('subcategory' in data && isValidMujizaSubcategory(data.subcategory))) &&
       isSafeAssetUrl(data.coverUrl, 1000) &&
       data.description is string && data.description.size() <= 2000 &&
       data.totalPorbos is number && data.totalPorbos >= 0 && data.totalPorbos <= 500 &&

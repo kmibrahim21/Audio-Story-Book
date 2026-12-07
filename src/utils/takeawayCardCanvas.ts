@@ -11,7 +11,8 @@ export interface TakeawayCardOptions {
 
 const CARD_WIDTH = 1080;
 const CARD_HEIGHT = 1350;
-const WATERMARK_DOMAIN = 'storybook.dinora.app';
+const WATERMARK_DOMAIN = 'storybook.deenora.app';
+const SHARE_BASE_URL = 'https://storybook.deenora.app/';
 
 function wrapBengaliLines(
   ctx: CanvasRenderingContext2D,
@@ -482,7 +483,7 @@ export async function shareOrDownloadTakeawayCard(
 
   const shareData: ShareData = {
     title: `${options.bookTitle} — পর্ব ${toBengaliDigits(options.porboNumber)}`,
-    text: `“${options.takeawayBn}” — ${options.bookTitle} (${WATERMARK_DOMAIN})`,
+    text: `“${options.takeawayBn}” — ${options.bookTitle}\n${SHARE_BASE_URL}`,
     files: [file],
   };
 

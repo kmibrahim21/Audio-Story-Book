@@ -113,6 +113,7 @@ type AppView = 'bookshelf' | 'reader';
 
 const HIDDEN_ADMIN_HASH = '#/manage-puthighor';
 const SAHABA_ROUTE_HASH = '#/sahabider-smritikotha';
+const MUJIZA_ROUTE_HASH = '#/rasulullah-mujiza';
 
 interface BookRouteParams {
   bookId: string;
@@ -133,6 +134,20 @@ function isSahabaPath(): boolean {
   return (
     hash === SAHABA_ROUTE_HASH || hash.startsWith(`${SAHABA_ROUTE_HASH}/`)
   );
+}
+
+function isMujizaPath(): boolean {
+  if (typeof window === 'undefined') return false;
+  const hash = window.location.hash.trim().toLowerCase();
+  return (
+    hash === MUJIZA_ROUTE_HASH || hash.startsWith(`${MUJIZA_ROUTE_HASH}/`)
+  );
+}
+
+function getCurrentShelfReturnHash(): string {
+  if (isSahabaPath()) return SAHABA_ROUTE_HASH;
+  if (isMujizaPath()) return MUJIZA_ROUTE_HASH;
+  return '#/';
 }
 
 function parseBookHash(rawHash?: string): BookRouteParams | null {
@@ -221,9 +236,7 @@ export default function App() {
     useState<BookRouteParams | null>(() =>
       isAdminPath() ? null : parseBookHash()
     );
-  const returnShelfHashRef = useRef<string>(
-    isSahabaPath() ? SAHABA_ROUTE_HASH : '#/'
-  );
+  const returnShelfHashRef = useRef<string>(getCurrentShelfReturnHash());
   const porbosCacheRef = useRef<Map<string, Porbo[]>>(new Map());
   const porbosInFlightRef = useRef<Map<string, Promise<Porbo[]>>>(new Map());
   const openRequestSeqRef = useRef<number>(0);
@@ -261,11 +274,7 @@ export default function App() {
       }
 
       setPendingBookRoute(null);
-      if (isSahabaPath()) {
-        returnShelfHashRef.current = SAHABA_ROUTE_HASH;
-      } else {
-        returnShelfHashRef.current = '#/';
-      }
+      returnShelfHashRef.current = getCurrentShelfReturnHash();
       if (viewRef.current === 'reader') {
         audioRef.current?.pause();
         setView('bookshelf');
@@ -885,7 +894,7 @@ export default function App() {
       targetStory: Story,
       options?: { autoPlay?: boolean; resume?: boolean }
     ) => {
-      returnShelfHashRef.current = isSahabaPath() ? SAHABA_ROUTE_HASH : '#/';
+      returnShelfHashRef.current = getCurrentShelfReturnHash();
       sfxRef.current?.unlock();
       if (settings.flipSoundEnabled) {
         sfxRef.current?.playPageFlip(0.95);

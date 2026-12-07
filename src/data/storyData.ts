@@ -68,16 +68,68 @@ export const MUJIZA_FILTER_OPTIONS: ('সব' | MujizaSubcategory)[] = [
 export interface TimelineEraMeta {
   id: TimelineEraId;
   order: number;
+  seasonTagBn: string;
+  shortLabelBn: string;
   labelBn: string;
 }
 
 export const TIMELINE_ERAS: TimelineEraMeta[] = [
-  { id: 'creation', order: 1, labelBn: 'সৃষ্টির সূচনা ও মহাবিশ্ব' },
-  { id: 'prophets', order: 2, labelBn: 'নবী-রাসূলদের যুগ' },
-  { id: 'seerah-sahaba', order: 3, labelBn: 'সীরাত ও সাহাবীদের যুগ' },
-  { id: 'present-earth', order: 4, labelBn: 'বর্তমান পৃথিবী ও পরীক্ষা' },
-  { id: 'barzakh-qiyamah', order: 5, labelBn: 'বারযাখ ও কিয়ামত' },
-  { id: 'akhirah', order: 6, labelBn: 'জান্নাত ও জাহান্নাম' },
+  {
+    id: 'season-1-creation',
+    order: 1,
+    seasonTagBn: 'সিজন ১',
+    shortLabelBn: 'সৃষ্টির সূচনা ও মহাবিশ্ব',
+    labelBn: 'সিজন ১: সৃষ্টির সূচনা ও মহাবিশ্ব',
+  },
+  {
+    id: 'season-2-prophets',
+    order: 2,
+    seasonTagBn: 'সিজন ২',
+    shortLabelBn: 'প্রাচীন নবী ও জাতিসমূহ',
+    labelBn: 'সিজন ২: প্রাচীন নবী ও জাতিসমূহ',
+  },
+  {
+    id: 'season-3-makkah',
+    order: 3,
+    seasonTagBn: 'সিজন ৩',
+    shortLabelBn: 'মক্কার অগ্নিপরীক্ষা',
+    labelBn: 'সিজন ৩: মক্কার অগ্নিপরীক্ষা',
+  },
+  {
+    id: 'season-4-madinah',
+    order: 4,
+    seasonTagBn: 'সিজন ৪',
+    shortLabelBn: 'মদিনা ও মহাবিজয়',
+    labelBn: 'সিজন ৪: মদিনা ও মহাবিজয়',
+  },
+  {
+    id: 'season-5-khulafa',
+    order: 5,
+    seasonTagBn: 'সিজন ৫',
+    shortLabelBn: 'খুলাফায়ে রাশেদীন',
+    labelBn: 'সিজন ৫: খুলাফায়ে রাশেদীন',
+  },
+  {
+    id: 'season-6-golden-age',
+    order: 6,
+    seasonTagBn: 'সিজন ৬',
+    shortLabelBn: 'ইসলামের স্বর্ণযুগ ও বিজ্ঞান',
+    labelBn: 'সিজন ৬: ইসলামের স্বর্ণযুগ ও বিজ্ঞান',
+  },
+  {
+    id: 'season-7-present',
+    order: 7,
+    seasonTagBn: 'সিজন ৭',
+    shortLabelBn: 'বর্তমান পৃথিবী ও পরীক্ষা',
+    labelBn: 'সিজন ৭: বর্তমান পৃথিবী ও পরীক্ষা',
+  },
+  {
+    id: 'season-8-akhirah',
+    order: 8,
+    seasonTagBn: 'সিজন ৮',
+    shortLabelBn: 'বারযাখ, কিয়ামত ও জান্নাত',
+    labelBn: 'সিজন ৮: বারযাখ, কিয়ামত ও জান্নাত',
+  },
 ];
 
 export const KNOWLEDGE_DOMAINS: KnowledgeDomain[] = [
@@ -89,24 +141,101 @@ export const KNOWLEDGE_DOMAINS: KnowledgeDomain[] = [
   'আখিরাত',
 ];
 
-export function resolveEffectiveTimelineEra(
-  story: Pick<Story, 'timelineEra' | 'categories'>
+const TIMELINE_SEASON_ID_SET = new Set<string>(TIMELINE_ERAS.map((e) => e.id));
+
+const LEGACY_ERA_MAP: Record<string, TimelineEraId> = {
+  creation: 'season-1-creation',
+  prophets: 'season-2-prophets',
+  'seerah-sahaba': 'season-3-makkah',
+  'present-earth': 'season-7-present',
+  'barzakh-qiyamah': 'season-8-akhirah',
+  akhirah: 'season-8-akhirah',
+};
+
+/**
+ * Normalizes canonical 8-season IDs as well as legacy 6-era IDs or Bengali era labels
+ * so older Firestore records remain 100% compatible.
+ */
+export function normalizeTimelineEraValue(
+  raw: unknown
 ): TimelineEraId | undefined {
-  if (story.timelineEra) return story.timelineEra;
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (TIMELINE_SEASON_ID_SET.has(trimmed)) {
+    return trimmed as TimelineEraId;
+  }
+  const lower = trimmed.toLowerCase();
+  if (LEGACY_ERA_MAP[lower]) {
+    return LEGACY_ERA_MAP[lower];
+  }
+  if (trimmed.includes('সৃষ্টির সূচনা') || trimmed.includes('মহাবিশ্ব')) {
+    return 'season-1-creation';
+  }
+  if (trimmed.includes('নবী')) {
+    return 'season-2-prophets';
+  }
+  if (trimmed.includes('মক্কা')) {
+    return 'season-3-makkah';
+  }
+  if (trimmed.includes('মদিনা') || trimmed.includes('মহাবিজয়') || trimmed.includes('মহাবিজয়')) {
+    return 'season-4-madinah';
+  }
+  if (trimmed.includes('খুলাফা')) {
+    return 'season-5-khulafa';
+  }
+  if (trimmed.includes('স্বর্ণযুগ') || trimmed.includes('বিজ্ঞান')) {
+    return 'season-6-golden-age';
+  }
+  if (trimmed.includes('বর্তমান পৃথিবী')) {
+    return 'season-7-present';
+  }
   if (
-    story.categories.includes(SAHABA_CATEGORY_VALUE) ||
-    story.categories.includes(MUJIZA_CATEGORY_VALUE)
+    trimmed.includes('বারযাখ') ||
+    trimmed.includes('কিয়ামত') ||
+    trimmed.includes('কিয়ামত') ||
+    trimmed.includes('জান্নাত') ||
+    trimmed.includes('আখিরাত')
   ) {
-    return 'seerah-sahaba';
+    return 'season-8-akhirah';
+  }
+  if (trimmed.includes('সীরাত') || trimmed.includes('সাহাবী') || trimmed.includes('সাহাবি')) {
+    return 'season-3-makkah';
+  }
+  return undefined;
+}
+
+export function resolveEffectiveTimelineEra(
+  story: Pick<Story, 'timelineEra' | 'categories' | 'subcategory' | 'seriesName'>
+): TimelineEraId | undefined {
+  const normalized = normalizeTimelineEraValue(story.timelineEra);
+  if (normalized) return normalized;
+
+  if (story.seriesName && story.seriesName.includes('খুলাফা')) {
+    return 'season-5-khulafa';
+  }
+  if (story.categories.includes(SAHABA_CATEGORY_VALUE)) {
+    if (
+      story.subcategory === 'যুদ্ধের ঘটনা' ||
+      story.subcategory === 'ভ্রাতৃত্ব ও দান' ||
+      story.subcategory === 'শাহাদাত'
+    ) {
+      return 'season-4-madinah';
+    }
+    return 'season-3-makkah';
+  }
+  if (story.categories.includes(MUJIZA_CATEGORY_VALUE)) {
+    return 'season-4-madinah';
   }
   return undefined;
 }
 
 export function getTimelineEraMeta(
-  eraId?: TimelineEraId
+  eraId?: TimelineEraId | string
 ): TimelineEraMeta | undefined {
-  if (!eraId) return undefined;
-  return TIMELINE_ERAS.find((era) => era.id === eraId);
+  const normalized = normalizeTimelineEraValue(eraId);
+  if (!normalized) return undefined;
+  return TIMELINE_ERAS.find((era) => era.id === normalized);
 }
 
 /**

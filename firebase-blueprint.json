@@ -64,8 +64,16 @@
         },
         "timelineEra": {
           "type": "string",
-          "description": "Optional Grand Timeline of Truth era identifier",
+          "description": "Optional Grand Timeline of Truth season identifier (8 seasons + legacy compatibility)",
           "enum": [
+            "season-1-creation",
+            "season-2-prophets",
+            "season-3-makkah",
+            "season-4-madinah",
+            "season-5-khulafa",
+            "season-6-golden-age",
+            "season-7-present",
+            "season-8-akhirah",
             "creation",
             "prophets",
             "seerah-sahaba",

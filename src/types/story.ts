@@ -38,13 +38,23 @@ export type BookCategory =
 
 export type StoryCategory = Exclude<BookCategory, 'সব'>;
 
-export type TimelineEraId =
+export type LegacyTimelineEraId =
   | 'creation'
   | 'prophets'
   | 'seerah-sahaba'
   | 'present-earth'
   | 'barzakh-qiyamah'
   | 'akhirah';
+
+export type TimelineEraId =
+  | 'season-1-creation'
+  | 'season-2-prophets'
+  | 'season-3-makkah'
+  | 'season-4-madinah'
+  | 'season-5-khulafa'
+  | 'season-6-golden-age'
+  | 'season-7-present'
+  | 'season-8-akhirah';
 
 export type KnowledgeDomain =
   | 'ইতিহাস ও সীরাত'

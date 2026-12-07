@@ -850,4 +850,11 @@ input[type="range"].archival-range::-moz-range-thumb {
   }
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
 
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

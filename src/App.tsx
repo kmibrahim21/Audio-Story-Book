@@ -108,6 +108,8 @@ import {
 type AppView = 'bookshelf' | 'reader';
 
 const HIDDEN_ADMIN_HASH = '#/manage-puthighor';
+const MOHAKAL_ROUTE_HASH = '#/mohakal';
+const MY_SHELF_ROUTE_HASH = '#/my-shelf';
 const SAHABA_ROUTE_HASH = '#/sahabider-smritikotha';
 const MUJIZA_ROUTE_HASH = '#/rasulullah-mujiza';
 
@@ -121,6 +123,22 @@ function isAdminPath(): boolean {
   const hash = window.location.hash.trim().toLowerCase();
   return (
     hash === HIDDEN_ADMIN_HASH || hash.startsWith(`${HIDDEN_ADMIN_HASH}/`)
+  );
+}
+
+function isMohakalPath(): boolean {
+  if (typeof window === 'undefined') return false;
+  const hash = window.location.hash.trim().toLowerCase();
+  return (
+    hash === MOHAKAL_ROUTE_HASH || hash.startsWith(`${MOHAKAL_ROUTE_HASH}/`)
+  );
+}
+
+function isMyShelfPath(): boolean {
+  if (typeof window === 'undefined') return false;
+  const hash = window.location.hash.trim().toLowerCase();
+  return (
+    hash === MY_SHELF_ROUTE_HASH || hash.startsWith(`${MY_SHELF_ROUTE_HASH}/`)
   );
 }
 
@@ -141,6 +159,8 @@ function isMujizaPath(): boolean {
 }
 
 function getCurrentShelfReturnHash(): string {
+  if (isMohakalPath()) return MOHAKAL_ROUTE_HASH;
+  if (isMyShelfPath()) return MY_SHELF_ROUTE_HASH;
   if (isSahabaPath()) return SAHABA_ROUTE_HASH;
   if (isMujizaPath()) return MUJIZA_ROUTE_HASH;
   return '#/';

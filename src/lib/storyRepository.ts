@@ -34,8 +34,8 @@ import {
   getCategoryLabel,
   KNOWLEDGE_DOMAINS,
   MUJIZA_SUBCATEGORIES,
+  normalizeTimelineEraValue,
   SAHABA_SUBCATEGORIES,
-  TIMELINE_ERAS,
 } from '../data/storyData';
 import { toBengaliDigits } from '../utils/bengali';
 import { resolveSentenceProsody } from '../utils/storyProsody';
@@ -207,15 +207,10 @@ function normalizeSubcategory(
   return undefined;
 }
 
-const VALID_TIMELINE_ERA_SET = new Set<string>(TIMELINE_ERAS.map((e) => e.id));
 const VALID_KNOWLEDGE_DOMAIN_SET = new Set<string>(KNOWLEDGE_DOMAINS);
 
 function normalizeTimelineEra(raw: unknown): TimelineEraId | undefined {
-  if (typeof raw !== 'string') return undefined;
-  const trimmed = raw.trim();
-  return VALID_TIMELINE_ERA_SET.has(trimmed)
-    ? (trimmed as TimelineEraId)
-    : undefined;
+  return normalizeTimelineEraValue(raw);
 }
 
 function normalizeKnowledgeDomain(raw: unknown): KnowledgeDomain | undefined {

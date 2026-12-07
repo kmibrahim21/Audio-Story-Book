@@ -84,6 +84,14 @@ service cloud.firestore {
 
     function isValidTimelineEra(era) {
       return era is string && era in [
+        'season-1-creation',
+        'season-2-prophets',
+        'season-3-makkah',
+        'season-4-madinah',
+        'season-5-khulafa',
+        'season-6-golden-age',
+        'season-7-present',
+        'season-8-akhirah',
         'creation',
         'prophets',
         'seerah-sahaba',

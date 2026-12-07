@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { WoodcutSceneId } from '../types/story';
 
 interface WoodcutPlateArtProps {
@@ -45,6 +45,10 @@ export const WoodcutPlateArt: React.FC<WoodcutPlateArtProps> = ({
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
 
+  useEffect(() => {
+    setImgFailed(false);
+  }, [imageUrl]);
+
   if (imageUrl && !imgFailed) {
     const resolvedSrc = getOptimizedImageUrl(imageUrl, thumbnailWidth);
     return (
@@ -64,6 +68,11 @@ export const WoodcutPlateArt: React.FC<WoodcutPlateArtProps> = ({
           decoding="async"
           onContextMenu={(e) => e.preventDefault()}
           onDragStart={(e) => e.preventDefault()}
+          onLoad={(e) => {
+            if (e.currentTarget.naturalWidth === 0) {
+              setImgFailed(true);
+            }
+          }}
           onError={() => setImgFailed(true)}
           className="h-full w-full object-cover block select-none pointer-events-none"
           style={{ filter: 'var(--plate-filter)' }}

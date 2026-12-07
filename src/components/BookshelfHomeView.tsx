@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowRight,
   Bookmark,
   BookOpen,
   Download,
@@ -31,6 +32,7 @@ import {
 } from '../types/story';
 import {
   BOOK_CATEGORIES,
+  getCategoryLabel,
   getTimelineEraMeta,
   KNOWLEDGE_DOMAINS,
   MUJIZA_FILTER_OPTIONS,
@@ -41,36 +43,77 @@ import {
 import { usePwaInstall } from '../hooks/usePwaInstall';
 import { toBengaliDigits } from '../utils/bengali';
 import { StoryRequestSection } from './StoryRequestSection';
-import { WoodcutPlateArt } from './WoodcutPlateArt';
 
 type ShelfNavTab =
   | 'home'
-  | 'library'
-  | 'my_shelf'
+  | 'mohakal'
   | 'sahabider_smritikotha'
-  | 'rasulullah_mujiza';
+  | 'rasulullah_mujiza'
+  | 'my_shelf';
 type SahabaFilterOption = 'সব' | SahabaSubcategory;
 type MujizaFilterOption = 'সব' | MujizaSubcategory;
 
+const MOHAKAL_ROUTE_HASH = '#/mohakal';
+const MY_SHELF_ROUTE_HASH = '#/my-shelf';
 const SAHABA_ROUTE_HASH = '#/sahabider-smritikotha';
 const MUJIZA_ROUTE_HASH = '#/rasulullah-mujiza';
 const INITIAL_VISIBLE_ROWS = 2;
 const ROWS_INCREMENT = 2;
 
+function getNormalizedHash(): string {
+  if (typeof window === 'undefined') return '';
+  return window.location.hash.trim().toLowerCase();
+}
+
+function isMohakalRouteHash(): boolean {
+  const hash = getNormalizedHash();
+  return (
+    hash === MOHAKAL_ROUTE_HASH || hash.startsWith(`${MOHAKAL_ROUTE_HASH}/`)
+  );
+}
+
+function isMyShelfRouteHash(): boolean {
+  const hash = getNormalizedHash();
+  return (
+    hash === MY_SHELF_ROUTE_HASH || hash.startsWith(`${MY_SHELF_ROUTE_HASH}/`)
+  );
+}
+
 function isSahabaRouteHash(): boolean {
-  if (typeof window === 'undefined') return false;
-  const hash = window.location.hash.trim().toLowerCase();
+  const hash = getNormalizedHash();
   return (
     hash === SAHABA_ROUTE_HASH || hash.startsWith(`${SAHABA_ROUTE_HASH}/`)
   );
 }
 
 function isMujizaRouteHash(): boolean {
-  if (typeof window === 'undefined') return false;
-  const hash = window.location.hash.trim().toLowerCase();
+  const hash = getNormalizedHash();
   return (
     hash === MUJIZA_ROUTE_HASH || hash.startsWith(`${MUJIZA_ROUTE_HASH}/`)
   );
+}
+
+function resolveNavTabFromHash(): ShelfNavTab {
+  if (isMohakalRouteHash()) return 'mohakal';
+  if (isMyShelfRouteHash()) return 'my_shelf';
+  if (isSahabaRouteHash()) return 'sahabider_smritikotha';
+  if (isMujizaRouteHash()) return 'rasulullah_mujiza';
+  return 'home';
+}
+
+function getOptimizedCoverUrl(url: string, thumbnailWidth?: number): string {
+  if (!thumbnailWidth || thumbnailWidth <= 0) return url;
+  if (!url.includes('res.cloudinary.com/') || !url.includes('/image/upload/')) {
+    return url;
+  }
+  const marker = '/image/upload/';
+  const idx = url.indexOf(marker);
+  if (idx === -1) return url;
+  const after = url.slice(idx + marker.length);
+  if (/^(f_auto|q_auto|w_\d+|c_)/.test(after)) {
+    return url;
+  }
+  return `${url.slice(0, idx + marker.length)}f_auto,q_auto,w_${Math.round(thumbnailWidth)},c_limit/${after}`;
 }
 
 interface BookshelfHomeViewProps {
@@ -121,11 +164,9 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
   onPrefetchStory,
   onSecretAdminTrigger,
 }) => {
-  const [navTab, setNavTab] = useState<ShelfNavTab>(() => {
-    if (isSahabaRouteHash()) return 'sahabider_smritikotha';
-    if (isMujizaRouteHash()) return 'rasulullah_mujiza';
-    return 'home';
-  });
+  const [navTab, setNavTab] = useState<ShelfNavTab>(() =>
+    resolveNavTabFromHash()
+  );
   const [activeCategory, setActiveCategory] = useState<BookCategory>('সব');
   const [activeSubcategory, setActiveSubcategory] =
     useState<SahabaFilterOption>('সব');
@@ -137,11 +178,14 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
     'সব' | KnowledgeDomain
   >('সব');
   const [searchQuery, setSearchQuery] = useState('');
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [visibleRowCount, setVisibleRowCount] = useState<number>(
     INITIAL_VISIBLE_ROWS
   );
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+  const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
   const logoTapTimestampsRef = useRef<number[]>([]);
+  const isMohakalTab = navTab === 'mohakal';
   const isSahabaTab = navTab === 'sahabider_smritikotha';
   const isMujizaTab = navTab === 'rasulullah_mujiza';
   const isCompactShelf = isSahabaTab || isMujizaTab;
@@ -157,21 +201,20 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
     setIosInstallModalOpen(true);
   };
 
-  // Keep navTab synchronized with URL hashes (#/sahabider-smritikotha, #/rasulullah-mujiza)
+  useEffect(() => {
+    if (mobileSearchOpen) {
+      mobileSearchInputRef.current?.focus();
+    }
+  }, [mobileSearchOpen]);
+
+  // Keep navTab synchronized with URL hashes (#/, #/mohakal, #/sahabider-smritikotha, #/rasulullah-mujiza, #/my-shelf)
   useEffect(() => {
     const syncFromHash = () => {
-      if (isSahabaRouteHash()) {
-        setNavTab('sahabider_smritikotha');
+      const nextTab = resolveNavTabFromHash();
+      setNavTab(nextTab);
+      if (nextTab !== 'mohakal') {
         setActiveTimelineEra(null);
-      } else if (isMujizaRouteHash()) {
-        setNavTab('rasulullah_mujiza');
-        setActiveTimelineEra(null);
-      } else {
-        setNavTab((prev) =>
-          prev === 'sahabider_smritikotha' || prev === 'rasulullah_mujiza'
-            ? 'home'
-            : prev
-        );
+        setActiveKnowledgeDomain('সব');
       }
     };
     window.addEventListener('hashchange', syncFromHash);
@@ -186,7 +229,15 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
     setNavTab(tab);
     setActiveTimelineEra(null);
     setActiveKnowledgeDomain('সব');
-    if (tab === 'sahabider_smritikotha') {
+    if (tab === 'mohakal') {
+      if (typeof window !== 'undefined' && !isMohakalRouteHash()) {
+        window.location.hash = MOHAKAL_ROUTE_HASH;
+      }
+    } else if (tab === 'my_shelf') {
+      if (typeof window !== 'undefined' && !isMyShelfRouteHash()) {
+        window.location.hash = MY_SHELF_ROUTE_HASH;
+      }
+    } else if (tab === 'sahabider_smritikotha') {
       setActiveSubcategory('সব');
       if (typeof window !== 'undefined' && !isSahabaRouteHash()) {
         window.location.hash = SAHABA_ROUTE_HASH;
@@ -196,11 +247,15 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
       if (typeof window !== 'undefined' && !isMujizaRouteHash()) {
         window.location.hash = MUJIZA_ROUTE_HASH;
       }
-    } else if (
-      typeof window !== 'undefined' &&
-      (isSahabaRouteHash() || isMujizaRouteHash())
-    ) {
-      window.history.pushState({}, '', '/');
+    } else if (typeof window !== 'undefined') {
+      if (
+        isMohakalRouteHash() ||
+        isMyShelfRouteHash() ||
+        isSahabaRouteHash() ||
+        isMujizaRouteHash()
+      ) {
+        window.location.hash = '#/';
+      }
     }
   };
 
@@ -212,6 +267,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
     setActiveTimelineEra(null);
     setActiveKnowledgeDomain('সব');
     setSearchQuery('');
+    setMobileSearchOpen(false);
 
     if (!onSecretAdminTrigger) return;
     const now = Date.now();
@@ -259,12 +315,14 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
 
   const eraBookCounts = useMemo(() => {
     const counts: Record<TimelineEraId, number> = {
-      creation: 0,
-      prophets: 0,
-      'seerah-sahaba': 0,
-      'present-earth': 0,
-      'barzakh-qiyamah': 0,
-      akhirah: 0,
+      'season-1-creation': 0,
+      'season-2-prophets': 0,
+      'season-3-makkah': 0,
+      'season-4-madinah': 0,
+      'season-5-khulafa': 0,
+      'season-6-golden-age': 0,
+      'season-7-present': 0,
+      'season-8-akhirah': 0,
     };
     for (const story of stories) {
       const effectiveEra = resolveEffectiveTimelineEra(story);
@@ -282,11 +340,24 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
 
   const filteredStories = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return stories.filter((story) => {
+    const matched = stories.filter((story) => {
       const isSahabaBook = story.categories.includes(SAHABA_CATEGORY_VALUE);
       const isMujizaBook = story.categories.includes(MUJIZA_CATEGORY_VALUE);
 
-      if (navTab === 'sahabider_smritikotha') {
+      if (navTab === 'mohakal') {
+        const effectiveEra = resolveEffectiveTimelineEra(story);
+        if (activeTimelineEra) {
+          if (effectiveEra !== activeTimelineEra) return false;
+        } else if (!effectiveEra) {
+          return false;
+        }
+        if (
+          activeKnowledgeDomain !== 'সব' &&
+          story.knowledgeDomain !== activeKnowledgeDomain
+        ) {
+          return false;
+        }
+      } else if (navTab === 'sahabider_smritikotha') {
         if (!isSahabaBook) return false;
         if (
           activeSubcategory !== 'সব' &&
@@ -312,17 +383,6 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
         ) {
           return false;
         }
-      } else if (activeTimelineEra) {
-        // Grand Timeline Era filter includes auto-mapped Era 3 books (sahabider-smritikotha, etc.)
-        if (resolveEffectiveTimelineEra(story) !== activeTimelineEra) {
-          return false;
-        }
-        if (
-          activeKnowledgeDomain !== 'সব' &&
-          story.knowledgeDomain !== activeKnowledgeDomain
-        ) {
-          return false;
-        }
       } else {
         if (isSahabaBook || isMujizaBook) return false;
         if (
@@ -341,6 +401,18 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
 
       return true;
     });
+
+    if (navTab === 'mohakal') {
+      return [...matched].sort((a, b) => {
+        const orderA =
+          getTimelineEraMeta(resolveEffectiveTimelineEra(a))?.order ?? 99;
+        const orderB =
+          getTimelineEraMeta(resolveEffectiveTimelineEra(b))?.order ?? 99;
+        return orderA - orderB;
+      });
+    }
+
+    return matched;
   }, [
     stories,
     navTab,
@@ -405,93 +477,154 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
 
   return (
     <div className="walnut-room-bg min-h-screen text-[#F5EAD8] flex flex-col">
-      {/* Warm Dark Walnut Wood Header */}
+      {/* Warm Dark Walnut Wood Header (strictly single-row on desktop; scrollable nav + search toggle on mobile) */}
       <header className="walnut-header-wood sticky top-0 z-30">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-8">
-          {/* Site Branding */}
-          <button
-            type="button"
-            onClick={handleLogoTap}
-            className="inline-flex items-center gap-2.5 text-left cursor-pointer whitespace-nowrap shrink-0 select-none focus-visible:outline-2 focus-visible:outline-[#E5B869]"
-          >
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-[4px] border border-[#E5B869]/35 bg-[#3A2214] text-[#F1C97A] shadow-inner">
-              <BookOpen className="h-4.5 w-4.5" aria-hidden="true" />
-            </span>
-            <span className="font-literary text-xl sm:text-2xl font-bold tracking-tight text-[#FAF0DE]">
-              পুঁথিঘর
-            </span>
-          </button>
+        <div className="mx-auto max-w-6xl px-4 py-3 sm:px-6 lg:px-8">
+          <div className="flex flex-nowrap items-center justify-between gap-3 md:gap-4">
+            {/* Site Branding */}
+            <button
+              type="button"
+              onClick={handleLogoTap}
+              className="inline-flex items-center gap-2 text-left cursor-pointer whitespace-nowrap shrink-0 select-none focus-visible:outline-2 focus-visible:outline-[#E5B869]"
+            >
+              <span className="inline-flex h-8.5 w-8.5 sm:h-9 sm:w-9 items-center justify-center rounded-[4px] border border-[#E5B869]/35 bg-[#3A2214] text-[#F1C97A] shadow-inner">
+                <BookOpen className="h-4 w-4 sm:h-4.5 sm:w-4.5" aria-hidden="true" />
+              </span>
+              <span className="font-literary text-lg sm:text-xl lg:text-2xl font-bold tracking-tight text-[#FAF0DE]">
+                পুঁথিঘর
+              </span>
+            </button>
 
-          {/* Navigation Links: হোম, লাইব্রেরি, আমার তাক, সাহাবিদের স্মৃতিকথা, রাসুলুল্লাহ ﷺ-এর মুজিযা */}
-          <nav
-            aria-label="প্রধান নেভিগেশন"
-            className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-x-5 text-[13px] sm:text-sm font-medium"
-          >
-            {(
-              [
-                { id: 'home', label: 'হোম' },
-                { id: 'library', label: 'লাইব্রেরি' },
-                { id: 'my_shelf', label: 'আমার তাক' },
-                { id: 'sahabider_smritikotha', label: SAHABA_CATEGORY_LABEL },
-                { id: 'rasulullah_mujiza', label: MUJIZA_CATEGORY_LABEL },
-              ] as { id: ShelfNavTab; label: string }[]
-            ).map((item) => {
-              const active = navTab === item.id;
-              return (
+            {/* Primary Navigation Links: strictly single horizontal row, scrollable on narrow viewports */}
+            <nav
+              aria-label="প্রধান নেভিগেশন"
+              className="no-scrollbar flex min-w-0 flex-1 flex-nowrap items-center gap-x-4 md:justify-center md:gap-x-4 lg:gap-x-6 overflow-x-auto whitespace-nowrap py-1 text-[13px] lg:text-sm font-medium"
+            >
+              {(
+                [
+                  { id: 'home', label: 'হোম' },
+                  { id: 'mohakal', label: 'সত্যের মহাকাল' },
+                  {
+                    id: 'sahabider_smritikotha',
+                    label: SAHABA_CATEGORY_LABEL,
+                  },
+                  {
+                    id: 'rasulullah_mujiza',
+                    label: 'মুজিযা',
+                    title: MUJIZA_CATEGORY_LABEL,
+                  },
+                  { id: 'my_shelf', label: 'আমার তাক' },
+                ] as { id: ShelfNavTab; label: string; title?: string }[]
+              ).map((item) => {
+                const active = navTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    title={item.title ?? item.label}
+                    aria-label={item.title ?? item.label}
+                    onClick={() => selectNavTab(item.id)}
+                    className={`relative py-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'text-[#F3C978] font-semibold'
+                        : 'text-[#D6C2A5] hover:text-[#FAF0DE]'
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-x-0 -bottom-0.5 h-[2px] rounded-full bg-[#E6B866]"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Desktop Compact Search Box (never wraps onto second row) */}
+            <div className="relative hidden md:block w-44 lg:w-56 shrink-0">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[#C8AE8A]"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="অনুসন্ধান করুন..."
+                aria-label="বই অনুসন্ধান করুন"
+                className="w-full rounded-full border border-[#E5B869]/25 bg-[#170E09]/85 py-1.5 pr-7 pl-8.5 text-xs lg:text-sm text-[#FAF0DE] placeholder:text-[#A99072] focus:border-[#E5B869]/70 focus:outline-none transition-colors"
+              />
+              {searchQuery && (
                 <button
-                  key={item.id}
                   type="button"
-                  onClick={() => selectNavTab(item.id)}
-                  className={`relative py-1 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'text-[#F3C978] font-semibold'
-                      : 'text-[#D6C2A5] hover:text-[#FAF0DE]'
-                  }`}
+                  onClick={() => setSearchQuery('')}
+                  aria-label="অনুসন্ধান মুছুন"
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[#C8AE8A] hover:text-[#FAF0DE] cursor-pointer"
                 >
-                  <span>{item.label}</span>
-                  {active && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute inset-x-0 -bottom-1 h-[2px] rounded-full bg-[#E6B866]"
-                    />
-                  )}
+                  <X className="h-3.5 w-3.5" />
                 </button>
-              );
-            })}
-          </nav>
+              )}
+            </div>
 
-          {/* Search Bar: অনুসন্ধান করুন... */}
-          <div className="relative w-full sm:w-64 md:w-72 shrink-0">
-            <Search
-              className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#C8AE8A]"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="অনুসন্ধান করুন..."
-              aria-label="বই অনুসন্ধান করুন"
-              className="w-full rounded-full border border-[#E5B869]/25 bg-[#170E09]/85 py-2 pr-8 pl-9 text-sm text-[#FAF0DE] placeholder:text-[#A99072] focus:border-[#E5B869]/70 focus:outline-none transition-colors"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                aria-label="অনুসন্ধান মুছুন"
-                className="absolute top-1/2 right-2.5 -translate-y-1/2 text-[#C8AE8A] hover:text-[#FAF0DE] cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
+            {/* Mobile Search Toggle Icon (< 768px) */}
+            <button
+              type="button"
+              onClick={() => setMobileSearchOpen((prev) => !prev)}
+              aria-label={mobileSearchOpen ? 'অনুসন্ধান বন্ধ করুন' : 'অনুসন্ধান করুন'}
+              aria-expanded={mobileSearchOpen}
+              className={`md:hidden inline-flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-full border transition-colors cursor-pointer ${
+                mobileSearchOpen || searchQuery
+                  ? 'border-[#E5B869]/70 bg-[#321E12] text-[#F5D083]'
+                  : 'border-[#E5B869]/25 bg-[#170E09]/85 text-[#D6C2A5] hover:border-[#E5B869]/55 hover:text-[#FAF0DE]'
+              }`}
+            >
+              {mobileSearchOpen ? (
+                <X className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Search className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
           </div>
+
+          {/* Mobile Expandable Search Input Row */}
+          {(mobileSearchOpen || Boolean(searchQuery)) && (
+            <div className="mt-2.5 md:hidden">
+              <div className="relative w-full">
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#C8AE8A]"
+                  aria-hidden="true"
+                />
+                <input
+                  ref={mobileSearchInputRef}
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="অনুসন্ধান করুন..."
+                  aria-label="বই অনুসন্ধান করুন"
+                  className="w-full rounded-full border border-[#E5B869]/30 bg-[#170E09]/92 py-2 pr-9 pl-9 text-sm text-[#FAF0DE] placeholder:text-[#A99072] focus:border-[#E5B869]/70 focus:outline-none transition-colors"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="অনুসন্ধান মুছুন"
+                    className="absolute top-1/2 right-3 -translate-y-1/2 text-[#C8AE8A] hover:text-[#FAF0DE] cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-6 pb-14 sm:px-8">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-5 pb-14 sm:px-6 lg:px-8">
         {/* Subtle Archival PWA Install Pill (Android/Chrome/Edge + iOS Safari) */}
         {pwaInstall.shouldShowPrompt && (
-          <div className="mb-4 flex items-center justify-end">
+          <div className="mb-3.5 flex items-center justify-end">
             <div className="inline-flex items-center gap-1 rounded-full border border-[#E5B869]/32 bg-[#24160D]/92 p-1 pl-1.5 shadow-md">
               <button
                 type="button"
@@ -516,24 +649,16 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
 
         {/* Compact Continue Reading Strip (when saved progress exists on Home) */}
         {navTab === 'home' && recentStoryEntry && !searchQuery && (
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-[8px] border border-[#E5B869]/22 bg-[#25170E]/90 px-4 py-3 shadow-lg">
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className="h-14 w-10.5 shrink-0 overflow-hidden rounded-[2px] border border-[#E5B869]/30 shadow-sm">
-                <WoodcutPlateArt
-                  imageUrl={recentStoryEntry.story.coverImage}
-                  sceneId={recentStoryEntry.story.coverFallbackScene}
-                  alt={recentStoryEntry.story.title}
-                  showFrame={false}
-                  thumbnailWidth={140}
-                  priority
-                  className="h-full w-full"
-                />
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3.5 rounded-[8px] border border-[#E5B869]/22 bg-[#25170E]/90 px-4 py-2.5 shadow-lg">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="h-12 w-9 shrink-0 overflow-hidden rounded-[2px] border border-[#E5B869]/30 shadow-sm">
+                <MiniCoverThumb story={recentStoryEntry.story} />
               </div>
               <div className="min-w-0">
                 <p className="text-[11px] font-medium text-[#E6B866]">
                   সর্বশেষ পাঠ চালিয়ে যান
                 </p>
-                <p className="font-literary text-base font-bold text-[#FAF0DE] truncate">
+                <p className="font-literary text-sm sm:text-base font-bold text-[#FAF0DE] truncate">
                   {recentStoryEntry.story.title}
                 </p>
                 <p className="text-xs text-[#C7B194] truncate">
@@ -560,7 +685,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                 onClick={() =>
                   onOpenStory(recentStoryEntry.story, { resume: true })
                 }
-                className="inline-flex items-center gap-1.5 rounded-[5px] bg-[#D49B42] px-4 py-2 text-xs font-semibold text-[#1B110A] hover:bg-[#E3AC54] transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-[5px] bg-[#D49B42] px-3.5 py-1.5 text-xs font-semibold text-[#1B110A] hover:bg-[#E3AC54] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>বই খুলুন</span>
@@ -573,7 +698,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                     autoPlay: true,
                   })
                 }
-                className="inline-flex items-center gap-1.5 rounded-[5px] border border-[#E5B869]/35 bg-[#321F13] px-3.5 py-2 text-xs font-semibold text-[#F4D08A] hover:bg-[#3F2718] transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-[5px] border border-[#E5B869]/35 bg-[#321F13] px-3 py-1.5 text-xs font-semibold text-[#F4D08A] hover:bg-[#3F2718] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
                 <span>শুনুন</span>
@@ -582,21 +707,49 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
           </div>
         )}
 
-        {/* Archival "সত্যের মহাকাল" 6-Era Timeline Strip (Home & Library) */}
-        {(navTab === 'home' || navTab === 'library') && (
+        {/* Home: Sleek 1-Line Archival Callout Strip pointing to #/mohakal (keeps 3D bookshelf immediately above the fold) */}
+        {navTab === 'home' && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-[7px] border border-[#E5B869]/24 bg-gradient-to-r from-[#23150C]/92 via-[#1E120B]/92 to-[#25170E]/92 px-3.5 py-2 shadow-sm">
+            <div className="flex min-w-0 items-center gap-2">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#E5B869]"
+              />
+              <p className="font-literary text-xs sm:text-[13.5px] font-semibold text-[#F5DCAB] truncate">
+                সত্যের মহাকাল — সৃষ্টির সূচনা থেকে চিরস্থায়ী ঠিকানা (৮ সিজন)
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => selectNavTab('mohakal')}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#E5B869]/40 bg-[#321E12] px-3 py-1 text-[11.5px] font-semibold text-[#F5D083] hover:border-[#E5B869] hover:bg-[#412817] hover:text-[#FFE3A6] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <span>মহাকাল দেখুন</span>
+              <ArrowRight className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        {/* Dedicated #/mohakal Full 8-Season Grand Timeline Panel */}
+        {isMohakalTab && (
           <section
-            aria-label="সত্যের মহাকাল — ৬ যুগের কালানুক্রম"
-            className="mb-6 rounded-[8px] border border-[#E5B869]/22 bg-gradient-to-b from-[#23150C]/92 to-[#190F09]/92 px-4 py-3.5 shadow-md"
+            aria-label="সত্যের মহাকাল — ৮ সিজনের কালানুক্রম"
+            className="mb-6 rounded-[8px] border border-[#E5B869]/24 bg-gradient-to-b from-[#23150C]/94 to-[#180F09]/94 p-4 sm:p-5 shadow-md"
           >
-            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span
-                  aria-hidden="true"
-                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#E5B869]"
-                />
-                <h2 className="font-literary text-sm sm:text-[15px] font-bold text-[#F5DCAB] truncate">
-                  সত্যের মহাকাল — সৃষ্টির শুরু থেকে চিরস্থায়ী ঠিকানা
-                </h2>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#E5B869]"
+                  />
+                  <h2 className="font-literary text-sm sm:text-base font-bold text-[#F5DCAB]">
+                    সত্যের মহাকাল — সৃষ্টির সূচনা থেকে চিরস্থায়ী ঠিকানা (৮ সিজন)
+                  </h2>
+                </div>
+                <p className="mt-0.5 text-xs text-[#BDA78A]">
+                  যেকোনো সিজন নির্বাচন করে প্রামাণ্য ইতিহাস, সীরাত, সৃষ্টিজগৎ ও আখিরাতের অডিও গ্রন্থ অন্বেষণ করুন
+                </p>
               </div>
 
               {activeTimelineEra && (
@@ -606,18 +759,18 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                     setActiveTimelineEra(null);
                     setActiveKnowledgeDomain('সব');
                   }}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#E5B869]/30 bg-[#2C1B11] px-2.5 py-0.5 text-[11px] font-medium text-[#F2CA7B] hover:border-[#E5B869] hover:text-[#FFE3A6] transition-colors cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1 rounded-full border border-[#E5B869]/35 bg-[#2C1B11] px-3 py-1 text-[11.5px] font-medium text-[#F2CA7B] hover:border-[#E5B869] hover:text-[#FFE3A6] transition-colors cursor-pointer shrink-0"
                 >
                   <X className="h-3 w-3" aria-hidden="true" />
-                  <span>সব বইয়ে ফিরুন</span>
+                  <span>সব সিজন দেখুন</span>
                 </button>
               )}
             </div>
 
             <div
               role="tablist"
-              aria-label="সত্যের মহাকালের যুগ নির্বাচন"
-              className="flex items-stretch gap-2 overflow-x-auto pb-1"
+              aria-label="সত্যের মহাকালের সিজন নির্বাচন"
+              className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4"
             >
               {TIMELINE_ERAS.map((era) => {
                 const selected = activeTimelineEra === era.id;
@@ -631,20 +784,19 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                     onClick={() => {
                       if (selected) {
                         setActiveTimelineEra(null);
-                        setActiveKnowledgeDomain('সব');
                       } else {
                         setActiveTimelineEra(era.id);
-                        setActiveKnowledgeDomain('সব');
                       }
+                      setActiveKnowledgeDomain('সব');
                     }}
-                    className={`flex min-w-[156px] shrink-0 items-center gap-2.5 rounded-[6px] border px-3 py-2 text-left transition-colors cursor-pointer ${
+                    className={`flex items-start gap-2.5 rounded-[6px] border px-3 py-2.5 text-left transition-colors cursor-pointer ${
                       selected
                         ? 'border-[#E5B869] bg-[#362214] text-[#FAF0DE] shadow-sm'
-                        : 'border-[#E5B869]/18 bg-[#160E09]/80 text-[#D8C3A5] hover:border-[#E5B869]/50 hover:bg-[#24160D]'
+                        : 'border-[#E5B869]/18 bg-[#160E09]/85 text-[#D8C3A5] hover:border-[#E5B869]/50 hover:bg-[#24160D]'
                     }`}
                   >
                     <span
-                      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${
+                      className={`mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums ${
                         selected
                           ? 'bg-[#E5B869] text-[#1A1009]'
                           : 'border border-[#E5B869]/35 bg-[#24160D] text-[#E5B869]'
@@ -653,8 +805,11 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                       {toBengaliDigits(era.order)}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block font-literary text-xs font-semibold leading-snug text-current whitespace-nowrap">
-                        {era.labelBn}
+                      <span className="block text-[10.5px] font-semibold text-[#E5B869]">
+                        {era.seasonTagBn}
+                      </span>
+                      <span className="block font-literary text-xs sm:text-[13px] font-semibold leading-snug text-current">
+                        {era.shortLabelBn}
                       </span>
                       <span className="mt-0.5 block text-[10.5px] text-[#B39B7C] tabular-nums">
                         {count > 0
@@ -667,135 +822,131 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
               })}
             </div>
 
-            {/* Optional Knowledge Domain Sub-Filter when an Era is selected */}
-            {activeTimelineEra && (
-              <div
-                role="tablist"
-                aria-label="জ্ঞানক্ষেত্র অনুযায়ী ফিল্টার"
-                className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-[#E5B869]/14 pt-2.5"
-              >
-                <span className="mr-1 text-[11px] font-medium text-[#B89F7E]">
-                  বিষয়:
-                </span>
-                {(['সব', ...KNOWLEDGE_DOMAINS] as const).map((domain) => {
-                  const active = activeKnowledgeDomain === domain;
-                  return (
-                    <button
-                      key={domain}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setActiveKnowledgeDomain(domain)}
-                      className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                        active
-                          ? 'bg-[#D9A148] text-[#1A1009] font-semibold'
-                          : 'border border-[#E5B869]/20 bg-[#1B110B] text-[#D7C3A5] hover:border-[#E5B869]/50 hover:text-[#FAF0DE]'
-                      }`}
-                    >
-                      {domain === 'সব' ? 'সব বিষয়' : domain}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            {/* Knowledge Domain Sub-Filter Strip */}
+            <div
+              role="tablist"
+              aria-label="জ্ঞানক্ষেত্র অনুযায়ী ফিল্টার"
+              className="no-scrollbar mt-3 flex flex-nowrap items-center gap-1.5 overflow-x-auto border-t border-[#E5B869]/14 pt-3 pb-0.5"
+            >
+              <span className="mr-1 shrink-0 text-[11px] font-medium text-[#B89F7E]">
+                বিষয়:
+              </span>
+              {(['সব', ...KNOWLEDGE_DOMAINS] as const).map((domain) => {
+                const active = activeKnowledgeDomain === domain;
+                return (
+                  <button
+                    key={domain}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setActiveKnowledgeDomain(domain)}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-[#D9A148] text-[#1A1009] font-semibold'
+                        : 'border border-[#E5B869]/20 bg-[#1B110B] text-[#D7C3A5] hover:border-[#E5B869]/50 hover:text-[#FAF0DE]'
+                    }`}
+                  >
+                    {domain === 'সব' ? 'সব বিষয়' : domain}
+                  </button>
+                );
+              })}
+            </div>
           </section>
         )}
 
-        {/* Section Heading + Category / Subcategory Filter Pills */}
-        <div
-          className={`mb-6 flex flex-col gap-4 ${
-            isCompactShelf || Boolean(activeTimelineEra)
-              ? ''
-              : 'md:flex-row md:items-end md:justify-between'
-          }`}
-        >
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="font-literary text-2xl sm:text-3xl font-bold text-[#FAF0DE]">
-                {isSahabaTab
-                  ? SAHABA_CATEGORY_LABEL
-                  : isMujizaTab
-                    ? MUJIZA_CATEGORY_LABEL
-                    : activeEraMeta
-                      ? `${toBengaliDigits(activeEraMeta.order)}. ${activeEraMeta.labelBn}`
-                      : navTab === 'my_shelf'
-                        ? 'আমার ব্যক্তিগত বইয়ের তাক'
-                        : navTab === 'library'
-                          ? 'সম্পূর্ণ বাংলা অডিও গ্রন্থাগার'
+        {/* Section Heading + Single-Row Scrollable Category / Subcategory Filter Pills */}
+        <div className="mb-5 flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="font-literary text-xl sm:text-2xl lg:text-[28px] font-bold text-[#FAF0DE]">
+                  {isSahabaTab
+                    ? SAHABA_CATEGORY_LABEL
+                    : isMujizaTab
+                      ? MUJIZA_CATEGORY_LABEL
+                      : isMohakalTab
+                        ? activeEraMeta
+                          ? activeEraMeta.labelBn
+                          : 'সত্যের মহাকাল — সব সিজন'
+                        : navTab === 'my_shelf'
+                          ? 'আমার ব্যক্তিগত বইয়ের তাক'
                           : 'বাংলা চিত্রিত অডিও বইয়ের তাক'}
-              </h1>
+                </h1>
 
-              {streakState.currentStreak > 0 ||
-              streakState.completedPorboKeys.length > 0 ? (
-                <div
-                  title={
-                    streakState.longestStreak > 0
-                      ? `সর্বোচ্চ ধারাবাহিকতা: ${toBengaliDigits(streakState.longestStreak)} দিন`
-                      : 'দৈনিক শ্রবণ ধারাবাহিকতা'
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#E5B869]/32 bg-gradient-to-r from-[#2D1A0E]/95 to-[#22140B]/95 px-3 py-1 text-[11.5px] font-medium text-[#F5D38C] shadow-sm tabular-nums"
-                >
-                  <Flame
-                    className="h-3.5 w-3.5 shrink-0 text-[#F29D38]"
-                    aria-hidden="true"
-                  />
-                  <span>
-                    {streakState.currentStreak > 0 ? (
-                      <>
-                        {toBengaliDigits(streakState.currentStreak)} দিনের
-                        ধারাবাহিকতা
-                        {streakState.completedPorboKeys.length > 0 && (
-                          <span className="text-[#D8C09B]">
-                            {' '}
-                            •{' '}
-                            {toBengaliDigits(
-                              streakState.completedPorboKeys.length
-                            )}
-                            টি পর্ব সম্পন্ন
-                          </span>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        {toBengaliDigits(streakState.completedPorboKeys.length)}
-                        টি পর্ব সম্পন্ন
-                      </>
-                    )}
-                  </span>
-                </div>
-              ) : (
-                <div
-                  title="প্রতিদিন অন্তত ১ মিনিট গল্প শুনলে বা ১টি পর্ব সম্পন্ন করলে আপনার ধারাবাহিকতা যুক্ত হবে"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#E5B869]/25 bg-[#26170E]/85 px-3 py-1 text-[11.5px] font-medium text-[#E8CFA1] shadow-sm"
-                >
-                  <Sparkles
-                    className="h-3.5 w-3.5 shrink-0 text-[#E6B866]"
-                    aria-hidden="true"
-                  />
-                  <span>আজ ১টি গল্প শুনে আপনার ধারাবাহিকতা শুরু করুন</span>
-                </div>
-              )}
+                {streakState.currentStreak > 0 ||
+                streakState.completedPorboKeys.length > 0 ? (
+                  <div
+                    title={
+                      streakState.longestStreak > 0
+                        ? `সর্বোচ্চ ধারাবাহিকতা: ${toBengaliDigits(streakState.longestStreak)} দিন`
+                        : 'দৈনিক শ্রবণ ধারাবাহিকতা'
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#E5B869]/32 bg-gradient-to-r from-[#2D1A0E]/95 to-[#22140B]/95 px-3 py-1 text-[11.5px] font-medium text-[#F5D38C] shadow-sm tabular-nums"
+                  >
+                    <Flame
+                      className="h-3.5 w-3.5 shrink-0 text-[#F29D38]"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {streakState.currentStreak > 0 ? (
+                        <>
+                          {toBengaliDigits(streakState.currentStreak)} দিনের
+                          ধারাবাহিকতা
+                          {streakState.completedPorboKeys.length > 0 && (
+                            <span className="text-[#D8C09B]">
+                              {' '}
+                              •{' '}
+                              {toBengaliDigits(
+                                streakState.completedPorboKeys.length
+                              )}
+                              টি পর্ব সম্পন্ন
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          {toBengaliDigits(
+                            streakState.completedPorboKeys.length
+                          )}
+                          টি পর্ব সম্পন্ন
+                        </>
+                      )}
+                    </span>
+                  </div>
+                ) : (
+                  <div
+                    title="প্রতিদিন অন্তত ১ মিনিট গল্প শুনলে বা ১টি পর্ব সম্পন্ন করলে আপনার ধারাবাহিকতা যুক্ত হবে"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#E5B869]/25 bg-[#26170E]/85 px-3 py-1 text-[11.5px] font-medium text-[#E8CFA1] shadow-sm"
+                  >
+                    <Sparkles
+                      className="h-3.5 w-3.5 shrink-0 text-[#E6B866]"
+                      aria-hidden="true"
+                    />
+                    <span>আজ ১টি গল্প শুনে আপনার ধারাবাহিকতা শুরু করুন</span>
+                  </div>
+                )}
+              </div>
+              <p className="mt-1 text-xs sm:text-sm text-[#C8B294]">
+                {isSahabaTab
+                  ? 'সাহাবিদের ঈমানদীপ্ত জীবনঘটনা ও স্মৃতিগাথা — যেকোনো বইয়ে ক্লিক করে পড়া ও শোনা শুরু করুন · '
+                  : isMujizaTab
+                    ? 'রাসুলুল্লাহ ﷺ-এর বিস্ময়কর মুজিযা ও নবুওয়াতের সত্য নিদর্শন — প্রতিটি বইয়ে একটি করে মুজিযার ঘটনা · '
+                    : isMohakalTab
+                      ? 'সত্যের মহাকাল সংগ্রহশালা — ৮ সিজনে ইতিহাস, সীরাত, সৃষ্টিতত্ত্ব ও আখিরাতের প্রামাণ্য অডিও অধ্যায় · '
+                      : 'যেকোনো বইয়ে মাউস রাখুন বা ক্লিক করে ৩ডি পাতা উল্টে পড়া ও শোনা শুরু করুন · '}
+                <span className="text-[#E6B866] tabular-nums">
+                  {toBengaliDigits(filteredStories.length)}টি বই
+                </span>
+              </p>
             </div>
-            <p className="mt-1 text-xs sm:text-sm text-[#C8B294]">
-              {isSahabaTab
-                ? 'সাহাবিদের ঈমানদীপ্ত জীবনঘটনা ও স্মৃতিগাথা — যেকোনো বইয়ে ক্লিক করে পড়া ও শোনা শুরু করুন · '
-                : isMujizaTab
-                  ? 'রাসুলুল্লাহ ﷺ-এর বিস্ময়কর মুজিযা ও নবুওয়াতের সত্য নিদর্শন — প্রতিটি বইয়ে একটি করে মুজিযার ঘটনা · '
-                  : activeEraMeta
-                    ? 'সত্যের মহাকাল সংগ্রহশালা — ইতিহাস, সীরাত ও সৃষ্টিতত্ত্বের প্রামাণ্য অডিও অধ্যায় · '
-                    : 'যেকোনো বইয়ে মাউস রাখুন বা ক্লিক করে ৩ডি পাতা উল্টে পড়া ও শোনা শুরু করুন · '}
-              <span className="text-[#E6B866] tabular-nums">
-                {toBengaliDigits(filteredStories.length)}টি বই
-              </span>
-            </p>
           </div>
 
-          {/* Interactive Category or Subcategory Filter Pills */}
+          {/* Interactive Category or Subcategory Filter Pills (strictly single scrollable row) */}
           {isSahabaTab ? (
             <div
               role="tablist"
               aria-label="সাহাবিদের স্মৃতিকথার সাব-ক্যাটাগরি নির্বাচন"
-              className="flex flex-wrap items-center gap-2"
+              className="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto pb-0.5"
             >
               {SAHABA_FILTER_OPTIONS.map((sub) => {
                 const active = activeSubcategory === sub;
@@ -821,7 +972,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
             <div
               role="tablist"
               aria-label="রাসুলুল্লাহ ﷺ-এর মুজিযার সাব-ক্যাটাগরি নির্বাচন"
-              className="flex flex-wrap items-center gap-2"
+              className="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto pb-0.5"
             >
               {MUJIZA_FILTER_OPTIONS.map((sub) => {
                 const active = activeMujizaSubcategory === sub;
@@ -843,11 +994,11 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                 );
               })}
             </div>
-          ) : activeTimelineEra ? null : (
+          ) : isMohakalTab ? null : (
             <div
               role="tablist"
               aria-label="গল্পের বিভাগ নির্বাচন"
-              className="flex flex-wrap items-center gap-2"
+              className="no-scrollbar flex flex-nowrap items-center gap-2 overflow-x-auto pb-0.5"
             >
               {BOOK_CATEGORIES.map((category) => {
                 const active = activeCategory === category;
@@ -981,7 +1132,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                   </button>
                 )}
             </div>
-          ) : activeTimelineEra && shelfRows.length === 0 ? (
+          ) : isMohakalTab && shelfRows.length === 0 ? (
             <div className="wood-shelf-bay flex flex-col items-center justify-center px-6 py-20 text-center">
               <div className="max-w-md rounded-[8px] border border-[#E5B869]/24 bg-[#1B110A]/90 px-6 py-7 shadow-lg">
                 <BookOpen
@@ -990,7 +1141,6 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                 />
                 {activeEraMeta && (
                   <p className="mt-2.5 text-[11px] font-semibold tracking-wide text-[#E5B869]">
-                    যুগ {toBengaliDigits(activeEraMeta.order)} ·{' '}
                     {activeEraMeta.labelBn}
                   </p>
                 )}
@@ -998,7 +1148,7 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                   এই অধ্যায়ের কাজ চলছে — শীঘ্রই আসছে
                 </p>
                 <p className="mt-1.5 text-xs sm:text-[13px] leading-relaxed text-[#C7B194]">
-                  প্রামাণ্য তথ্যসূত্রসহ এই যুগের চিত্রিত অডিও গ্রন্থ প্রস্তুত
+                  প্রামাণ্য তথ্যসূত্রসহ এই সিজনের চিত্রিত অডিও গ্রন্থ প্রস্তুত
                   হচ্ছে। এই অধ্যায়ে কোন ঘটনাটি আগে শুনতে চান তা আমাদের জানাতে
                   পারেন।
                 </p>
@@ -1024,12 +1174,20 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                       onClick={() => setActiveKnowledgeDomain('সব')}
                       className="rounded-[5px] border border-[#E5B869]/30 bg-[#2A1A10] px-3.5 py-2 text-xs font-medium text-[#E8D5B8] hover:border-[#E5B869] cursor-pointer"
                     >
-                      এই যুগের সব বিষয় দেখুন
+                      এই সিজনের সব বিষয় দেখুন
+                    </button>
+                  ) : activeTimelineEra ? (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTimelineEra(null)}
+                      className="rounded-[5px] border border-[#E5B869]/30 bg-[#2A1A10] px-3.5 py-2 text-xs font-medium text-[#E8D5B8] hover:border-[#E5B869] cursor-pointer"
+                    >
+                      সব সিজন দেখুন
                     </button>
                   ) : (
                     <button
                       type="button"
-                      onClick={() => setActiveTimelineEra(null)}
+                      onClick={() => selectNavTab('home')}
                       className="rounded-[5px] border border-[#E5B869]/30 bg-[#2A1A10] px-3.5 py-2 text-xs font-medium text-[#E8D5B8] hover:border-[#E5B869] cursor-pointer"
                     >
                       সব বই দেখুন
@@ -1428,6 +1586,168 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
   );
 };
 
+/**
+ * Dignified gold-embossed vintage book cover rendered whenever a book lacks a cover URL
+ * or the cover image fails to load, ensuring no book on the shelf ever looks empty/broken.
+ */
+const VintageBookCoverFallback: React.FC<{
+  story: Story;
+  compact?: boolean;
+}> = ({ story, compact = false }) => {
+  const categoryBadge =
+    story.subcategory ||
+    (story.categories[0] ? getCategoryLabel(story.categories[0]) : 'পুঁথিঘর');
+
+  return (
+    <div
+      className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden text-center select-none"
+      style={{
+        background: `radial-gradient(ellipse at 50% 24%, rgba(229,184,105,0.16) 0%, transparent 62%), linear-gradient(155deg, ${story.spineColor || '#4B2818'} 0%, #26160D 52%, #160D08 100%)`,
+      }}
+    >
+      {/* Subtle archival cloth cross-grain */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-20"
+        style={{
+          backgroundImage:
+            'repeating-linear-gradient(135deg, rgba(243,210,139,0.22) 0px, rgba(243,210,139,0.22) 1px, transparent 1px, transparent 6px)',
+        }}
+      />
+
+      {/* Double Gold-Foil Embossed Archival Frame */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute rounded-[2px] border border-[#E5B869]/42 ${
+          compact ? 'inset-1.5' : 'inset-2.5'
+        }`}
+      />
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute rounded-[1px] border border-[#E5B869]/20 ${
+          compact ? 'inset-2.5' : 'inset-3.5'
+        }`}
+      />
+
+      {/* Corner Gold Floret Dots */}
+      {!compact && (
+        <>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-3 left-3 h-1.5 w-1.5 rounded-full bg-[#E5B869]/65"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-3 right-3 h-1.5 w-1.5 rounded-full bg-[#E5B869]/65"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-3 left-3 h-1.5 w-1.5 rounded-full bg-[#E5B869]/65"
+          />
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-3 right-3 h-1.5 w-1.5 rounded-full bg-[#E5B869]/65"
+          />
+        </>
+      )}
+
+      {/* Center Embossed Content */}
+      <div
+        className={`relative z-10 flex w-full flex-col items-center justify-center ${
+          compact ? 'px-2.5 pt-5 pb-6' : 'px-4 pt-6 pb-8'
+        }`}
+      >
+        {/* Subtle Vintage Medallion Motif */}
+        <svg
+          viewBox="0 0 40 20"
+          aria-hidden="true"
+          className={`text-[#E5B869]/75 ${compact ? 'mb-1 h-2.5 w-6' : 'mb-2 h-3.5 w-8'}`}
+        >
+          <path
+            d="M2 10 H13 M27 10 H38 M20 3 L25 10 L20 17 L15 10 Z"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+          />
+          <circle cx="20" cy="10" r="1.8" fill="currentColor" />
+        </svg>
+
+        <p
+          className={`max-w-full truncate font-medium tracking-wide text-[#E5B869]/90 ${
+            compact ? 'text-[8.5px]' : 'text-[10.5px]'
+          }`}
+        >
+          {categoryBadge}
+        </p>
+
+        <h2
+          className={`font-literary mt-1 font-bold leading-snug text-[#F9E4B8] line-clamp-3 ${
+            compact
+              ? 'text-[11.5px] sm:text-[12.5px]'
+              : 'text-[15px] sm:text-[17px]'
+          }`}
+          style={{
+            textShadow: '0 1px 4px rgba(0,0,0,0.65)',
+          }}
+        >
+          {story.title}
+        </h2>
+
+        <span
+          aria-hidden="true"
+          className={`block bg-gradient-to-r from-transparent via-[#E5B869]/60 to-transparent ${
+            compact ? 'my-1.5 h-px w-8' : 'my-2.5 h-px w-14'
+          }`}
+        />
+
+        <p
+          className={`max-w-full truncate text-[#D9C39F] ${
+            compact ? 'text-[8.5px]' : 'text-[11px]'
+          }`}
+        >
+          {story.author}
+        </p>
+      </div>
+    </div>
+  );
+};
+
+const MiniCoverThumb: React.FC<{ story: Story }> = ({ story }) => {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [story.coverImage]);
+
+  const trimmed = story.coverImage?.trim() ?? '';
+  if (trimmed && !failed) {
+    return (
+      <img
+        src={getOptimizedCoverUrl(trimmed, 140)}
+        alt={story.title}
+        draggable={false}
+        referrerPolicy="no-referrer"
+        onLoad={(e) => {
+          if (e.currentTarget.naturalWidth === 0) setFailed(true);
+        }}
+        onError={() => setFailed(true)}
+        className="h-full w-full object-cover block select-none pointer-events-none"
+      />
+    );
+  }
+
+  return (
+    <div
+      className="flex h-full w-full items-center justify-center border border-[#E5B869]/35 p-1 text-center"
+      style={{
+        background: `linear-gradient(155deg, ${story.spineColor || '#4B2818'} 0%, #190F09 100%)`,
+      }}
+    >
+      <BookOpen className="h-3.5 w-3.5 text-[#E5B869]" aria-hidden="true" />
+    </div>
+  );
+};
+
 interface HardcoverShelfBookProps {
   story: Story;
   compact?: boolean;
@@ -1454,6 +1774,14 @@ const HardcoverShelfBook: React.FC<HardcoverShelfBookProps> = ({
   onTogglePin,
 }) => {
   const porboCount = story.totalPorbos ?? story.porbos.length;
+  const [coverFailed, setCoverFailed] = useState(false);
+
+  useEffect(() => {
+    setCoverFailed(false);
+  }, [story.coverImage]);
+
+  const trimmedCoverUrl = story.coverImage?.trim() ?? '';
+  const showCoverImage = Boolean(trimmedCoverUrl) && !coverFailed;
 
   return (
     <div
@@ -1536,15 +1864,28 @@ const HardcoverShelfBook: React.FC<HardcoverShelfBookProps> = ({
           onDragStart={(e) => e.preventDefault()}
           className="relative flex-1 overflow-hidden rounded-tr-[4px] rounded-br-[2px] bg-[#211812] select-none"
         >
-          <WoodcutPlateArt
-            imageUrl={story.coverImage}
-            sceneId={story.coverFallbackScene}
-            alt={story.title}
-            showFrame={false}
-            thumbnailWidth={compact ? 280 : 420}
-            priority={priorityImage}
-            className="h-full w-full"
-          />
+          {showCoverImage ? (
+            <img
+              src={getOptimizedCoverUrl(trimmedCoverUrl, compact ? 280 : 420)}
+              alt={story.title}
+              draggable={false}
+              referrerPolicy="no-referrer"
+              loading={priorityImage ? 'eager' : 'lazy'}
+              decoding="async"
+              onContextMenu={(e) => e.preventDefault()}
+              onDragStart={(e) => e.preventDefault()}
+              onLoad={(e) => {
+                if (e.currentTarget.naturalWidth === 0) {
+                  setCoverFailed(true);
+                }
+              }}
+              onError={() => setCoverFailed(true)}
+              className="h-full w-full object-cover block select-none pointer-events-none"
+              style={{ filter: 'var(--plate-filter)' }}
+            />
+          ) : (
+            <VintageBookCoverFallback story={story} compact={compact} />
+          )}
 
           {/* Subtle Inner Spine Crease & Specular Paper Edge */}
           <div
@@ -1608,34 +1949,44 @@ const HardcoverShelfBook: React.FC<HardcoverShelfBookProps> = ({
             </div>
           </div>
 
-          {/* Lower Cover Scrim: Bengali Book Title, Author & Hover Quick Actions */}
+          {/* Lower Cover Scrim: Title/Author (for artwork covers) + Progress + Hover Quick Actions */}
           <div
-            className={`absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#120C08]/96 via-[#120C08]/82 to-transparent text-[#FAF0DE] ${
-              compact ? 'px-2 pt-8 pb-2' : 'px-3 pt-12 pb-3'
+            className={`absolute inset-x-0 bottom-0 z-20 text-[#FAF0DE] ${
+              showCoverImage
+                ? `bg-gradient-to-t from-[#120C08]/96 via-[#120C08]/82 to-transparent ${
+                    compact ? 'px-2 pt-8 pb-2' : 'px-3 pt-12 pb-3'
+                  }`
+                : `bg-gradient-to-t from-[#120C08]/90 via-[#120C08]/35 to-transparent ${
+                    compact ? 'px-2 pt-4 pb-2' : 'px-3 pt-6 pb-3'
+                  }`
             }`}
           >
-            {compact && story.subcategory ? (
-              <p className="text-[9px] font-medium text-[#E6B866] truncate">
-                {story.subcategory}
-              </p>
-            ) : (
-              <p
-                className={`text-[#E3C89A]/90 truncate ${
-                  compact ? 'text-[9px]' : 'text-[10.5px]'
-                }`}
-              >
-                {story.author}
-              </p>
+            {showCoverImage && (
+              <>
+                {compact && story.subcategory ? (
+                  <p className="text-[9px] font-medium text-[#E6B866] truncate">
+                    {story.subcategory}
+                  </p>
+                ) : (
+                  <p
+                    className={`text-[#E3C89A]/90 truncate ${
+                      compact ? 'text-[9px]' : 'text-[10.5px]'
+                    }`}
+                  >
+                    {story.author}
+                  </p>
+                )}
+                <h2
+                  className={`font-literary mt-0.5 font-bold leading-snug text-[#FAF2E3] line-clamp-2 ${
+                    compact
+                      ? 'text-[11.5px] sm:text-xs'
+                      : 'text-sm sm:text-[15.5px]'
+                  }`}
+                >
+                  {story.title}
+                </h2>
+              </>
             )}
-            <h2
-              className={`font-literary mt-0.5 font-bold leading-snug text-[#FAF2E3] line-clamp-2 ${
-                compact
-                  ? 'text-[11.5px] sm:text-xs'
-                  : 'text-sm sm:text-[15.5px]'
-              }`}
-            >
-              {story.title}
-            </h2>
 
             {/* Reading Progress Hairline if started */}
             {hasProgress && progressPct > 0 && (

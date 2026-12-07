@@ -99,6 +99,7 @@ import {
   getCategoryLabel,
   KNOWLEDGE_DOMAINS,
   MUJIZA_SUBCATEGORIES,
+  normalizeTimelineEraValue,
   SAHABA_SUBCATEGORIES,
   TIMELINE_ERAS,
 } from '../data/storyData';
@@ -569,7 +570,7 @@ export function AdminCreatorStudio({
         ? (book.subcategory ?? '')
         : ''
     );
-    setBookTimelineEra(book.timelineEra ?? '');
+    setBookTimelineEra(normalizeTimelineEraValue(book.timelineEra) ?? '');
     setBookKnowledgeDomain(book.knowledgeDomain ?? '');
     setBookSeriesName(book.seriesName ?? '');
     setBookSourceRefBn(book.sourceRefBn ?? '');
@@ -3761,7 +3762,7 @@ export function AdminCreatorStudio({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs text-[#D8C5A8]">
-                      মহাকালের যুগ (Timeline Era)
+                      মহাকালের সিজন (৮ সিজন)
                     </label>
                     <select
                       value={bookTimelineEra}
@@ -3773,7 +3774,7 @@ export function AdminCreatorStudio({
                       <option value="">নির্ধারিত নয় (স্বয়ংক্রিয়)</option>
                       {TIMELINE_ERAS.map((era) => (
                         <option key={era.id} value={era.id}>
-                          {toBengaliDigits(era.order)}. {era.labelBn}
+                          {era.labelBn}
                         </option>
                       ))}
                     </select>

@@ -108,6 +108,12 @@ import {
 type AppView = 'bookshelf' | 'reader';
 
 const HIDDEN_ADMIN_HASH = '#/manage-puthighor';
+const SAHABA_ROUTE_HASH = '#/sahabider-smritikotha';
+
+interface BookRouteParams {
+  bookId: string;
+  porboId?: string;
+}
 
 function isAdminPath(): boolean {
   if (typeof window === 'undefined') return false;
@@ -115,6 +121,36 @@ function isAdminPath(): boolean {
   return (
     hash === HIDDEN_ADMIN_HASH || hash.startsWith(`${HIDDEN_ADMIN_HASH}/`)
   );
+}
+
+function isSahabaPath(): boolean {
+  if (typeof window === 'undefined') return false;
+  const hash = window.location.hash.trim().toLowerCase();
+  return (
+    hash === SAHABA_ROUTE_HASH || hash.startsWith(`${SAHABA_ROUTE_HASH}/`)
+  );
+}
+
+function parseBookHash(rawHash?: string): BookRouteParams | null {
+  if (typeof window === 'undefined' && rawHash === undefined) return null;
+  const hash = (rawHash ?? window.location.hash).trim();
+  const match = /^#\/book\/([^/?#]+)(?:\/([^/?#]+))?\/?$/i.exec(hash);
+  if (!match) return null;
+  try {
+    const bookId = decodeURIComponent(match[1]).trim();
+    const porboId = match[2] ? decodeURIComponent(match[2]).trim() : undefined;
+    if (!bookId) return null;
+    return { bookId, porboId: porboId || undefined };
+  } catch {
+    return null;
+  }
+}
+
+function buildBookHash(bookId: string, porboId?: string): string {
+  const encodedBook = encodeURIComponent(bookId);
+  return porboId
+    ? `#/book/${encodedBook}/${encodeURIComponent(porboId)}`
+    : `#/book/${encodedBook}`;
 }
 
 const INITIAL_AUDIO_SNAPSHOT: AudioSyncSnapshot = {
@@ -176,6 +212,14 @@ export default function App() {
   const [catalogLoading, setCatalogLoading] = useState<boolean>(
     () => readCachedShelfStories().length === 0
   );
+  const [catalogSettled, setCatalogSettled] = useState<boolean>(false);
+  const [pendingBookRoute, setPendingBookRoute] =
+    useState<BookRouteParams | null>(() =>
+      isAdminPath() ? null : parseBookHash()
+    );
+  const returnShelfHashRef = useRef<string>(
+    isSahabaPath() ? SAHABA_ROUTE_HASH : '#/'
+  );
   const porbosCacheRef = useRef<Map<string, Porbo[]>>(new Map());
   const porbosInFlightRef = useRef<Map<string, Promise<Porbo[]>>>(new Map());
   const openRequestSeqRef = useRef<number>(0);
@@ -190,10 +234,35 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const syncAdminRoute = () => {
+    const syncRouteFromLocation = () => {
       const admin = isAdminPath();
       setIsAdminRoute(admin);
-      if (!admin && viewRef.current === 'reader') {
+      if (admin) {
+        setPendingBookRoute(null);
+        return;
+      }
+
+      const bookRoute = parseBookHash();
+      if (bookRoute) {
+        const sameBook =
+          viewRef.current === 'reader' &&
+          activeStoryRef.current?.id === bookRoute.bookId;
+        const samePorbo =
+          !bookRoute.porboId ||
+          activePorboRef.current?.id === bookRoute.porboId;
+        if (!(sameBook && samePorbo)) {
+          setPendingBookRoute(bookRoute);
+        }
+        return;
+      }
+
+      setPendingBookRoute(null);
+      if (isSahabaPath()) {
+        returnShelfHashRef.current = SAHABA_ROUTE_HASH;
+      } else {
+        returnShelfHashRef.current = '#/';
+      }
+      if (viewRef.current === 'reader') {
         audioRef.current?.pause();
         setView('bookshelf');
       }
@@ -208,12 +277,12 @@ export default function App() {
         openSecretAdminStudio();
       }
     };
-    window.addEventListener('hashchange', syncAdminRoute);
-    window.addEventListener('popstate', syncAdminRoute);
+    window.addEventListener('hashchange', syncRouteFromLocation);
+    window.addEventListener('popstate', syncRouteFromLocation);
     window.addEventListener('keydown', handleSecretShortcut);
     return () => {
-      window.removeEventListener('hashchange', syncAdminRoute);
-      window.removeEventListener('popstate', syncAdminRoute);
+      window.removeEventListener('hashchange', syncRouteFromLocation);
+      window.removeEventListener('popstate', syncRouteFromLocation);
       window.removeEventListener('keydown', handleSecretShortcut);
     };
   }, [openSecretAdminStudio]);
@@ -247,6 +316,7 @@ export default function App() {
         console.warn('[Catalog] Failed to load published books:', err);
       } finally {
         setCatalogLoading(false);
+        setCatalogSettled(true);
       }
     },
     []
@@ -689,6 +759,20 @@ export default function App() {
       setPageIndex(clampedPage);
       setView('reader');
 
+      if (typeof window !== 'undefined' && !isAdminPath()) {
+        const nextHash = buildBookHash(targetStory.id, targetPorbo.id);
+        const currentHash = window.location.hash.trim();
+        if (currentHash !== nextHash) {
+          const alreadyOnThisBook =
+            parseBookHash(currentHash)?.bookId === targetStory.id;
+          if (alreadyOnThisBook || viewRef.current === 'reader') {
+            window.history.replaceState(null, '', nextHash);
+          } else {
+            window.history.pushState(null, '', nextHash);
+          }
+        }
+      }
+
       audioRef.current?.loadPorbo(targetPorbo, initialTime, targetStory.id);
       lastSavedAudioTsRef.current = initialTime;
       persistProgress(targetStory.id, targetPorbo.id, clampedPage, initialTime);
@@ -702,6 +786,83 @@ export default function App() {
     [persistProgress]
   );
 
+  // Auto-open direct shareable links (`#/book/<bookId>` or `#/book/<bookId>/<porboId>`)
+  useEffect(() => {
+    if (!pendingBookRoute || isAdminRoute) return;
+
+    const matchedStory = resolvedStories.find(
+      (s) => s.id === pendingBookRoute.bookId
+    );
+    if (!matchedStory) {
+      if (catalogSettled) {
+        setPendingBookRoute(null);
+        showToast('অনুরোধকৃত বইটি খুঁজে পাওয়া যায়নি');
+        if (typeof window !== 'undefined') {
+          window.history.replaceState(null, '', '#/');
+        }
+      }
+      return;
+    }
+
+    const targetRoute = pendingBookRoute;
+    setPendingBookRoute(null);
+    const reqSeq = ++openRequestSeqRef.current;
+
+    if (!matchedStory.porbosLoaded || matchedStory.porbos.length === 0) {
+      setOpeningStory(matchedStory);
+    }
+
+    void ensureStoryPorbosLoaded(matchedStory)
+      .then((hydratedStory) => {
+        if (openRequestSeqRef.current !== reqSeq) return;
+        setOpeningStory(null);
+        const firstPorbo = hydratedStory.porbos[0];
+        if (!firstPorbo) {
+          showToast('এই বইয়ের পর্বগুলো এখনো যুক্ত করা হয়নি।');
+          return;
+        }
+        const matchedPorbo = targetRoute.porboId
+          ? hydratedStory.porbos.find((p) => p.id === targetRoute.porboId)
+          : null;
+        const saved = allProgress[hydratedStory.id] ?? null;
+        const targetPorboId =
+          matchedPorbo?.id ??
+          (!targetRoute.porboId ? saved?.porboId : undefined) ??
+          firstPorbo.id;
+        const targetPageIndex =
+          !targetRoute.porboId && saved && saved.porboId === targetPorboId
+            ? saved.pageIndex
+            : 0;
+        const targetAudioTime =
+          !targetRoute.porboId && saved && saved.porboId === targetPorboId
+            ? saved.audioTime
+            : undefined;
+
+        openPorboForStory(
+          hydratedStory,
+          targetPorboId,
+          targetPageIndex,
+          targetAudioTime,
+          false
+        );
+      })
+      .catch((err) => {
+        if (openRequestSeqRef.current !== reqSeq) return;
+        console.warn('[Router] Failed to open direct book link:', err);
+        setOpeningStory(null);
+        showToast('বইয়ের পর্ব লোড করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।');
+      });
+  }, [
+    pendingBookRoute,
+    isAdminRoute,
+    resolvedStories,
+    catalogSettled,
+    allProgress,
+    ensureStoryPorbosLoaded,
+    openPorboForStory,
+    showToast,
+  ]);
+
   // Smooth zoom/open transition from 3D wooden bookshelf into the Open-Book Reader
   // Lazy-loads the clicked book's porbos in parallel with the 480ms cover animation!
   const handleOpenStoryFromShelf = useCallback(
@@ -709,6 +870,7 @@ export default function App() {
       targetStory: Story,
       options?: { autoPlay?: boolean; resume?: boolean }
     ) => {
+      returnShelfHashRef.current = isSahabaPath() ? SAHABA_ROUTE_HASH : '#/';
       sfxRef.current?.unlock();
       if (settings.flipSoundEnabled) {
         sfxRef.current?.playPageFlip(0.95);
@@ -878,6 +1040,13 @@ export default function App() {
     setDrawerOpen(false);
     if (snap && activeStory && activePorbo) {
       persistProgress(activeStory.id, activePorbo.id, pageIndex, snap.currentTime);
+    }
+    setPendingBookRoute(null);
+    if (typeof window !== 'undefined' && !isAdminPath()) {
+      const targetHash = returnShelfHashRef.current || '#/';
+      if (window.location.hash !== targetHash) {
+        window.history.pushState(null, '', targetHash);
+      }
     }
     setView('bookshelf');
   }, [

@@ -438,8 +438,8 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                       : 'বাংলা চিত্রিত অডিও বইয়ের তাক'}
               </h1>
 
-              {(streakState.currentStreak > 0 ||
-                streakState.completedPorboKeys.length > 0) && (
+              {streakState.currentStreak > 0 ||
+              streakState.completedPorboKeys.length > 0 ? (
                 <div
                   title={
                     streakState.longestStreak > 0
@@ -475,6 +475,17 @@ export const BookshelfHomeView: React.FC<BookshelfHomeViewProps> = ({
                       </>
                     )}
                   </span>
+                </div>
+              ) : (
+                <div
+                  title="প্রতিদিন অন্তত ১ মিনিট গল্প শুনলে বা ১টি পর্ব সম্পন্ন করলে আপনার ধারাবাহিকতা যুক্ত হবে"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#E5B869]/25 bg-[#26170E]/85 px-3 py-1 text-[11.5px] font-medium text-[#E8CFA1] shadow-sm"
+                >
+                  <Sparkles
+                    className="h-3.5 w-3.5 shrink-0 text-[#E6B866]"
+                    aria-hidden="true"
+                  />
+                  <span>আজ ১টি গল্প শুনে আপনার ধারাবাহিকতা শুরু করুন</span>
                 </div>
               )}
             </div>

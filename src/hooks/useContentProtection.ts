@@ -106,22 +106,40 @@ export function useContentProtection({
     document.addEventListener('dragstart', handleDragStart, true);
     window.addEventListener('keydown', handleKeyDown, true);
 
-    // Docked DevTools size heuristic (only on standalone desktop windows to prevent iframe/mobile false positives)
+    // Docked DevTools size heuristic:
+    // Record initial baseline outer-vs-inner deltas on mount so browser sidebars
+    // (Edge/Opera/Chrome side panels) and embedded/non-Chrome chrome never false-positive.
+    const isMobileOrInAppWebView = /FBAN|FBAV|Instagram|WhatsApp|wv|Mobile/i.test(
+      typeof navigator !== 'undefined' ? navigator.userAgent || '' : ''
+    );
+    const baseWidthDelta = Math.max(0, window.outerWidth - window.innerWidth);
+    const baseHeightDelta = Math.max(0, window.outerHeight - window.innerHeight);
+
     let lastOpen = false;
     const checkDevTools = () => {
       try {
         if (window.self !== window.top) return;
+        if (isMobileOrInAppWebView) return;
         const isTouchMobile =
           window.matchMedia?.('(pointer: coarse)')?.matches &&
           window.innerWidth < 900;
         if (isTouchMobile) return;
 
-        const widthGap = window.outerWidth - window.innerWidth;
-        const heightGap = window.outerHeight - window.innerHeight;
+        const currentWidthDelta = Math.max(
+          0,
+          window.outerWidth - window.innerWidth
+        );
+        const currentHeightDelta = Math.max(
+          0,
+          window.outerHeight - window.innerHeight
+        );
+        const widthIncrease = currentWidthDelta - baseWidthDelta;
+        const heightIncrease = currentHeightDelta - baseHeightDelta;
+
         const looksOpen =
           window.outerWidth > 400 &&
           window.outerHeight > 400 &&
-          (widthGap > 210 || heightGap > 210);
+          (widthIncrease > 160 || heightIncrease > 160);
 
         if (looksOpen !== lastOpen) {
           lastOpen = looksOpen;

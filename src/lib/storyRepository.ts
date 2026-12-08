@@ -23,6 +23,8 @@ import {
   type PorboDeeVoxSettings,
   type PorboQuizQuestion,
   type SahabaSubcategory,
+  type SegmentCitation,
+  type SegmentCitationType,
   type SentenceTiming,
   type Story,
   type StoryCategory,
@@ -254,7 +256,67 @@ interface RawFirestorePage {
   segments?: Partial<AudioSegment>[];
 }
 
-function normalizePages(rawPages: unknown, porboId: string): BookPage[] {
+const VALID_CITATION_TYPES = new Set<SegmentCitationType>([
+  'quran',
+  'hadith',
+  'tafsir',
+  'history',
+]);
+
+export function normalizeSegmentCitations(
+  raw: unknown,
+  fallbackPrefix: string
+): SegmentCitation[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const cleaned: SegmentCitation[] = [];
+  for (let i = 0; i < raw.length && cleaned.length < 8; i += 1) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const referenceBn =
+      typeof rec.referenceBn === 'string'
+        ? clampString(rec.referenceBn, 240)
+        : '';
+    const explanationBn =
+      typeof rec.explanationBn === 'string'
+        ? clampString(rec.explanationBn, 1500)
+        : '';
+    if (!referenceBn && !explanationBn) continue;
+
+    const rawType = typeof rec.type === 'string' ? rec.type.trim() : '';
+    const type: SegmentCitationType = VALID_CITATION_TYPES.has(
+      rawType as SegmentCitationType
+    )
+      ? (rawType as SegmentCitationType)
+      : 'history';
+
+    const id =
+      typeof rec.id === 'string' && clampString(rec.id, 64)
+        ? clampString(rec.id, 64)
+        : `${fallbackPrefix}-c${cleaned.length + 1}`;
+
+    const rawMarker =
+      typeof rec.markerBn === 'string' ? clampString(rec.markerBn, 16) : '';
+    const markerBn = rawMarker || toBengaliDigits(cleaned.length + 1);
+
+    const arabicText =
+      typeof rec.arabicText === 'string'
+        ? clampString(rec.arabicText, 1200)
+        : '';
+
+    cleaned.push({
+      id,
+      markerBn,
+      type,
+      referenceBn: referenceBn || 'সূত্র',
+      ...(arabicText ? { arabicText } : {}),
+      explanationBn,
+    });
+  }
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+export function normalizePages(rawPages: unknown, porboId: string): BookPage[] {
   if (!Array.isArray(rawPages) || rawPages.length === 0) {
     return [
       {
@@ -311,10 +373,15 @@ function normalizePages(rawPages: unknown, porboId: string): BookPage[] {
               rawSpeaker === 'secondary'
                 ? rawSpeaker
                 : undefined;
+            const segId =
+              clampString(seg?.id, 64) ||
+              `${porboId}-p${idx + 1}-s${sIdx + 1}`;
+            const citations = normalizeSegmentCitations(
+              seg?.citations,
+              segId
+            );
             return {
-              id:
-                clampString(seg?.id, 64) ||
-                `${porboId}-p${idx + 1}-s${sIdx + 1}`,
+              id: segId,
               text: clampString(seg?.text, 1200) || '...',
               startTime:
                 typeof seg?.startTime === 'number' &&
@@ -327,6 +394,7 @@ function normalizePages(rawPages: unknown, porboId: string): BookPage[] {
                   : 3,
               mood: seg?.mood ?? 'narration',
               ...(validSpeaker ? { speakerVoice: validSpeaker } : {}),
+              ...(citations ? { citations } : {}),
             };
           })
         : [
@@ -382,6 +450,18 @@ function serializePagesForFirestore(pages: BookPage[], porboId: string) {
         endTime: Number(Math.max(0.2, seg.endTime).toFixed(2)),
         mood: seg.mood ?? 'narration',
         ...(seg.speakerVoice ? { speakerVoice: seg.speakerVoice } : {}),
+        ...(seg.citations && seg.citations.length > 0
+          ? {
+              citations: seg.citations.map((c) => ({
+                id: c.id,
+                markerBn: c.markerBn,
+                type: c.type,
+                referenceBn: c.referenceBn,
+                ...(c.arabicText ? { arabicText: c.arabicText } : {}),
+                explanationBn: c.explanationBn,
+              })),
+            }
+          : {}),
       })),
     };
   });

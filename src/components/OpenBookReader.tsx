@@ -2,9 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
   Bookmark,
+  BookMarked,
   BookOpen,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   MapPin,
   Maximize2,
   RotateCcw,
@@ -16,11 +19,13 @@ import type {
   GlossaryTerm,
   Porbo,
   ReaderTheme,
+  SegmentCitation,
   Story,
 } from '../types/story';
 import { toBengaliDigits } from '../utils/bengali';
 import { WoodcutPlateArt } from './WoodcutPlateArt';
 import { InteractiveProse } from './InteractiveProse';
+import { DALIL_TYPE_META, DalilPopover } from './DalilPopover';
 
 interface OpenBookReaderProps {
   story: Story;
@@ -169,11 +174,18 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
     }
   }, [activeSegmentId, pageIndex]);
 
-  // Reset right-page scroll position to top when changing pages
+  const [activeCitation, setActiveCitation] = useState<SegmentCitation | null>(
+    null
+  );
+  const [pageDalilExpanded, setPageDalilExpanded] = useState<boolean>(false);
+
+  // Reset right-page scroll position and collapsible footnote drawer when changing pages
   useEffect(() => {
     if (rightPageScrollRef.current) {
       rightPageScrollRef.current.scrollTop = 0;
     }
+    setPageDalilExpanded(false);
+    setActiveCitation(null);
   }, [porbo.id, pageIndex]);
 
   // Live corner-drag / swipe preview state
@@ -340,6 +352,106 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
     flipState?.direction === 'prev' ? flipState.fromPage : currentPage;
 
   const hasJourneyStrip = journeyStops.length > 0;
+
+  const displayedRightPageCitations = useMemo<SegmentCitation[]>(() => {
+    const list: SegmentCitation[] = [];
+    for (const seg of displayedRightPage.segments) {
+      if (seg.citations && seg.citations.length > 0) {
+        list.push(...seg.citations);
+      }
+    }
+    return list;
+  }, [displayedRightPage]);
+
+  const currentPageCitations = useMemo<SegmentCitation[]>(() => {
+    const list: SegmentCitation[] = [];
+    for (const seg of currentPage.segments) {
+      if (seg.citations && seg.citations.length > 0) {
+        list.push(...seg.citations);
+      }
+    }
+    return list;
+  }, [currentPage]);
+
+  const handleOpenCitation = useCallback((citation: SegmentCitation) => {
+    setActiveCitation(citation);
+  }, []);
+
+  const renderPageDalilSection = (citations: SegmentCitation[]) => {
+    if (citations.length === 0) return null;
+    return (
+      <div className="mt-4 border-t border-[var(--desk-border)] pt-3">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setPageDalilExpanded((prev) => !prev);
+          }}
+          aria-expanded={pageDalilExpanded}
+          className="inline-flex w-full items-center justify-between gap-2 rounded-[4px] border border-[var(--dalil-border)]/75 bg-[var(--dalil-bg)] px-3 py-1.5 text-left text-[11.5px] font-medium text-[var(--dalil-ink)] hover:bg-[var(--dalil-hover-bg)] transition-colors cursor-pointer"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <BookMarked className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              এই পৃষ্ঠার দলিলসমূহ ({toBengaliDigits(citations.length)})
+            </span>
+          </span>
+          {pageDalilExpanded ? (
+            <ChevronUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          ) : (
+            <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          )}
+        </button>
+
+        {pageDalilExpanded && (
+          <div className="mt-2 space-y-2 rounded-[4px] border border-[var(--desk-border)] bg-[var(--paper-alt)]/85 p-2.5">
+            {citations.map((c) => {
+              const meta = DALIL_TYPE_META[c.type] ?? DALIL_TYPE_META.history;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setActiveCitation(c);
+                  }}
+                  className="block w-full rounded-[4px] border border-[var(--desk-border)]/70 bg-[var(--paper-bg)]/90 px-3 py-2 text-left hover:border-[var(--dalil-border)] transition-colors cursor-pointer"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-flex items-center rounded-[3px] border border-[var(--dalil-border)] bg-[var(--dalil-bg)] px-1 py-0.5 text-[10px] font-semibold leading-none text-[var(--dalil-ink)]">
+                      [{c.markerBn}]
+                    </span>
+                    <span className="text-[10px] font-medium text-[var(--ink-muted)]">
+                      {meta.labelBn}
+                    </span>
+                  </div>
+                  <p className="font-literary mt-1 text-xs font-semibold text-[var(--ink-primary)]">
+                    {c.referenceBn}
+                  </p>
+                  {c.arabicText && (
+                    <p
+                      dir="rtl"
+                      lang="ar"
+                      className="mt-1 text-right text-sm leading-[1.9] text-[var(--ink-primary)] line-clamp-2"
+                      style={{
+                        fontFamily:
+                          '"Amiri", "Scheherazade New", "Traditional Arabic", "Noto Naskh Arabic", Georgia, serif',
+                      }}
+                    >
+                      {c.arabicText}
+                    </p>
+                  )}
+                  <p className="mt-1 text-[11.5px] leading-relaxed text-[var(--ink-secondary)] line-clamp-3">
+                    {c.explanationBn}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="relative mx-auto flex w-full max-w-[1060px] flex-col items-center px-3 sm:px-5">
@@ -667,7 +779,11 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                       glossary={story.glossary}
                       onSeekSegment={onSeekSegment}
                       onSelectGlossary={onSelectGlossary}
+                      onSelectCitation={handleOpenCitation}
                     />
+
+                    {/* Collapsible Page Dalil / Footnotes Drawer (only when page has citations) */}
+                    {renderPageDalilSection(displayedRightPageCitations)}
 
                     {/* End-of-Porbo Archival Transition Card */}
                     {displayedRightPage.pageNumber === totalPages && (
@@ -997,7 +1113,11 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                 glossary={story.glossary}
                 onSeekSegment={onSeekSegment}
                 onSelectGlossary={onSelectGlossary}
+                onSelectCitation={handleOpenCitation}
               />
+
+              {/* Collapsible Page Dalil / Footnotes Drawer (Mobile) */}
+              {renderPageDalilSection(currentPageCitations)}
 
               {/* End of Porbo Card (Mobile) */}
               {isLastPage && (
@@ -1136,6 +1256,13 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
           </p>
         </div>
       )}
+      {/* Archival Dalil / Footnote Modal (Desktop) & Bottom Sheet (Mobile) */}
+      <DalilPopover
+        citation={activeCitation}
+        pageCitations={currentPageCitations}
+        onSelectCitation={setActiveCitation}
+        onClose={() => setActiveCitation(null)}
+      />
     </div>
   );
 };

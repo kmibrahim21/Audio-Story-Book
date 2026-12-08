@@ -37,6 +37,12 @@ import {
   fetchPublishedPorbosForBook,
   readCachedShelfStories,
 } from './lib/storyRepository';
+import {
+  trackBookOpened,
+  trackPorboAudioStarted,
+  trackPorboCompleted,
+  trackPorboViewed,
+} from './lib/analytics';
 import type {
   BookPage,
   BookmarkItem,
@@ -256,6 +262,14 @@ export default function App() {
   const porbosCacheRef = useRef<Map<string, Porbo[]>>(new Map());
   const porbosInFlightRef = useRef<Map<string, Promise<Porbo[]>>>(new Map());
   const openRequestSeqRef = useRef<number>(0);
+  const trackedCompletedPorbosRef = useRef<Set<string>>(new Set());
+
+  const reportPorboCompleted = useCallback((story: Story, porbo: Porbo) => {
+    const key = `${story.id}::${porbo.id}`;
+    if (trackedCompletedPorbosRef.current.has(key)) return;
+    trackedCompletedPorbosRef.current.add(key);
+    trackPorboCompleted(story.title, porbo.number, porbo.title);
+  }, []);
 
   const openSecretAdminStudio = useCallback(() => {
     if (typeof window !== 'undefined') {
@@ -682,6 +696,7 @@ export default function App() {
             curPorbo.id
           );
           markPorboCompletedInStreak(curStory.id, curPorbo.id);
+          reportPorboCompleted(curStory, curPorbo);
         }
         if (info?.stoppedBySleepTimer || bedtimeDimModeRef.current) {
           setAutoAdvanceSeconds(null);
@@ -742,7 +757,12 @@ export default function App() {
         window.clearTimeout(transitionTimerRef.current);
       }
     };
-  }, [persistProgress, markPorboCompletedInStreak, showToast]);
+  }, [
+    persistProgress,
+    markPorboCompletedInStreak,
+    reportPorboCompleted,
+    showToast,
+  ]);
 
   // Keep audio settings synchronized
   useEffect(() => {
@@ -805,8 +825,20 @@ export default function App() {
       audioRef.current?.loadPorbo(targetPorbo, initialTime, targetStory.id);
       lastSavedAudioTsRef.current = initialTime;
       persistProgress(targetStory.id, targetPorbo.id, clampedPage, initialTime);
+      trackPorboViewed(
+        targetStory.title,
+        targetStory.id,
+        targetPorbo.number,
+        targetPorbo.title,
+        targetPorbo.id
+      );
 
       if (autoPlay) {
+        trackPorboAudioStarted(
+          targetStory.title,
+          targetPorbo.number,
+          targetPorbo.title
+        );
         window.setTimeout(() => {
           audioRef.current?.play();
         }, 140);
@@ -867,6 +899,7 @@ export default function App() {
             ? saved.audioTime
             : undefined;
 
+        trackBookOpened(hydratedStory.title, hydratedStory.id);
         openPorboForStory(
           hydratedStory,
           targetPorboId,
@@ -900,6 +933,7 @@ export default function App() {
       options?: { autoPlay?: boolean; resume?: boolean }
     ) => {
       returnShelfHashRef.current = getCurrentShelfReturnHash();
+      trackBookOpened(targetStory.title, targetStory.id);
       sfxRef.current?.unlock();
       if (settings.flipSoundEnabled) {
         sfxRef.current?.playPageFlip(0.95);
@@ -1119,12 +1153,37 @@ export default function App() {
     ]
   );
 
-  const handleSeekSegment = useCallback((segmentId: string) => {
+  const handleTogglePlay = useCallback(() => {
     sfxRef.current?.unlock();
     setAutoAdvanceSeconds(null);
-    setGlossarySelection(null);
-    audioRef.current?.seekToSegment(segmentId, true);
-  }, []);
+    const wasPlaying = audioRef.current?.getSnapshot().isPlaying ?? false;
+    if (!wasPlaying && activeStory && activePorbo) {
+      trackPorboAudioStarted(
+        activeStory.title,
+        activePorbo.number,
+        activePorbo.title
+      );
+    }
+    audioRef.current?.togglePlay();
+  }, [activeStory, activePorbo]);
+
+  const handleSeekSegment = useCallback(
+    (segmentId: string) => {
+      sfxRef.current?.unlock();
+      setAutoAdvanceSeconds(null);
+      setGlossarySelection(null);
+      const wasPlaying = audioRef.current?.getSnapshot().isPlaying ?? false;
+      if (!wasPlaying && activeStory && activePorbo) {
+        trackPorboAudioStarted(
+          activeStory.title,
+          activePorbo.number,
+          activePorbo.title
+        );
+      }
+      audioRef.current?.seekToSegment(segmentId, true);
+    },
+    [activeStory, activePorbo]
+  );
 
   const handleScrubAudio = useCallback(
     (timeSec: number) => {
@@ -1239,8 +1298,15 @@ export default function App() {
       activePorbo.id
     );
     markPorboCompletedInStreak(activeStory.id, activePorbo.id);
+    reportPorboCompleted(activeStory, activePorbo);
     setCompletionModalOpen(true);
-  }, [activeStory, activePorbo, persistProgress, markPorboCompletedInStreak]);
+  }, [
+    activeStory,
+    activePorbo,
+    persistProgress,
+    markPorboCompletedInStreak,
+    reportPorboCompleted,
+  ]);
 
   const handleNextPorboClick = useCallback(
     (autoPlayNext = false) => {
@@ -1254,6 +1320,7 @@ export default function App() {
         activePorbo.id
       );
       markPorboCompletedInStreak(activeStory.id, activePorbo.id);
+      reportPorboCompleted(activeStory, activePorbo);
       openPorboForStory(activeStory, nextPorbo.id, 0, 0, autoPlayNext);
       showToast(`পর্ব ${toBengaliDigits(nextPorbo.number)}: ${nextPorbo.title}`);
     },
@@ -1263,6 +1330,7 @@ export default function App() {
       activePorbo,
       persistProgress,
       markPorboCompletedInStreak,
+      reportPorboCompleted,
       openPorboForStory,
       showToast,
     ]
@@ -1558,11 +1626,7 @@ export default function App() {
                 audioState={audioState}
                 settings={settings}
                 bedtimeDimMode={bedtimeDimMode}
-                onTogglePlay={() => {
-                  sfxRef.current?.unlock();
-                  setAutoAdvanceSeconds(null);
-                  audioRef.current?.togglePlay();
-                }}
+                onTogglePlay={handleTogglePlay}
                 onSkip={handleSkipAudio}
                 onSeek={handleScrubAudio}
                 onChangeRate={(rate) => updateSettings({ playbackRate: rate })}
@@ -1611,11 +1675,7 @@ export default function App() {
                 {/* Calm Large Play / Pause Control */}
                 <button
                   type="button"
-                  onClick={() => {
-                    sfxRef.current?.unlock();
-                    setAutoAdvanceSeconds(null);
-                    audioRef.current?.togglePlay();
-                  }}
+                  onClick={handleTogglePlay}
                   aria-label={audioState.isPlaying ? 'বিরতি দিন' : 'শুনুন'}
                   className="mt-8 inline-flex h-20 w-20 items-center justify-center rounded-full border border-[#d9a74a]/45 bg-[#1e1812] text-[#e5be70] shadow-[0_0_40px_rgba(217,167,74,0.16)] hover:border-[#d9a74a]/80 hover:bg-[#292017] transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#d9a74a]"
                 >

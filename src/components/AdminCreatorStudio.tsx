@@ -21,6 +21,7 @@ import {
   Edit3,
   ExternalLink,
   FileAudio,
+  FileJson,
   FileText,
   Globe,
   HardDrive,
@@ -46,6 +47,11 @@ import {
 } from 'lucide-react';
 import { AdminStoryRequestsTab } from './AdminStoryRequestsTab';
 import { SuperAdminProfileTab } from './SuperAdminProfileTab';
+import {
+  AdminJsonImportModal,
+  AdminPageCitationsPanel,
+  type ImportedPorboJsonPayload,
+} from './AdminDalilTools';
 import {
   CLOUD_NAME,
   UPLOAD_PRESET,
@@ -109,6 +115,7 @@ import {
   type BookPage,
   type KnowledgeDomain,
   type PorboQuizQuestion,
+  type SegmentCitation,
   type StoryCategory,
   type StorySubcategory,
   type TimelineEraId,
@@ -349,6 +356,13 @@ export function AdminCreatorStudio({
   const [builderPageImages, setBuilderPageImages] = useState<
     Record<number, string>
   >({});
+  const [builderSegmentCitations, setBuilderSegmentCitations] = useState<
+    Record<string, SegmentCitation[]>
+  >({});
+  const [builderStructuredPages, setBuilderStructuredPages] = useState<
+    BookPage[] | null
+  >(null);
+  const [jsonImportOpen, setJsonImportOpen] = useState<boolean>(false);
   const [builderPageUploading, setBuilderPageUploading] = useState<
     number | null
   >(null);
@@ -472,28 +486,68 @@ export function AdminCreatorStudio({
 
   // Live page preview in Text Builder
   const builderPreviewPages = useMemo<BookPage[]>(() => {
-    const base = splitBengaliTextIntoPages(
-      builderRawText,
-      builderPorboNumber,
-      4
-    );
+    const base =
+      builderStructuredPages ??
+      splitBengaliTextIntoPages(builderRawText, builderPorboNumber, 4);
     return base.map((pg, idx) => {
       const customImg = builderPageImages[idx];
-      if (!customImg) return pg;
+      const nextSegments = pg.segments.map((seg, sIdx) => {
+        const key = `${idx}:${sIdx}`;
+        const rawList = builderSegmentCitations[key];
+        if (!rawList) {
+          if (seg.citations) {
+            const { citations: _drop, ...rest } = seg;
+            return rest;
+          }
+          return seg;
+        }
+        const validCitations = rawList
+          .filter(
+            (c) =>
+              c.referenceBn.trim().length > 0 ||
+              c.explanationBn.trim().length > 0
+          )
+          .map((c, cIdx) => ({
+            ...c,
+            markerBn: c.markerBn.trim() || toBengaliDigits(cIdx + 1),
+            referenceBn: c.referenceBn.trim() || 'সূত্র',
+            explanationBn: c.explanationBn.trim(),
+            ...(c.arabicText?.trim()
+              ? { arabicText: c.arabicText.trim() }
+              : { arabicText: undefined }),
+          }));
+        if (validCitations.length === 0) {
+          const { citations: _drop, ...rest } = seg;
+          return rest;
+        }
+        return {
+          ...seg,
+          citations: validCitations,
+        };
+      });
       return {
         ...pg,
-        illustration: {
-          ...pg.illustration,
-          imageUrl: customImg,
-        },
+        illustration: customImg
+          ? {
+              ...pg.illustration,
+              imageUrl: customImg,
+            }
+          : pg.illustration,
+        segments: nextSegments,
       };
     });
-  }, [builderRawText, builderPorboNumber, builderPageImages]);
+  }, [
+    builderStructuredPages,
+    builderRawText,
+    builderPorboNumber,
+    builderPageImages,
+    builderSegmentCitations,
+  ]);
 
   const builderChunkCount = useMemo(() => {
-    if (!builderRawText.trim()) return 0;
+    if (builderPreviewPages.length === 0) return 0;
     return buildDeeVoxChunksFromPages(builderPreviewPages, 760).length;
-  }, [builderRawText, builderPreviewPages]);
+  }, [builderPreviewPages]);
 
   const isAnyAudioJobRunning =
     batchRunning ||
@@ -1344,6 +1398,8 @@ export function AdminCreatorStudio({
     setBuilderReflectionOpen(false);
     setBuilderHadInitialReflection({ takeaway: false, quiz: false });
     setBuilderPageImages({});
+    setBuilderSegmentCitations({});
+    setBuilderStructuredPages(null);
     setBuilderManualFile(null);
     setBuilderExistingAudioUrl('');
     setBuilderExistingDuration(0);
@@ -1376,17 +1432,89 @@ export function AdminCreatorStudio({
       quiz: initialQuiz.length > 0,
     });
     const imgMap: Record<number, string> = {};
+    const citMap: Record<string, SegmentCitation[]> = {};
     porbo.pages.forEach((pg, idx) => {
       if (pg.illustration.imageUrl) {
         imgMap[idx] = pg.illustration.imageUrl;
       }
+      pg.segments.forEach((seg, sIdx) => {
+        if (seg.citations && seg.citations.length > 0) {
+          citMap[`${idx}:${sIdx}`] = seg.citations.map((c) => ({ ...c }));
+        }
+      });
     });
     setBuilderPageImages(imgMap);
+    setBuilderSegmentCitations(citMap);
+    setBuilderStructuredPages(porbo.pages);
     setBuilderManualFile(null);
     setBuilderExistingAudioUrl(porbo.audioUrl || '');
     setBuilderExistingDuration(porbo.audioDuration || 0);
     setBuilderAutoRecord(!porbo.audioUrl);
     setActiveTab('text-builder');
+  };
+
+  const handleChangeSegmentCitations = useCallback(
+    (pageIdx: number, segIdx: number, next: SegmentCitation[]) => {
+      const key = `${pageIdx}:${segIdx}`;
+      setBuilderSegmentCitations((prev) => {
+        if (next.length === 0) {
+          const copy = { ...prev };
+          delete copy[key];
+          return copy;
+        }
+        return { ...prev, [key]: next };
+      });
+    },
+    []
+  );
+
+  const handleImportPorboJson = (payload: ImportedPorboJsonPayload) => {
+    if (payload.porboNumber) {
+      setBuilderPorboNumber(payload.porboNumber);
+    }
+    if (payload.title) {
+      setBuilderPorboTitle(payload.title);
+    }
+    if (payload.subtitle !== undefined) {
+      setBuilderPorboSubtitle(payload.subtitle);
+    }
+    if (payload.summary !== undefined) {
+      setBuilderPorboSummary(payload.summary);
+    }
+    if (payload.takeawayBn !== undefined) {
+      setBuilderTakeawayBn(payload.takeawayBn);
+      if (payload.takeawayBn.trim()) setBuilderReflectionOpen(true);
+    }
+    if (payload.quiz && payload.quiz.length > 0) {
+      setBuilderQuiz(payload.quiz);
+      setBuilderReflectionOpen(true);
+    }
+
+    const rawText = payload.pages
+      .map((pg) => pg.segments.map((s) => s.text.trim()).filter(Boolean).join(' '))
+      .filter(Boolean)
+      .join('\n\n---\n\n');
+    setBuilderRawText(rawText);
+    setBuilderStructuredPages(payload.pages);
+
+    const imgMap: Record<number, string> = {};
+    const citMap: Record<string, SegmentCitation[]> = {};
+    payload.pages.forEach((pg, pIdx) => {
+      if (pg.illustration.imageUrl) {
+        imgMap[pIdx] = pg.illustration.imageUrl;
+      }
+      pg.segments.forEach((seg, sIdx) => {
+        if (seg.citations && seg.citations.length > 0) {
+          citMap[`${pIdx}:${sIdx}`] = seg.citations.map((c) => ({ ...c }));
+        }
+      });
+    });
+    setBuilderPageImages(imgMap);
+    setBuilderSegmentCitations(citMap);
+    setBanner({
+      type: 'success',
+      text: `JSON ইম্পোর্ট সম্পন্ন! মোট ${toBengaliDigits(payload.pages.length)}টি পৃষ্ঠা ও ${toBengaliDigits(payload.citationsCount)}টি দলিল পিন লোড হয়েছে।`,
+    });
   };
 
   const handleAddBuilderQuizQuestion = () => {
@@ -2695,6 +2823,16 @@ export function AdminCreatorStudio({
                           (acc, pg) => acc + pg.segments.length,
                           0
                         );
+                        const totalCitations = porbo.pages.reduce(
+                          (acc, pg) =>
+                            acc +
+                            pg.segments.reduce(
+                              (sAcc, seg) =>
+                                sAcc + (seg.citations?.length ?? 0),
+                              0
+                            ),
+                          0
+                        );
                         const uploadState = porboUploadProgress[porbo.id];
                         const isRecordingThis = recordingPorboId === porbo.id;
                         const isDragOver = dragOverPorboId === porbo.id;
@@ -2768,6 +2906,9 @@ export function AdminCreatorStudio({
                                 <p className="mt-1 text-[11px] text-[#B8A286]">
                                   {toBengaliDigits(porbo.pages.length)}টি পৃষ্ঠা
                                   • {toBengaliDigits(totalSentences)}টি বাক্য
+                                  {totalCitations > 0
+                                    ? ` • ${toBengaliDigits(totalCitations)}টি দলিল`
+                                    : ''}
                                 </p>
                               </div>
 
@@ -3019,15 +3160,25 @@ export function AdminCreatorStudio({
                     বাংলা গল্প পেস্ট করুন — স্বয়ংক্রিয়ভাবে পৃষ্ঠায় ভাগ হয়ে DeeVox দিয়ে অডিও তৈরি ও পাবলিশ হবে।
                   </p>
                 </div>
-                {builderEditingPorboId && (
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => openTextBuilderForNewPorbo()}
-                    className="rounded-[4px] border border-[#E5B869]/30 px-2.5 py-1 text-xs text-[#E5B869] hover:bg-[#2C1C12] cursor-pointer"
+                    onClick={() => setJsonImportOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-[4px] border border-[#E5B869]/35 bg-[#2A1B12] px-2.5 py-1 text-xs font-medium text-[#F5CC7B] hover:border-[#E5B869] hover:bg-[#342114] cursor-pointer"
                   >
-                    + নতুন পর্ব ফর্ম
+                    <FileJson className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>JSON ইম্পোর্ট</span>
                   </button>
-                )}
+                  {builderEditingPorboId && (
+                    <button
+                      type="button"
+                      onClick={() => openTextBuilderForNewPorbo()}
+                      className="rounded-[4px] border border-[#E5B869]/30 px-2.5 py-1 text-xs text-[#E5B869] hover:bg-[#2C1C12] cursor-pointer"
+                    >
+                      + নতুন পর্ব ফর্ম
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -3123,7 +3274,10 @@ export function AdminCreatorStudio({
                 <textarea
                   rows={10}
                   value={builderRawText}
-                  onChange={(e) => setBuilderRawText(e.target.value)}
+                  onChange={(e) => {
+                    setBuilderStructuredPages(null);
+                    setBuilderRawText(e.target.value);
+                  }}
                   placeholder="এখানে পুরো পর্বের বাংলা গল্প পেস্ট করুন বা লিখুন। দাঁড়ি (।), প্রশ্নবোধক (?) ও বিস্ময়সূচক (!) চিহ্ন অনুযায়ী বাক্যগুলো স্বয়ংক্রিয়ভাবে সিঙ্ক হবে..."
                   className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] p-3 text-sm leading-relaxed text-[#FAF0DE] placeholder:text-[#7D6852] focus:border-[#E5B869] focus:outline-none"
                 />
@@ -3578,6 +3732,13 @@ export function AdminCreatorStudio({
                       <p className="text-xs leading-relaxed text-[#E7D8C3] line-clamp-4">
                         {pg.segments.map((s) => s.text).join(' ')}
                       </p>
+
+                      <AdminPageCitationsPanel
+                        page={pg}
+                        pageIdx={idx}
+                        citationsMap={builderSegmentCitations}
+                        onChangeSegmentCitations={handleChangeSegmentCitations}
+                      />
                     </div>
                   ))}
                 </div>
@@ -4003,6 +4164,13 @@ export function AdminCreatorStudio({
           </div>
         </div>
       )}
+
+      <AdminJsonImportModal
+        isOpen={jsonImportOpen}
+        defaultPorboNumber={builderPorboNumber}
+        onClose={() => setJsonImportOpen(false)}
+        onImport={handleImportPorboJson}
+      />
     </div>
   );
 }

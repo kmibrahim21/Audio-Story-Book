@@ -94,6 +94,21 @@ export type SegmentMood =
 
 export type SegmentSpeakerVoice = 'narrator' | 'female' | 'secondary';
 
+export type SegmentCitationType = 'quran' | 'hadith' | 'tafsir' | 'history';
+
+export interface SegmentCitation {
+  id: string;
+  /** Bengali numeral marker displayed as pin, e.g. "১", "২" */
+  markerBn: string;
+  type: SegmentCitationType;
+  /** Short source title, e.g. "সূরা আম্বিয়া, আয়াত ৩০" or "সহীহ বুখারী, হাদিস ৩১৯১" */
+  referenceBn: string;
+  /** Optional Arabic ayah/hadith snippet */
+  arabicText?: string;
+  /** Simple, easy-to-understand Bengali translation or explanation (2–3 sentences) */
+  explanationBn: string;
+}
+
 export interface AudioSegment {
   id: string;
   text: string;
@@ -103,6 +118,8 @@ export interface AudioSegment {
   mood?: SegmentMood;
   /** Optional per-segment voice role for multi-voice radio-drama narration */
   speakerVoice?: SegmentSpeakerVoice;
+  /** Optional authentic Dalil / footnote references pinned to this sentence */
+  citations?: SegmentCitation[];
 }
 
 export interface BookIllustration {

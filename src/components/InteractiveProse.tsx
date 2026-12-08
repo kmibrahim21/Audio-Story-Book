@@ -1,5 +1,9 @@
 import React, { useMemo } from 'react';
-import type { AudioSegment, GlossaryTerm } from '../types/story';
+import type {
+  AudioSegment,
+  GlossaryTerm,
+  SegmentCitation,
+} from '../types/story';
 import { extractBengaliDropCap } from '../utils/bengali';
 
 interface InteractiveProseProps {
@@ -12,6 +16,7 @@ interface InteractiveProseProps {
   glossary: Record<string, GlossaryTerm>;
   onSeekSegment: (segmentId: string) => void;
   onSelectGlossary: (term: GlossaryTerm, rect: DOMRect) => void;
+  onSelectCitation?: (citation: SegmentCitation) => void;
 }
 
 const FONT_SIZE_CLASSES = [
@@ -49,6 +54,7 @@ export const InteractiveProse: React.FC<InteractiveProseProps> = ({
   glossary,
   onSeekSegment,
   onSelectGlossary,
+  onSelectCitation,
 }) => {
   const glossaryEntries = useMemo(
     () =>
@@ -170,6 +176,34 @@ export const InteractiveProse: React.FC<InteractiveProseProps> = ({
                 );
               })}
             </span>
+            {segment.citations && segment.citations.length > 0 && (
+              <span className="inline-flex items-baseline gap-0.5 ml-1 align-baseline">
+                {segment.citations.map((citation) => (
+                  <sup
+                    key={citation.id}
+                    className="inline-block align-super leading-none"
+                  >
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectCitation?.(citation);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.stopPropagation();
+                        }
+                      }}
+                      title={`দলিল দেখুন: ${citation.referenceBn}`}
+                      aria-label={`দলিল [${citation.markerBn}]: ${citation.referenceBn}`}
+                      className="font-ui inline-flex items-center justify-center rounded-[3px] border border-[var(--dalil-border)] bg-[var(--dalil-bg)] px-[4px] py-[1.5px] text-[10px] font-semibold leading-none text-[var(--dalil-ink)] hover:bg-[var(--dalil-hover-bg)] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]"
+                    >
+                      [{citation.markerBn}]
+                    </button>
+                  </sup>
+                ))}
+              </span>
+            )}
           </p>
         );
       })}

@@ -34,6 +34,22 @@
       href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Serif+Bengali:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <!-- Google Analytics 4 (excluded on admin routes) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-868DSMQ9H9"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag() {
+        dataLayer.push(arguments);
+      }
+      window.gtag = gtag;
+      gtag('js', new Date());
+      if (
+        !window.location.pathname.startsWith('/admin') &&
+        !window.location.hash.toLowerCase().startsWith('#/manage-puthighor')
+      ) {
+        gtag('config', 'G-868DSMQ9H9', { send_page_view: true });
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

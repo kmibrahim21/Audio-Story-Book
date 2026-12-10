@@ -7,6 +7,7 @@ interface WoodcutPlateArtProps {
   alt: string;
   className?: string;
   showFrame?: boolean;
+  fit?: 'cover' | 'contain';
   /** Optional target width (px) to request a lightweight Cloudinary thumbnail for shelf covers */
   thumbnailWidth?: number;
   /** Load above-the-fold images eagerly; all others lazy-load natively */
@@ -40,6 +41,7 @@ export const WoodcutPlateArt: React.FC<WoodcutPlateArtProps> = ({
   alt,
   className = '',
   showFrame = true,
+  fit = 'cover',
   thumbnailWidth,
   priority = false,
 }) => {
@@ -74,7 +76,9 @@ export const WoodcutPlateArt: React.FC<WoodcutPlateArtProps> = ({
             }
           }}
           onError={() => setImgFailed(true)}
-          className="h-full w-full object-cover block select-none pointer-events-none"
+          className={`h-full w-full ${
+            fit === 'contain' ? 'object-contain' : 'object-cover'
+          } block select-none pointer-events-none`}
           style={{ filter: 'var(--plate-filter)' }}
         />
       </div>

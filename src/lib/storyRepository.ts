@@ -17,6 +17,7 @@ import {
   SAHABA_CATEGORY_VALUE,
   type AudioSegment,
   type BookPage,
+  type BookPageType,
   type KnowledgeDomain,
   type MujizaSubcategory,
   type Porbo,
@@ -25,6 +26,7 @@ import {
   type SahabaSubcategory,
   type SegmentCitation,
   type SegmentCitationType,
+  type SentenceHighlightBox,
   type SentenceTiming,
   type Story,
   type StoryCategory,
@@ -242,18 +244,52 @@ function normalizeConnectedBookIds(
   return unique.length > 0 ? unique : undefined;
 }
 
+interface RawFirestoreSegment extends Omit<Partial<AudioSegment>, 'box'> {
+  box?: unknown;
+}
+
 interface RawFirestorePage {
   id?: string;
   pageNumber?: number;
   isPorboOpener?: boolean;
   chapterMotif?: string;
   sceneLocation?: string;
+  pageType?: BookPageType | string;
+  designedImageUrl?: string;
+  sourceLine?: string;
   imageUrl?: string;
   caption?: string;
   plateNumber?: string;
   woodcutSvgScene?: WoodcutSceneId;
   illustration?: Partial<BookPage['illustration']>;
-  segments?: Partial<AudioSegment>[];
+  segments?: RawFirestoreSegment[];
+  sentences?: RawFirestoreSegment[];
+}
+
+export function normalizeSentenceBox(
+  raw: unknown
+): SentenceHighlightBox | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const rec = raw as Record<string, unknown>;
+  const rx = Number(rec.x);
+  const ry = Number(rec.y);
+  const rw = Number(rec.w);
+  const rh = Number(rec.h);
+  if (
+    !Number.isFinite(rx) ||
+    !Number.isFinite(ry) ||
+    !Number.isFinite(rw) ||
+    !Number.isFinite(rh) ||
+    rw <= 0 ||
+    rh <= 0
+  ) {
+    return undefined;
+  }
+  const x = Math.max(0, Math.min(999, Math.round(rx * 10) / 10));
+  const y = Math.max(0, Math.min(999, Math.round(ry * 10) / 10));
+  const w = Math.max(1, Math.min(1000 - x, Math.round(rw * 10) / 10));
+  const h = Math.max(1, Math.min(1000 - y, Math.round(rh * 10) / 10));
+  return { x, y, w, h };
 }
 
 const VALID_CITATION_TYPES = new Set<SegmentCitationType>([
@@ -363,51 +399,69 @@ export function normalizePages(rawPages: unknown, porboId: string): BookPage[] {
       clampString(p.illustration?.alt, 200) ||
       `পৃষ্ঠা ${toBengaliDigits(idx + 1)}`;
 
-    const safeSegments: AudioSegment[] =
+    const rawSegmentList =
       Array.isArray(p.segments) && p.segments.length > 0
-        ? p.segments.map((seg, sIdx) => {
-            const rawSpeaker = seg?.speakerVoice;
-            const validSpeaker =
-              rawSpeaker === 'narrator' ||
-              rawSpeaker === 'female' ||
-              rawSpeaker === 'secondary'
-                ? rawSpeaker
-                : undefined;
-            const segId =
-              clampString(seg?.id, 64) ||
-              `${porboId}-p${idx + 1}-s${sIdx + 1}`;
-            const citations = normalizeSegmentCitations(
-              seg?.citations,
-              segId
-            );
-            return {
-              id: segId,
-              text: clampString(seg?.text, 1200) || '...',
-              startTime:
-                typeof seg?.startTime === 'number' &&
-                Number.isFinite(seg.startTime)
-                  ? Math.max(0, Number(seg.startTime.toFixed(2)))
-                  : 0,
-              endTime:
-                typeof seg?.endTime === 'number' && Number.isFinite(seg.endTime)
-                  ? Math.max(0.5, Number(seg.endTime.toFixed(2)))
-                  : 3,
-              mood: seg?.mood ?? 'narration',
-              ...(validSpeaker ? { speakerVoice: validSpeaker } : {}),
-              ...(citations ? { citations } : {}),
-            };
-          })
-        : [
-            {
-              id: `${porboId}-p${idx + 1}-s1`,
-              text: '...',
-              startTime: 0,
-              endTime: 3,
-              mood: 'narration',
-            },
-          ];
+        ? p.segments
+        : Array.isArray(p.sentences) && p.sentences.length > 0
+          ? p.sentences
+          : null;
+
+    const safeSegments: AudioSegment[] = rawSegmentList
+      ? rawSegmentList.map((seg, sIdx) => {
+          const rawSpeaker = seg?.speakerVoice;
+          const validSpeaker =
+            rawSpeaker === 'narrator' ||
+            rawSpeaker === 'female' ||
+            rawSpeaker === 'secondary'
+              ? rawSpeaker
+              : undefined;
+          const segId =
+            clampString(seg?.id, 64) ||
+            `${porboId}-p${idx + 1}-s${sIdx + 1}`;
+          const citations = normalizeSegmentCitations(
+            seg?.citations,
+            segId
+          );
+          const box = normalizeSentenceBox(seg?.box);
+          return {
+            id: segId,
+            text: clampString(seg?.text, 1200) || '...',
+            startTime:
+              typeof seg?.startTime === 'number' &&
+              Number.isFinite(seg.startTime)
+                ? Math.max(0, Number(seg.startTime.toFixed(2)))
+                : sIdx * 3,
+            endTime:
+              typeof seg?.endTime === 'number' && Number.isFinite(seg.endTime)
+                ? Math.max(0.5, Number(seg.endTime.toFixed(2)))
+                : (sIdx + 1) * 3,
+            mood: seg?.mood ?? 'narration',
+            ...(validSpeaker ? { speakerVoice: validSpeaker } : {}),
+            ...(box ? { box } : {}),
+            ...(citations ? { citations } : {}),
+          };
+        })
+      : [
+          {
+            id: `${porboId}-p${idx + 1}-s1`,
+            text: '...',
+            startTime: 0,
+            endTime: 3,
+            mood: 'narration',
+          },
+        ];
 
     const resolvedSceneLocation = clampString(p.sceneLocation, 80) || undefined;
+    const resolvedSourceLine = clampString(p.sourceLine, 280) || undefined;
+    const resolvedPageType: BookPageType | undefined =
+      p.pageType === 'designed' ? 'designed' : undefined;
+    const resolvedDesignedImageUrl = sanitizeAssetUrl(
+      p.designedImageUrl ??
+        (resolvedPageType === 'designed'
+          ? p.imageUrl ?? p.illustration?.imageUrl
+          : undefined),
+      1000
+    );
 
     return {
       id: clampString(p.id, 64) || `${porboId}-pg-${idx + 1}`,
@@ -418,6 +472,11 @@ export function normalizePages(rawPages: unknown, porboId: string): BookPage[] {
       isPorboOpener: idx === 0 || Boolean(p.isPorboOpener),
       chapterMotif: clampString(p.chapterMotif, 120) || undefined,
       ...(resolvedSceneLocation ? { sceneLocation: resolvedSceneLocation } : {}),
+      ...(resolvedSourceLine ? { sourceLine: resolvedSourceLine } : {}),
+      ...(resolvedPageType === 'designed' ? { pageType: 'designed' as const } : {}),
+      ...(resolvedPageType === 'designed' && resolvedDesignedImageUrl
+        ? { designedImageUrl: resolvedDesignedImageUrl }
+        : {}),
       illustration: {
         imageUrl: resolvedImageUrl || undefined,
         woodcutSvgScene: resolvedScene,
@@ -433,36 +492,50 @@ export function normalizePages(rawPages: unknown, porboId: string): BookPage[] {
 function serializePagesForFirestore(pages: BookPage[], porboId: string) {
   return normalizePages(pages, porboId).map((pg) => {
     const cleanSceneLocation = clampString(pg.sceneLocation, 80);
+    const cleanSourceLine = clampString(pg.sourceLine, 280);
+    const isDesigned = pg.pageType === 'designed';
+    const cleanDesignedImageUrl = isDesigned
+      ? sanitizeAssetUrl(pg.designedImageUrl, 1000)
+      : '';
     return {
       id: pg.id,
       pageNumber: pg.pageNumber,
       isPorboOpener: Boolean(pg.isPorboOpener),
       chapterMotif: pg.chapterMotif ?? '',
       ...(cleanSceneLocation ? { sceneLocation: cleanSceneLocation } : {}),
+      ...(cleanSourceLine ? { sourceLine: cleanSourceLine } : {}),
+      ...(isDesigned ? { pageType: 'designed' } : {}),
+      ...(isDesigned && cleanDesignedImageUrl
+        ? { designedImageUrl: cleanDesignedImageUrl }
+        : {}),
       imageUrl: sanitizeAssetUrl(pg.illustration.imageUrl, 1000),
       caption: clampString(pg.illustration.caption, 280),
       plateNumber: clampString(pg.illustration.plateNumber, 60),
       woodcutSvgScene: pg.illustration.woodcutSvgScene,
-      segments: pg.segments.map((seg) => ({
-        id: seg.id,
-        text: clampString(seg.text, 1200),
-        startTime: Number(Math.max(0, seg.startTime).toFixed(2)),
-        endTime: Number(Math.max(0.2, seg.endTime).toFixed(2)),
-        mood: seg.mood ?? 'narration',
-        ...(seg.speakerVoice ? { speakerVoice: seg.speakerVoice } : {}),
-        ...(seg.citations && seg.citations.length > 0
-          ? {
-              citations: seg.citations.map((c) => ({
-                id: c.id,
-                markerBn: c.markerBn,
-                type: c.type,
-                referenceBn: c.referenceBn,
-                ...(c.arabicText ? { arabicText: c.arabicText } : {}),
-                explanationBn: c.explanationBn,
-              })),
-            }
-          : {}),
-      })),
+      segments: pg.segments.map((seg) => {
+        const cleanBox = normalizeSentenceBox(seg.box);
+        return {
+          id: seg.id,
+          text: clampString(seg.text, 1200),
+          startTime: Number(Math.max(0, seg.startTime).toFixed(2)),
+          endTime: Number(Math.max(0.2, seg.endTime).toFixed(2)),
+          mood: seg.mood ?? 'narration',
+          ...(seg.speakerVoice ? { speakerVoice: seg.speakerVoice } : {}),
+          ...(cleanBox ? { box: cleanBox } : {}),
+          ...(seg.citations && seg.citations.length > 0
+            ? {
+                citations: seg.citations.map((c) => ({
+                  id: c.id,
+                  markerBn: c.markerBn,
+                  type: c.type,
+                  referenceBn: c.referenceBn,
+                  ...(c.arabicText ? { arabicText: c.arabicText } : {}),
+                  explanationBn: c.explanationBn,
+                })),
+              }
+            : {}),
+        };
+      }),
     };
   });
 }

@@ -1801,6 +1801,7 @@ export default function App() {
         <Suspense fallback={null}>
           <LazyIllustrationLightbox
             page={lightboxPage}
+            activeSegmentId={audioState.activeSegmentId}
             onClose={() => setLightboxPage(null)}
           />
         </Suspense>

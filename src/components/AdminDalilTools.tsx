@@ -315,6 +315,37 @@ const SAMPLE_PORBO_JSON = JSON.stringify(
   2
 );
 
+const SAMPLE_DESIGNED_PAGE_JSON = JSON.stringify(
+  {
+    porboNumber: 1,
+    title: 'মক্কা থেকে মদিনা হিজরতের মানচিত্র',
+    pages: [
+      {
+        pageNumber: 1,
+        pageType: 'designed',
+        imageUrl: 'https://res.cloudinary.com/demo/image/upload/sirat-chart.webp',
+        sourceLine: 'সূত্র: আর-রাহীকুল মাখতূম, হিজরত অধ্যায়',
+        sentences: [
+          {
+            text: 'রাসুলুল্লাহ ﷺ ও আবু বকর (রা.) রাতের আঁধারে ছওর পর্বতের গুহায় আশ্রয় নেন।',
+            box: { x: 75, y: 110, w: 850, h: 155 },
+          },
+          {
+            text: 'তিন রাত পর তাঁরা উপকূলীয় পথ ধরে মদিনার দিকে রওনা হন।',
+            box: { x: 75, y: 310, w: 850, h: 155 },
+          },
+          {
+            text: 'অবশেষে কুবা পল্লীতে পৌঁছে মুসলিম উম্মাহর প্রথম মসজিদের ভিত্তি স্থাপন করেন।',
+            box: null,
+          },
+        ],
+      },
+    ],
+  },
+  null,
+  2
+);
+
 function parseImportedPorboJson(
   rawText: string,
   fallbackPorboNumber: number
@@ -342,12 +373,19 @@ function parseImportedPorboJson(
         targetPorboObj = first as Record<string, unknown>;
         rawPages = targetPorboObj.pages;
       }
+    } else if (
+      rec.pageType === 'designed' ||
+      Array.isArray(rec.sentences) ||
+      Array.isArray(rec.segments)
+    ) {
+      // Single-page JSON import (e.g. { pageType: "designed", imageUrl, sourceLine, sentences: [...] })
+      rawPages = [rec];
     }
   }
 
   if (!Array.isArray(rawPages) || rawPages.length === 0) {
     throw new Error(
-      'JSON-এ বৈধ `pages` তালিকা পাওয়া যায়নি। প্রতিটি পৃষ্ঠায় `segments` অ্যারে থাকতে হবে।'
+      'JSON-এ বৈধ `pages` তালিকা বা Designed Page অবজেক্ট পাওয়া যায়নি। প্রতিটি পৃষ্ঠায় `segments` অথবা `sentences` অ্যারে থাকতে হবে।'
     );
   }
 
@@ -505,13 +543,24 @@ export const AdminJsonImportModal: React.FC<AdminJsonImportModalProps> = ({
             >
               <span>নমুনা JSON লোড করুন</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMsg(null);
+                setRawJson(SAMPLE_DESIGNED_PAGE_JSON);
+              }}
+              className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-xs text-[#F5CC7B] hover:border-[#E5B869]/60 cursor-pointer"
+            >
+              <span>ডিজাইনড পেজ JSON নমুনা</span>
+            </button>
           </div>
 
           <textarea
             rows={12}
             value={rawJson}
             onChange={(e) => setRawJson(e.target.value)}
-            placeholder='{"title": "...", "pages": [{ "pageNumber": 1, "segments": [{ "text": "...", "citations": [...] }] }]}'
+            placeholder='{"title": "...", "pages": [{ "pageType": "designed", "imageUrl": "...", "sourceLine": "...", "sentences": [{ "text": "...", "box": { "x": 80, "y": 120, "w": 840, "h": 140 } }] }]}'
             className="w-full rounded-[4px] border border-[#E5B869]/25 bg-[#120B07] p-3 font-mono text-xs leading-relaxed text-[#FAF0DE] placeholder:text-[#7D6852] focus:border-[#E5B869] focus:outline-none"
           />
 

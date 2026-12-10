@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { AudioSyncSnapshot } from '../audio/AudioSyncController';
 import type {
+  AudioSegment,
   BookPage,
   GlossaryTerm,
   Porbo,
@@ -23,6 +24,7 @@ import type {
   Story,
 } from '../types/story';
 import { toBengaliDigits } from '../utils/bengali';
+import { DesignedPageCanvas } from './DesignedPageCanvas';
 import { WoodcutPlateArt } from './WoodcutPlateArt';
 import { InteractiveProse } from './InteractiveProse';
 import { DALIL_TYPE_META, DalilPopover } from './DalilPopover';
@@ -72,6 +74,17 @@ function resolveBookAtmosphereMood(
   if (mood === 'emotional') return 'emotional';
   if (mood === 'dramatic') return 'dramatic';
   return 'neutral';
+}
+
+function isDesignedPage(page?: BookPage | null): boolean {
+  return (
+    page?.pageType === 'designed' &&
+    Boolean(page.designedImageUrl || page.illustration?.imageUrl)
+  );
+}
+
+function getDesignedImageUrl(page: BookPage): string {
+  return page.designedImageUrl || page.illustration.imageUrl || '';
 }
 
 export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
@@ -628,88 +641,194 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                 marginRight: `${Math.max(0, rightStackWidth - 3)}px`,
               }}
             >
-              {/* LEFT PAGE: Archival Illustration Plate */}
-              <div className="paper-texture book-page-left relative flex min-h-0 flex-col justify-between px-5 py-4 lg:px-7 lg:py-5 border-r border-[var(--desk-border)]">
+              {/* LEFT PAGE: Archival Illustration Plate or Full Designed Page */}
+              <div
+                className={`paper-texture book-page-left relative flex min-h-0 flex-col justify-between border-r border-[var(--desk-border)] ${
+                  isDesignedPage(displayedLeftPage)
+                    ? 'px-3.5 py-3 lg:px-4 lg:py-3.5'
+                    : 'px-5 py-4 lg:px-7 lg:py-5'
+                }`}
+              >
                 {/* Running Header + Bookmark Control */}
-                <div className="relative z-10 shrink-0 flex items-center justify-between gap-2 pb-2 border-b border-[var(--desk-border)]">
+                <div className="relative z-10 shrink-0 flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--desk-border)]">
                   <span className="font-literary text-[11px] tracking-wide text-[var(--ink-muted)] truncate">
                     {story.title}
                   </span>
-                  <button
-                    type="button"
-                    onClick={onToggleBookmark}
-                    aria-label={
-                      isBookmarked ? 'বুকমার্ক সরান' : 'এই পৃষ্ঠা বুকমার্ক করুন'
-                    }
-                    title={
-                      isBookmarked ? 'বুকমার্ক সরান' : 'এই পৃষ্ঠা বুকমার্ক করুন'
-                    }
-                    className={`inline-flex items-center gap-1 rounded-[3px] px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                      isBookmarked
-                        ? 'text-[var(--accent)] bg-[var(--accent-soft)]'
-                        : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    <Bookmark
-                      className={`h-3 w-3 ${isBookmarked ? 'fill-current' : ''}`}
-                      aria-hidden="true"
-                    />
-                    <span>{isBookmarked ? 'বুকমার্ক করা' : 'বুকমার্ক'}</span>
-                  </button>
-                </div>
-
-                {/* Matted Archival Illustration Plate */}
-                <div
-                  onContextMenu={(e) => e.preventDefault()}
-                  onDragStart={(e) => e.preventDefault()}
-                  className="relative z-10 my-2 flex min-h-0 flex-1 flex-col items-center justify-center select-none"
-                >
-                  <div className="group relative flex min-h-0 flex-1 w-full items-center justify-center">
-                    <div className="relative h-full max-h-[340px] aspect-[3/4] max-w-full rounded-[2px] border border-[var(--desk-border)] bg-[var(--paper-alt)] p-1.5 shadow-[inset_0_1px_3px_rgba(32,20,10,0.12),0_1px_2px_rgba(255,255,255,0.45)] select-none">
-                      <button
-                        type="button"
-                        onClick={() => onOpenLightbox(displayedLeftPage)}
-                        aria-label="চিত্রটি বড় করে দেখুন"
-                        className="block h-full w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                      >
-                        <WoodcutPlateArt
-                          imageUrl={displayedLeftPage.illustration.imageUrl}
-                          sceneId={
-                            displayedLeftPage.illustration.woodcutSvgScene
-                          }
-                          alt={displayedLeftPage.illustration.alt}
-                          className="h-full w-full"
-                        />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenLightbox(displayedLeftPage)}
-                        aria-label="বড় করে দেখুন"
-                        className="absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-[3px] bg-[#161310]/80 px-2 py-1 text-[10.5px] font-medium text-[#FAF6EE] opacity-80 transition-opacity group-hover:opacity-100 cursor-pointer"
-                      >
-                        <Maximize2 className="h-3 w-3" aria-hidden="true" />
-                        <span>বড় করে দেখুন</span>
-                      </button>
-                    </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isDesignedPage(displayedLeftPage) && (
+                      <span className="rounded-[2px] border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)] whitespace-nowrap">
+                        ডিজাইনড পেজ
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={onToggleBookmark}
+                      aria-label={
+                        isBookmarked ? 'বুকমার্ক সরান' : 'এই পৃষ্ঠা বুকমার্ক করুন'
+                      }
+                      title={
+                        isBookmarked ? 'বুকমার্ক সরান' : 'এই পৃষ্ঠা বুকমার্ক করুন'
+                      }
+                      className={`inline-flex items-center gap-1 rounded-[3px] px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        isBookmarked
+                          ? 'text-[var(--accent)] bg-[var(--accent-soft)]'
+                          : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      <Bookmark
+                        className={`h-3 w-3 ${isBookmarked ? 'fill-current' : ''}`}
+                        aria-hidden="true"
+                      />
+                      <span>{isBookmarked ? 'বুকমার্ক করা' : 'বুকমার্ক'}</span>
+                    </button>
                   </div>
-
-                  {/* Archival Figure Caption */}
-                  <p className="font-literary mt-2 shrink-0 max-w-[320px] text-center text-[11.5px] leading-snug text-[var(--ink-secondary)] line-clamp-2">
-                    <span className="font-semibold text-[var(--ink-primary)]">
-                      {displayedLeftPage.illustration.plateNumber}
-                    </span>
-                    {' — '}
-                    {displayedLeftPage.illustration.caption}
-                  </p>
                 </div>
+
+                {/* Center Plate: Designed Full Page vs Classic Matted Illustration */}
+                {isDesignedPage(displayedLeftPage) ? (
+                  (() => {
+                    const leftActiveSeg: AudioSegment | null =
+                      (activeSegmentId
+                        ? displayedLeftPage.segments.find(
+                            (s) => s.id === activeSegmentId
+                          )
+                        : null) ?? null;
+                    const leftHasAnyBoxes = displayedLeftPage.segments.some(
+                      (s) => Boolean(s.box && s.box.w > 0 && s.box.h > 0)
+                    );
+                    const showCaptionStrip = Boolean(
+                      (leftActiveSeg && !leftActiveSeg.box) ||
+                        (!leftActiveSeg &&
+                          !leftHasAnyBoxes &&
+                          displayedLeftPage.segments[0]?.text)
+                    );
+                    return (
+                      <div
+                        onContextMenu={(e) => e.preventDefault()}
+                        onDragStart={(e) => e.preventDefault()}
+                        className="relative z-10 my-1.5 flex min-h-0 flex-1 flex-col items-center justify-center select-none"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => onOpenLightbox(displayedLeftPage)}
+                          aria-label="ডিজাইনড পৃষ্ঠাটি বড় করে দেখুন"
+                          title="বড় করে দেখতে ক্লিক করুন"
+                          className="flex min-h-0 flex-1 w-full items-center justify-center overflow-hidden rounded-[2px] cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                        >
+                          <DesignedPageCanvas
+                            imageUrl={getDesignedImageUrl(displayedLeftPage)}
+                            alt={
+                              displayedLeftPage.illustration.alt ||
+                              `${story.title} — পৃষ্ঠা ${toBengaliDigits(displayedLeftPage.pageNumber)}`
+                            }
+                            activeBox={leftActiveSeg?.box}
+                            sizeMode="fit-height"
+                            className="rounded-[2px] border border-[var(--desk-border)] bg-[var(--paper-bg)] shadow-[0_1px_4px_rgba(32,20,10,0.12)]"
+                            priority
+                          />
+                        </button>
+
+                        {/* Caption strip when active sentence has no box (or boxless designed page idle state) */}
+                        {showCaptionStrip && (
+                          <div className="mt-1.5 w-full shrink-0">
+                            {leftActiveSeg ? (
+                              <div className="rounded-[3px] border border-[var(--accent)]/45 bg-[var(--accent-soft)] px-2.5 py-1.5 text-[11.5px] leading-snug text-[var(--ink-primary)] line-clamp-2">
+                                <span className="font-literary font-medium">
+                                  {leftActiveSeg.text}
+                                </span>
+                              </div>
+                            ) : (
+                              displayedLeftPage.segments[0]?.text && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onSeekSegment(
+                                      displayedLeftPage.segments[0].id
+                                    )
+                                  }
+                                  className="block w-full rounded-[3px] border border-[var(--desk-border)] bg-[var(--paper-alt)]/90 px-2.5 py-1 text-left text-[11px] leading-snug text-[var(--ink-secondary)] hover:border-[var(--accent)]/45 transition-colors cursor-pointer line-clamp-1"
+                                >
+                                  <span className="font-literary">
+                                    {displayedLeftPage.segments[0].text}
+                                  </span>
+                                </button>
+                              )
+                            )}
+                          </div>
+                        )}
+
+                        {displayedLeftPage.sourceLine && (
+                          <p className="mt-1 w-full shrink-0 text-center text-[10.5px] italic text-[var(--ink-muted)] truncate">
+                            {displayedLeftPage.sourceLine}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()
+                ) : (
+                  <div
+                    onContextMenu={(e) => e.preventDefault()}
+                    onDragStart={(e) => e.preventDefault()}
+                    className="relative z-10 my-2 flex min-h-0 flex-1 flex-col items-center justify-center select-none"
+                  >
+                    <div className="group relative flex min-h-0 flex-1 w-full items-center justify-center">
+                      <div className="relative h-full max-h-[340px] aspect-[3/4] max-w-full rounded-[2px] border border-[var(--desk-border)] bg-[var(--paper-alt)] p-1.5 shadow-[inset_0_1px_3px_rgba(32,20,10,0.12),0_1px_2px_rgba(255,255,255,0.45)] select-none">
+                        <button
+                          type="button"
+                          onClick={() => onOpenLightbox(displayedLeftPage)}
+                          aria-label="চিত্রটি বড় করে দেখুন"
+                          className="block h-full w-full cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                        >
+                          <WoodcutPlateArt
+                            imageUrl={displayedLeftPage.illustration.imageUrl}
+                            sceneId={
+                              displayedLeftPage.illustration.woodcutSvgScene
+                            }
+                            alt={displayedLeftPage.illustration.alt}
+                            className="h-full w-full"
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onOpenLightbox(displayedLeftPage)}
+                          aria-label="বড় করে দেখুন"
+                          className="absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-[3px] bg-[#161310]/80 px-2 py-1 text-[10.5px] font-medium text-[#FAF6EE] opacity-80 transition-opacity group-hover:opacity-100 cursor-pointer"
+                        >
+                          <Maximize2 className="h-3 w-3" aria-hidden="true" />
+                          <span>বড় করে দেখুন</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Archival Figure Caption */}
+                    <p className="font-literary mt-2 shrink-0 max-w-[320px] text-center text-[11.5px] leading-snug text-[var(--ink-secondary)] line-clamp-2">
+                      <span className="font-semibold text-[var(--ink-primary)]">
+                        {displayedLeftPage.illustration.plateNumber}
+                      </span>
+                      {' — '}
+                      {displayedLeftPage.illustration.caption}
+                    </p>
+                  </div>
+                )}
 
                 {/* Left Classical Folio Footer */}
-                <div className="relative z-10 shrink-0 flex items-center justify-between pt-2 border-t border-[var(--desk-border)] text-[11px] text-[var(--ink-muted)] tabular-nums">
+                <div className="relative z-10 shrink-0 flex items-center justify-between pt-1.5 border-t border-[var(--desk-border)] text-[11px] text-[var(--ink-muted)] tabular-nums">
                   <span>পর্ব {toBengaliDigits(porbo.number)}</span>
                   <span aria-hidden="true" className="text-[9px] opacity-55">
                     ❖
                   </span>
-                  <span>চিত্রপ্লেট</span>
+                  {isDesignedPage(displayedLeftPage) ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenLightbox(displayedLeftPage)}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                    >
+                      <Maximize2 className="h-3 w-3" aria-hidden="true" />
+                      <span>বড় করে দেখুন</span>
+                    </button>
+                  ) : (
+                    <span>চিত্রপ্লেট</span>
+                  )}
                 </div>
 
                 {/* Soft Inner Gutter Shadow along Right Edge */}
@@ -743,7 +862,9 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                     পর্ব {toBengaliDigits(porbo.number)} · {porbo.title}
                   </span>
                   <span className="text-[10.5px] text-[var(--ink-muted)] whitespace-nowrap shrink-0">
-                    বাক্যে ক্লিক করে শুনুন
+                    {isDesignedPage(displayedRightPage)
+                      ? 'অডিও পাঠ · বাক্যে ক্লিক করুন'
+                      : 'বাক্যে ক্লিক করে শুনুন'}
                   </span>
                 </div>
 
@@ -784,6 +905,14 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
 
                     {/* Collapsible Page Dalil / Footnotes Drawer (only when page has citations) */}
                     {renderPageDalilSection(displayedRightPageCitations)}
+
+                    {/* Per-Page Source / Reference Line (Normal Pages — never spoken by TTS) */}
+                    {!isDesignedPage(displayedRightPage) &&
+                      displayedRightPage.sourceLine && (
+                        <p className="mt-3 border-t border-[var(--desk-border)]/70 pt-2 text-[11px] italic leading-snug text-[var(--ink-muted)]">
+                          {displayedRightPage.sourceLine}
+                        </p>
+                      )}
 
                     {/* End-of-Porbo Archival Transition Card */}
                     {displayedRightPage.pageNumber === totalPages && (
@@ -944,11 +1073,21 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                       <div className="flex h-full items-center justify-center p-4">
                         <div className="aspect-[3/4] h-full max-h-[300px] opacity-90">
                           <WoodcutPlateArt
-                            imageUrl={flipState.fromPage.illustration.imageUrl}
+                            imageUrl={
+                              isDesignedPage(flipState.fromPage)
+                                ? getDesignedImageUrl(flipState.fromPage)
+                                : flipState.fromPage.illustration.imageUrl
+                            }
                             sceneId={
                               flipState.fromPage.illustration.woodcutSvgScene
                             }
                             alt=""
+                            fit={
+                              isDesignedPage(flipState.fromPage)
+                                ? 'contain'
+                                : 'cover'
+                            }
+                            showFrame={!isDesignedPage(flipState.fromPage)}
                             className="h-full w-full"
                           />
                         </div>
@@ -969,11 +1108,21 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                       <div className="flex h-full items-center justify-center p-4">
                         <div className="aspect-[3/4] h-full max-h-[300px] opacity-90">
                           <WoodcutPlateArt
-                            imageUrl={flipState.toPage.illustration.imageUrl}
+                            imageUrl={
+                              isDesignedPage(flipState.toPage)
+                                ? getDesignedImageUrl(flipState.toPage)
+                                : flipState.toPage.illustration.imageUrl
+                            }
                             sceneId={
                               flipState.toPage.illustration.woodcutSvgScene
                             }
                             alt=""
+                            fit={
+                              isDesignedPage(flipState.toPage)
+                                ? 'contain'
+                                : 'cover'
+                            }
+                            showFrame={!isDesignedPage(flipState.toPage)}
                             className="h-full w-full"
                           />
                         </div>
@@ -1033,12 +1182,25 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
             boxShadow: '0 16px 32px -10px var(--book-shadow)',
           }}
         >
-          <div className="paper-texture relative rounded-[3px] p-4 sm:p-5 overflow-hidden">
+          <div
+            className={`paper-texture relative rounded-[3px] overflow-hidden ${
+              isDesignedPage(currentPage)
+                ? 'px-2.5 py-3 sm:px-4 sm:py-4'
+                : 'p-4 sm:p-5'
+            }`}
+          >
             {/* Mobile Running Header */}
             <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--desk-border)]">
-              <span className="text-xs font-medium text-[var(--accent)] truncate">
-                পর্ব {toBengaliDigits(porbo.number)} · {porbo.title}
-              </span>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-xs font-medium text-[var(--accent)] truncate">
+                  পর্ব {toBengaliDigits(porbo.number)} · {porbo.title}
+                </span>
+                {isDesignedPage(currentPage) && (
+                  <span className="shrink-0 rounded-[2px] border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
+                    ডিজাইনড
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={onToggleBookmark}
@@ -1057,71 +1219,179 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
               </button>
             </div>
 
-            {/* Illustration Plate (Mobile) */}
-            <div
-              onContextMenu={(e) => e.preventDefault()}
-              onDragStart={(e) => e.preventDefault()}
-              className="mt-3.5 select-none"
-            >
-              <div className="relative mx-auto aspect-[4/3] w-full overflow-hidden rounded-[2px] select-none">
-                <button
-                  type="button"
-                  onClick={() => onOpenLightbox(currentPage)}
-                  className="block h-full w-full cursor-zoom-in"
-                  aria-label="চিত্রটি বড় করে দেখুন"
+            {/* Designed Full Page OR Standard Illustration Plate (Mobile) */}
+            {isDesignedPage(currentPage) ? (
+              (() => {
+                const mobileActiveSeg: AudioSegment | null =
+                  (activeSegmentId
+                    ? currentPage.segments.find(
+                        (s) => s.id === activeSegmentId
+                      )
+                    : null) ?? null;
+                const mobileHasAnyBoxes = currentPage.segments.some((s) =>
+                  Boolean(s.box && s.box.w > 0 && s.box.h > 0)
+                );
+                const showMobileCaptionStrip = Boolean(
+                  (mobileActiveSeg && !mobileActiveSeg.box) ||
+                    (!mobileActiveSeg &&
+                      !mobileHasAnyBoxes &&
+                      currentPage.segments[0]?.text)
+                );
+                return (
+                  <div
+                    onContextMenu={(e) => e.preventDefault()}
+                    onDragStart={(e) => e.preventDefault()}
+                    className="mt-2.5 select-none"
+                  >
+                    <div className="flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() => onOpenLightbox(currentPage)}
+                        className="flex w-full items-center justify-center overflow-hidden rounded-[2px] cursor-zoom-in"
+                        aria-label="ডিজাইনড পৃষ্ঠাটি বড় করে দেখুন"
+                      >
+                        <DesignedPageCanvas
+                          imageUrl={getDesignedImageUrl(currentPage)}
+                          alt={
+                            currentPage.illustration.alt ||
+                            `${story.title} — পৃষ্ঠা ${toBengaliDigits(currentPage.pageNumber)}`
+                          }
+                          activeBox={mobileActiveSeg?.box}
+                          sizeMode="fit-width"
+                          maxHeightCss="74dvh"
+                          className="rounded-[2px] border border-[var(--desk-border)] bg-[var(--paper-bg)]"
+                          priority
+                        />
+                      </button>
+                    </div>
+
+                    {/* Caption Strip below Designed Page when active sentence has no highlight box */}
+                    {showMobileCaptionStrip && (
+                      <div className="mt-2">
+                        {mobileActiveSeg ? (
+                          <div className="rounded-[4px] border border-[var(--accent)]/45 bg-[var(--accent-soft)] px-3 py-2 text-xs leading-relaxed text-[var(--ink-primary)]">
+                            <span className="font-literary font-medium">
+                              {mobileActiveSeg.text}
+                            </span>
+                          </div>
+                        ) : (
+                          currentPage.segments[0]?.text && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onSeekSegment(currentPage.segments[0].id)
+                              }
+                              className="block w-full rounded-[4px] border border-[var(--desk-border)] bg-[var(--paper-alt)]/90 px-3 py-1.5 text-left text-[11.5px] leading-snug text-[var(--ink-secondary)] hover:border-[var(--accent)]/45 transition-colors cursor-pointer line-clamp-2"
+                            >
+                              <span className="font-literary">
+                                {currentPage.segments[0].text}
+                              </span>
+                            </button>
+                          )
+                        )}
+                      </div>
+                    )}
+
+                    <div className="mt-2 flex items-center justify-between gap-2 px-0.5 text-[11px] text-[var(--ink-muted)]">
+                      <span>ছবিতে ট্যাপ করে জুম করুন</span>
+                      <button
+                        type="button"
+                        onClick={() => onOpenLightbox(currentPage)}
+                        aria-label="বড় করে দেখুন"
+                        className="inline-flex items-center gap-1 rounded-[3px] border border-[var(--desk-border)] bg-[var(--paper-alt)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-primary)] cursor-pointer"
+                      >
+                        <Maximize2 className="h-3 w-3" aria-hidden="true" />
+                        <span>বড় করে দেখুন</span>
+                      </button>
+                    </div>
+
+                    {currentPage.sourceLine && (
+                      <p className="mt-2 border-t border-[var(--desk-border)]/70 pt-1.5 text-[11px] italic leading-snug text-[var(--ink-muted)]">
+                        {currentPage.sourceLine}
+                      </p>
+                    )}
+
+                    {/* Collapsible Page Dalil / Footnotes Drawer (Mobile Designed Page) */}
+                    {renderPageDalilSection(currentPageCitations)}
+                  </div>
+                );
+              })()
+            ) : (
+              <>
+                <div
+                  onContextMenu={(e) => e.preventDefault()}
+                  onDragStart={(e) => e.preventDefault()}
+                  className="mt-3.5 select-none"
                 >
-                  <WoodcutPlateArt
-                    imageUrl={currentPage.illustration.imageUrl}
-                    sceneId={currentPage.illustration.woodcutSvgScene}
-                    alt={currentPage.illustration.alt}
-                    className="h-full w-full"
+                  <div className="relative mx-auto aspect-[4/3] w-full overflow-hidden rounded-[2px] select-none">
+                    <button
+                      type="button"
+                      onClick={() => onOpenLightbox(currentPage)}
+                      className="block h-full w-full cursor-zoom-in"
+                      aria-label="চিত্রটি বড় করে দেখুন"
+                    >
+                      <WoodcutPlateArt
+                        imageUrl={currentPage.illustration.imageUrl}
+                        sceneId={currentPage.illustration.woodcutSvgScene}
+                        alt={currentPage.illustration.alt}
+                        className="h-full w-full"
+                      />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenLightbox(currentPage)}
+                      aria-label="বড় করে দেখুন"
+                      className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-[3px] bg-[#161310]/80 px-2 py-1 text-[11px] text-[#FAF6EE]"
+                    >
+                      <Maximize2 className="h-3 w-3" />
+                      <span>জুম</span>
+                    </button>
+                  </div>
+                  <p className="font-literary mt-2 text-center text-xs text-[var(--ink-secondary)]">
+                    <strong className="text-[var(--ink-primary)]">
+                      {currentPage.illustration.plateNumber}
+                    </strong>
+                    {' — '}
+                    {currentPage.illustration.caption}
+                  </p>
+                </div>
+
+                {/* Prose Block (Normal Page) */}
+                <div className="mt-4 pt-3.5 border-t border-[var(--desk-border)]">
+                  {currentPage.isPorboOpener && (
+                    <h2 className="font-literary mb-3 text-xl font-bold text-[var(--ink-primary)]">
+                      {porbo.title}
+                    </h2>
+                  )}
+                  <InteractiveProse
+                    segments={currentPage.segments}
+                    isPorboOpener={currentPage.isPorboOpener}
+                    fontScale={fontScale}
+                    activeSegmentId={activeSegmentId}
+                    activeSegmentProgress={activeSegmentProgress}
+                    isPlaying={isPlaying}
+                    glossary={story.glossary}
+                    onSeekSegment={onSeekSegment}
+                    onSelectGlossary={onSelectGlossary}
+                    onSelectCitation={handleOpenCitation}
                   />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenLightbox(currentPage)}
-                  aria-label="বড় করে দেখুন"
-                  className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-[3px] bg-[#161310]/80 px-2 py-1 text-[11px] text-[#FAF6EE]"
-                >
-                  <Maximize2 className="h-3 w-3" />
-                  <span>জুম</span>
-                </button>
-              </div>
-              <p className="font-literary mt-2 text-center text-xs text-[var(--ink-secondary)]">
-                <strong className="text-[var(--ink-primary)]">
-                  {currentPage.illustration.plateNumber}
-                </strong>
-                {' — '}
-                {currentPage.illustration.caption}
-              </p>
-            </div>
 
-            {/* Prose Block */}
-            <div className="mt-4 pt-3.5 border-t border-[var(--desk-border)]">
-              {currentPage.isPorboOpener && (
-                <h2 className="font-literary mb-3 text-xl font-bold text-[var(--ink-primary)]">
-                  {porbo.title}
-                </h2>
-              )}
-              <InteractiveProse
-                segments={currentPage.segments}
-                isPorboOpener={currentPage.isPorboOpener}
-                fontScale={fontScale}
-                activeSegmentId={activeSegmentId}
-                activeSegmentProgress={activeSegmentProgress}
-                isPlaying={isPlaying}
-                glossary={story.glossary}
-                onSeekSegment={onSeekSegment}
-                onSelectGlossary={onSelectGlossary}
-                onSelectCitation={handleOpenCitation}
-              />
+                  {/* Collapsible Page Dalil / Footnotes Drawer (Mobile) */}
+                  {renderPageDalilSection(currentPageCitations)}
 
-              {/* Collapsible Page Dalil / Footnotes Drawer (Mobile) */}
-              {renderPageDalilSection(currentPageCitations)}
+                  {/* Per-Page Source / Reference Line */}
+                  {currentPage.sourceLine && (
+                    <p className="mt-3 border-t border-[var(--desk-border)]/70 pt-2 text-[11px] italic leading-snug text-[var(--ink-muted)]">
+                      {currentPage.sourceLine}
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
 
-              {/* End of Porbo Card (Mobile) */}
-              {isLastPage && (
-                <div className="mt-5 rounded-[4px] border border-[var(--desk-border)] bg-[var(--paper-alt)] p-3.5">
+            {/* End of Porbo Card (Mobile — shown for both Normal & Designed last page) */}
+            {isLastPage && (
+              <div className="mt-5 rounded-[4px] border border-[var(--desk-border)] bg-[var(--paper-alt)] p-3.5">
                   <p className="text-xs font-medium text-[var(--accent)]">
                     পর্ব {toBengaliDigits(porbo.number)} সমাপ্ত
                   </p>
@@ -1171,7 +1441,6 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                   </div>
                 </div>
               )}
-            </div>
 
             {/* Mobile Page Controls */}
             <div className="mt-5 flex items-center justify-between gap-2 border-t border-[var(--desk-border)] pt-3">

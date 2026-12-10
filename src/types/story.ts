@@ -109,6 +109,14 @@ export interface SegmentCitation {
   explanationBn: string;
 }
 
+/** Normalized 0–1000 bounding box relative to a Designed Page image */
+export interface SentenceHighlightBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export interface AudioSegment {
   id: string;
   text: string;
@@ -118,6 +126,8 @@ export interface AudioSegment {
   mood?: SegmentMood;
   /** Optional per-segment voice role for multi-voice radio-drama narration */
   speakerVoice?: SegmentSpeakerVoice;
+  /** Optional normalized (0–1000) highlight box inside a Designed Page image */
+  box?: SentenceHighlightBox | null;
   /** Optional authentic Dalil / footnote references pinned to this sentence */
   citations?: SegmentCitation[];
 }
@@ -135,6 +145,8 @@ export interface BookIllustration {
   alt: string;
 }
 
+export type BookPageType = 'normal' | 'designed';
+
 export interface BookPage {
   id: string;
   pageNumber: number;
@@ -144,6 +156,12 @@ export interface BookPage {
   sceneLocation?: string;
   /** Optional page-specific MP3/WAV audio URL */
   audioUrl?: string;
+  /** Presentation mode: 'normal' (illustration + prose) or 'designed' (full 3:4 1080x1440 chart/timeline/infographic) */
+  pageType?: BookPageType;
+  /** Full-page 3:4 image URL when pageType === 'designed' */
+  designedImageUrl?: string;
+  /** Optional per-page Source / Reference line shown quietly at bottom (never spoken by TTS) */
+  sourceLine?: string;
   illustration: BookIllustration;
   segments: AudioSegment[];
 }

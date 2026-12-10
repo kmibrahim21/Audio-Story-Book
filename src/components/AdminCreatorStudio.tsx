@@ -57,6 +57,11 @@ import {
   AdminDesignedPageEditor,
 } from './AdminDesignedPageTools';
 import {
+  AdminPageBlocksEditor,
+  AdminStructuredMobilePreviewModal,
+  createDefaultPageBlock,
+} from './AdminPageBlocksEditor';
+import {
   CLOUD_NAME,
   UPLOAD_PRESET,
   clearStoredCloudinaryConfig,
@@ -92,6 +97,7 @@ import {
   verifyAdminAccess,
 } from '../lib/firebase';
 import {
+  buildSegmentsFromParagraphBlocks,
   deleteBookFromFirestore,
   deletePorboFromFirestore,
   fetchAdminBooksWithPorbos,
@@ -119,6 +125,7 @@ import {
   type BookPage,
   type BookPageType,
   type KnowledgeDomain,
+  type PageBlock,
   type PorboQuizQuestion,
   type SegmentCitation,
   type SentenceHighlightBox,
@@ -365,6 +372,9 @@ export function AdminCreatorStudio({
   const [builderPageTypes, setBuilderPageTypes] = useState<
     Record<number, BookPageType>
   >({});
+  const [builderPageBlocks, setBuilderPageBlocks] = useState<
+    Record<number, PageBlock[]>
+  >({});
   const [builderDesignedImages, setBuilderDesignedImages] = useState<
     Record<number, string>
   >({});
@@ -391,6 +401,9 @@ export function AdminCreatorStudio({
   >(null);
   const [builderDesignedUploading, setBuilderDesignedUploading] = useState<
     number | null
+  >(null);
+  const [builderBlockImgUploading, setBuilderBlockImgUploading] = useState<
+    string | null
   >(null);
   const [builderAutoRecord, setBuilderAutoRecord] = useState<boolean>(true);
   const [builderManualFile, setBuilderManualFile] = useState<File | null>(null);
@@ -527,7 +540,20 @@ export function AdminCreatorStudio({
         builderPageSources[idx] !== undefined
           ? builderPageSources[idx].trim()
           : (pg.sourceLine?.trim() ?? '');
-      const nextSegments = pg.segments.map((seg, sIdx) => {
+      const resolvedBlocks =
+        resolvedPageType === 'structured'
+          ? (builderPageBlocks[idx] ?? pg.blocks ?? [])
+          : undefined;
+      const baseSegments =
+        resolvedPageType === 'structured'
+          ? buildSegmentsFromParagraphBlocks(
+              resolvedBlocks ?? [],
+              pg.id,
+              pg.segments
+            )
+          : pg.segments;
+
+      const nextSegments = baseSegments.map((seg, sIdx) => {
         const key = `${idx}:${sIdx}`;
         const boxOverride = builderSentenceBoxes[key];
         const resolvedBox =
@@ -571,6 +597,7 @@ export function AdminCreatorStudio({
         pageType: _dropPageType,
         designedImageUrl: _dropDesignedUrl,
         sourceLine: _dropSourceLine,
+        blocks: _dropBlocks,
         ...restPg
       } = pg;
       return {
@@ -583,7 +610,12 @@ export function AdminCreatorStudio({
                 ? { designedImageUrl: resolvedDesignedImage }
                 : {}),
             }
-          : {}),
+          : resolvedPageType === 'structured'
+            ? {
+                pageType: 'structured' as const,
+                blocks: resolvedBlocks ?? [],
+              }
+            : {}),
         illustration: customImg
           ? {
               ...pg.illustration,
@@ -599,6 +631,7 @@ export function AdminCreatorStudio({
     builderPorboNumber,
     builderPageImages,
     builderPageTypes,
+    builderPageBlocks,
     builderDesignedImages,
     builderPageSources,
     builderSentenceBoxes,
@@ -1460,6 +1493,7 @@ export function AdminCreatorStudio({
     setBuilderHadInitialReflection({ takeaway: false, quiz: false });
     setBuilderPageImages({});
     setBuilderPageTypes({});
+    setBuilderPageBlocks({});
     setBuilderDesignedImages({});
     setBuilderDesignedDimensions({});
     setBuilderPageSources({});
@@ -1500,6 +1534,7 @@ export function AdminCreatorStudio({
     });
     const imgMap: Record<number, string> = {};
     const typeMap: Record<number, BookPageType> = {};
+    const blocksMap: Record<number, PageBlock[]> = {};
     const designedMap: Record<number, string> = {};
     const sourceMap: Record<number, string> = {};
     const boxMap: Record<string, SentenceHighlightBox | null> = {};
@@ -1517,6 +1552,12 @@ export function AdminCreatorStudio({
         if (designedUrl) {
           designedMap[idx] = designedUrl;
         }
+      } else if (
+        pg.pageType === 'structured' ||
+        (Array.isArray(pg.blocks) && pg.blocks.length > 0)
+      ) {
+        typeMap[idx] = 'structured';
+        blocksMap[idx] = pg.blocks ? [...pg.blocks] : [];
       }
       pg.segments.forEach((seg, sIdx) => {
         if (seg.box) {
@@ -1529,6 +1570,7 @@ export function AdminCreatorStudio({
     });
     setBuilderPageImages(imgMap);
     setBuilderPageTypes(typeMap);
+    setBuilderPageBlocks(blocksMap);
     setBuilderDesignedImages(designedMap);
     setBuilderDesignedDimensions({});
     setBuilderPageSources(sourceMap);
@@ -1673,6 +1715,7 @@ export function AdminCreatorStudio({
 
     const imgMap: Record<number, string> = {};
     const typeMap: Record<number, BookPageType> = {};
+    const blocksMap: Record<number, PageBlock[]> = {};
     const designedMap: Record<number, string> = {};
     const sourceMap: Record<number, string> = {};
     const boxMap: Record<string, SentenceHighlightBox | null> = {};
@@ -1690,6 +1733,12 @@ export function AdminCreatorStudio({
         if (designedUrl) {
           designedMap[pIdx] = designedUrl;
         }
+      } else if (
+        pg.pageType === 'structured' ||
+        (Array.isArray(pg.blocks) && pg.blocks.length > 0)
+      ) {
+        typeMap[pIdx] = 'structured';
+        blocksMap[pIdx] = pg.blocks ? [...pg.blocks] : [];
       }
       pg.segments.forEach((seg, sIdx) => {
         if (seg.box) {
@@ -1702,6 +1751,7 @@ export function AdminCreatorStudio({
     });
     setBuilderPageImages(imgMap);
     setBuilderPageTypes(typeMap);
+    setBuilderPageBlocks(blocksMap);
     setBuilderDesignedImages(designedMap);
     setBuilderDesignedDimensions({});
     setBuilderPageSources(sourceMap);
@@ -1845,6 +1895,149 @@ export function AdminCreatorStudio({
     setBuilderPageTypes((prev) => ({ ...prev, [nextPageIdx]: 'designed' }));
   };
 
+  const handleSwitchBuilderPageType = useCallback(
+    (pageIdx: number, nextType: BookPageType) => {
+      setBuilderPageTypes((prev) => ({ ...prev, [pageIdx]: nextType }));
+      if (nextType === 'structured') {
+        setBuilderPageBlocks((prev) => {
+          if (prev[pageIdx] && prev[pageIdx].length > 0) return prev;
+          const pg = builderPreviewPages[pageIdx];
+          const seeded: PageBlock[] = [];
+          if (pg?.blocks && pg.blocks.length > 0) {
+            return { ...prev, [pageIdx]: [...pg.blocks] };
+          }
+          seeded.push(createDefaultPageBlock('heading', pageIdx));
+          const existingText = pg?.segments
+            .map((s) => s.text.trim())
+            .filter(Boolean)
+            .join(' ');
+          if (existingText) {
+            seeded.push({
+              id: `p${pageIdx + 1}-para-seed`,
+              type: 'paragraph',
+              text: existingText,
+            });
+          } else {
+            seeded.push(createDefaultPageBlock('paragraph', pageIdx));
+          }
+          if (pg?.illustration.imageUrl) {
+            seeded.push({
+              id: `p${pageIdx + 1}-img-seed`,
+              type: 'image',
+              imageUrl: pg.illustration.imageUrl,
+              woodcutSvgScene: pg.illustration.woodcutSvgScene,
+              caption: pg.illustration.caption,
+            });
+          }
+          if (pg?.sourceLine) {
+            seeded.push({
+              id: `p${pageIdx + 1}-src-seed`,
+              type: 'sourceLine',
+              text: pg.sourceLine,
+            });
+          }
+          return { ...prev, [pageIdx]: seeded };
+        });
+      }
+    },
+    [builderPreviewPages]
+  );
+
+  const handleChangePageBlocks = useCallback(
+    (pageIdx: number, nextBlocks: PageBlock[]) => {
+      setBuilderPageBlocks((prev) => ({ ...prev, [pageIdx]: nextBlocks }));
+    },
+    []
+  );
+
+  const handleBuilderBlockImageUpload = useCallback(
+    async (pageIdx: number, blockId: string, file: File | undefined) => {
+      if (!file) return;
+      setBuilderBlockImgUploading(blockId);
+      try {
+        const optimizedFile = await compressImageFileForUpload(file);
+        const res = await uploadImageToCloudinary(optimizedFile, {
+          folder: 'puthighor/structured-blocks',
+        });
+        setBuilderPageBlocks((prev) => {
+          const list = prev[pageIdx] ?? [];
+          return {
+            ...prev,
+            [pageIdx]: list.map((blk) =>
+              blk.id === blockId && blk.type === 'image'
+                ? { ...blk, imageUrl: res.secureUrl }
+                : blk
+            ),
+          };
+        });
+      } catch (err) {
+        setBanner({
+          type: 'error',
+          text: extractFriendlyError(err),
+        });
+      } finally {
+        setBuilderBlockImgUploading(null);
+      }
+    },
+    []
+  );
+
+  const handleAddStructuredPageToBuilder = () => {
+    const starterSentence =
+      'এই পৃষ্ঠার মূল বর্ণনা এখানে লিখুন। চার্ট ও মাইন্ড ম্যাপ অডিও ছাড়াই ঝকঝকে দেখাবে।';
+    const nextPageIdx = builderPreviewPages.length;
+    const starterBlocks: PageBlock[] = [
+      createDefaultPageBlock('heading', nextPageIdx),
+      {
+        id: `p${nextPageIdx + 1}-para-starter`,
+        type: 'paragraph',
+        text: starterSentence,
+      },
+      createDefaultPageBlock('infoBox', nextPageIdx),
+      createDefaultPageBlock('sourceLine', nextPageIdx),
+    ];
+
+    if (builderStructuredPages) {
+      const nextPages: BookPage[] = [
+        ...builderStructuredPages,
+        {
+          id: `p${nextPageIdx + 1}`,
+          pageNumber: nextPageIdx + 1,
+          pageType: 'structured',
+          blocks: starterBlocks,
+          illustration: {
+            woodcutSvgScene: 'palm_manuscript',
+            plateNumber: `চিত্র ${toBengaliDigits(builderPorboNumber)}.${toBengaliDigits(nextPageIdx + 1)}`,
+            caption: '',
+            alt: '',
+          },
+          segments: buildSegmentsFromParagraphBlocks(
+            starterBlocks,
+            `p${nextPageIdx + 1}`
+          ),
+        },
+      ];
+      setBuilderStructuredPages(nextPages);
+    } else if (builderPreviewPages.length === 0) {
+      setBuilderRawText(starterSentence);
+    } else {
+      const baseText = builderRawText.includes('---')
+        ? builderRawText.trim()
+        : builderPreviewPages
+            .map((pg) =>
+              pg.segments
+                .map((s) => s.text.trim())
+                .filter(Boolean)
+                .join(' ')
+            )
+            .filter(Boolean)
+            .join('\n\n---\n\n');
+      setBuilderRawText(`${baseText}\n\n---\n\n${starterSentence}`);
+    }
+    setBuilderPageTypes((prev) => ({ ...prev, [nextPageIdx]: 'structured' }));
+    setBuilderPageBlocks((prev) => ({ ...prev, [nextPageIdx]: starterBlocks }));
+  };
+
   const handlePublishFromBuilder = async (mode: 'auto-or-manual' | 'text-only') => {
     if (!user || !authorized || isAnyAudioJobRunning) return;
 
@@ -1866,7 +2059,7 @@ export function AdminCreatorStudio({
     if (builderPreviewPages.length === 0) {
       setBanner({
         type: 'error',
-        text: 'গল্পের বাংলা পাঠ্য লিখুন বা পেস্ট করুন।',
+        text: 'গল্পের বাংলা পাঠ্য লিখুন বা স্ট্রাকচার্ড ব্লক যোগ করুন।',
       });
       return;
     }
@@ -1879,6 +2072,16 @@ export function AdminCreatorStudio({
       setBanner({
         type: 'error',
         text: `পৃষ্ঠা ${toBengaliDigits(missingDesignedPage.pageNumber)} "Designed Page" হিসেবে নির্বাচিত, কিন্তু পূর্ণ পৃষ্ঠার ছবি আপলোড করা হয়নি। অনুগ্রহ করে ছবি আপলোড করুন অথবা Normal Page-এ ফিরিয়ে নিন।`,
+      });
+      return;
+    }
+    const emptyStructuredPage = builderPreviewPages.find(
+      (pg) => pg.pageType === 'structured' && (!pg.blocks || pg.blocks.length === 0)
+    );
+    if (emptyStructuredPage) {
+      setBanner({
+        type: 'error',
+        text: `পৃষ্ঠা ${toBengaliDigits(emptyStructuredPage.pageNumber)} "Structured Blocks" হিসেবে নির্বাচিত, কিন্তু কোনো ব্লক যোগ করা হয়নি। অনুগ্রহ করে অন্তত একটি ব্লক যোগ করুন।`,
       });
       return;
     }
@@ -2001,7 +2204,11 @@ export function AdminCreatorStudio({
           nextTotalPorbos,
           user
         );
-      } else if (mode === 'auto-or-manual' && builderAutoRecord) {
+      } else if (
+        mode === 'auto-or-manual' &&
+        builderAutoRecord &&
+        builderChunkCount > 0
+      ) {
         // Full 1-click DeeVox auto-record + Cloudinary + Timestamp sync + Firestore publish
         setBuilderProgress({
           currentChunk: 0,
@@ -3119,6 +3326,9 @@ export function AdminCreatorStudio({
                         const designedPagesCount = porbo.pages.filter(
                           (pg) => pg.pageType === 'designed'
                         ).length;
+                        const structuredPagesCount = porbo.pages.filter(
+                          (pg) => pg.pageType === 'structured'
+                        ).length;
                         const uploadState = porboUploadProgress[porbo.id];
                         const isRecordingThis = recordingPorboId === porbo.id;
                         const isDragOver = dragOverPorboId === porbo.id;
@@ -3192,6 +3402,9 @@ export function AdminCreatorStudio({
                                 <p className="mt-1 text-[11px] text-[#B8A286]">
                                   {toBengaliDigits(porbo.pages.length)}টি পৃষ্ঠা
                                   • {toBengaliDigits(totalSentences)}টি বাক্য
+                                  {structuredPagesCount > 0
+                                    ? ` • ${toBengaliDigits(structuredPagesCount)}টি ব্লক পেজ`
+                                    : ''}
                                   {designedPagesCount > 0
                                     ? ` • ${toBengaliDigits(designedPagesCount)}টি ডিজাইনড পেজ`
                                     : ''}
@@ -3560,6 +3773,14 @@ export function AdminCreatorStudio({
                     <span className="text-[11px] text-[#9A846B]">
                       নতুন পৃষ্ঠা করতে ফাঁকা লাইন বা <code className="text-[#E5B869]">---</code> ব্যবহার করুন
                     </span>
+                    <button
+                      type="button"
+                      onClick={handleAddStructuredPageToBuilder}
+                      className="inline-flex items-center gap-1 rounded-[3px] border border-emerald-400/40 bg-emerald-950/35 px-2 py-0.5 text-[11px] font-medium text-emerald-200 hover:border-emerald-400 cursor-pointer"
+                    >
+                      <Plus className="h-3 w-3" />
+                      <span>স্ট্রাকচার্ড পেজ যোগ করুন</span>
+                    </button>
                     <button
                       type="button"
                       onClick={handleAddDesignedPageToBuilder}
@@ -3972,6 +4193,7 @@ export function AdminCreatorStudio({
                 <div className="space-y-3 max-h-[68vh] overflow-y-auto pr-1">
                   {builderPreviewPages.map((pg, idx) => {
                     const isDesigned = pg.pageType === 'designed';
+                    const isStructured = pg.pageType === 'structured';
                     const designedUrl =
                       pg.designedImageUrl || pg.illustration.imageUrl;
                     const dims = builderDesignedDimensions[idx];
@@ -3979,9 +4201,11 @@ export function AdminCreatorStudio({
                       <div
                         key={pg.id}
                         className={`rounded-[4px] border p-3 space-y-2.5 ${
-                          isDesigned
-                            ? 'border-[#E5B869]/45 bg-[#1B120B]'
-                            : 'border-[#E5B869]/15 bg-[#160E09]'
+                          isStructured
+                            ? 'border-emerald-400/45 bg-[#131A16]'
+                            : isDesigned
+                              ? 'border-[#E5B869]/45 bg-[#1B120B]'
+                              : 'border-[#E5B869]/15 bg-[#160E09]'
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3990,7 +4214,7 @@ export function AdminCreatorStudio({
                             {toBengaliDigits(pg.segments.length)} বাক্য)
                           </span>
 
-                          {/* Page Type Selector: Normal Page vs Designed Page */}
+                          {/* 3-Way Page Type Selector: Normal vs Structured Blocks vs Designed Image */}
                           <div
                             role="group"
                             aria-label={`পৃষ্ঠা ${toBengaliDigits(pg.pageNumber)} ধরন`}
@@ -3999,26 +4223,33 @@ export function AdminCreatorStudio({
                             <button
                               type="button"
                               onClick={() =>
-                                setBuilderPageTypes((prev) => ({
-                                  ...prev,
-                                  [idx]: 'normal',
-                                }))
+                                handleSwitchBuilderPageType(idx, 'normal')
                               }
                               className={`rounded-[2px] px-2 py-0.5 font-medium transition-colors cursor-pointer ${
-                                !isDesigned
+                                !isDesigned && !isStructured
                                   ? 'bg-[#E5B869] text-[#1B110B]'
                                   : 'text-[#CBB799] hover:text-[#FAF0DE]'
                               }`}
                             >
-                              Normal Page
+                              Normal
                             </button>
                             <button
                               type="button"
                               onClick={() =>
-                                setBuilderPageTypes((prev) => ({
-                                  ...prev,
-                                  [idx]: 'designed',
-                                }))
+                                handleSwitchBuilderPageType(idx, 'structured')
+                              }
+                              className={`rounded-[2px] px-2 py-0.5 font-medium transition-colors cursor-pointer ${
+                                isStructured
+                                  ? 'bg-emerald-400 text-[#12100E]'
+                                  : 'text-[#CBB799] hover:text-[#FAF0DE]'
+                              }`}
+                            >
+                              Structured
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleSwitchBuilderPageType(idx, 'designed')
                               }
                               className={`rounded-[2px] px-2 py-0.5 font-medium transition-colors cursor-pointer ${
                                 isDesigned
@@ -4026,12 +4257,26 @@ export function AdminCreatorStudio({
                                   : 'text-[#CBB799] hover:text-[#FAF0DE]'
                               }`}
                             >
-                              Designed Page
+                              Designed
                             </button>
                           </div>
                         </div>
 
-                        {isDesigned ? (
+                        {isStructured ? (
+                          <AdminPageBlocksEditor
+                            page={pg}
+                            pageIdx={idx}
+                            blocks={pg.blocks ?? []}
+                            uploadingBlockId={builderBlockImgUploading}
+                            onChangeBlocks={handleChangePageBlocks}
+                            onUploadBlockImage={(pIdx, bId, file) =>
+                              void handleBuilderBlockImageUpload(pIdx, bId, file)
+                            }
+                            onOpenMobilePreview={() =>
+                              setBuilderMobilePreviewPageIdx(idx)
+                            }
+                          />
+                        ) : isDesigned ? (
                           <AdminDesignedPageEditor
                             page={pg}
                             pageIdx={idx}
@@ -4116,31 +4361,33 @@ export function AdminCreatorStudio({
                         )}
 
                         {/* Per-Page Source / Reference Input (never spoken by TTS) */}
-                        <div className="pt-1">
-                          <label className="mb-1 block text-[10.5px] text-[#B8A286]">
-                            সূত্র / রেফারেন্স{' '}
-                            {isDesigned
-                              ? '(ঐচ্ছিক — ছবির ভেতর থাকলে খালি রাখুন)'
-                              : '(ঐচ্ছিক — শুধু পৃষ্ঠার নিচে দেখাবে, অডিওতে পড়া হবে না)'}
-                          </label>
-                          <input
-                            type="text"
-                            maxLength={280}
-                            value={
-                              builderPageSources[idx] !== undefined
-                                ? builderPageSources[idx]
-                                : (pg.sourceLine ?? '')
-                            }
-                            onChange={(e) =>
-                              setBuilderPageSources((prev) => ({
-                                ...prev,
-                                [idx]: e.target.value,
-                              }))
-                            }
-                            placeholder="যেমন: সূত্র: সহিহ বুখারি, হাদিস নং ৩১৯১"
-                            className="h-8 w-full rounded-[3px] border border-[#E5B869]/20 bg-[#120B07] px-2.5 text-[11.5px] text-[#FAF0DE] placeholder:text-[#7D6852] focus:border-[#E5B869] focus:outline-none"
-                          />
-                        </div>
+                        {!isStructured && (
+                          <div className="pt-1">
+                            <label className="mb-1 block text-[10.5px] text-[#B8A286]">
+                              সূত্র / রেফারেন্স{' '}
+                              {isDesigned
+                                ? '(ঐচ্ছিক — ছবির ভেতর থাকলে খালি রাখুন)'
+                                : '(ঐচ্ছিক — শুধু পৃষ্ঠার নিচে দেখাবে, অডিওতে পড়া হবে না)'}
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={280}
+                              value={
+                                builderPageSources[idx] !== undefined
+                                  ? builderPageSources[idx]
+                                  : (pg.sourceLine ?? '')
+                              }
+                              onChange={(e) =>
+                                setBuilderPageSources((prev) => ({
+                                  ...prev,
+                                  [idx]: e.target.value,
+                                }))
+                              }
+                              placeholder="যেমন: সূত্র: সহিহ বুখারি, হাদিস নং ৩১৯১"
+                              className="h-8 w-full rounded-[3px] border border-[#E5B869]/20 bg-[#120B07] px-2.5 text-[11.5px] text-[#FAF0DE] placeholder:text-[#7D6852] focus:border-[#E5B869] focus:outline-none"
+                            />
+                          </div>
+                        )}
 
                         <AdminPageCitationsPanel
                           page={pg}
@@ -4585,6 +4832,17 @@ export function AdminCreatorStudio({
       />
 
       <AdminDesignedMobilePreviewModal
+        page={
+          builderMobilePreviewPageIdx !== null
+            ? (builderPreviewPages[builderMobilePreviewPageIdx] ?? null)
+            : null
+        }
+        porboNumber={builderPorboNumber}
+        porboTitle={builderPorboTitle}
+        onClose={() => setBuilderMobilePreviewPageIdx(null)}
+      />
+
+      <AdminStructuredMobilePreviewModal
         page={
           builderMobilePreviewPageIdx !== null
             ? (builderPreviewPages[builderMobilePreviewPageIdx] ?? null)

@@ -18,8 +18,13 @@ import {
   type AudioSegment,
   type BookPage,
   type BookPageType,
+  type CardListBlockItem,
+  type ChartBlockNode,
   type KnowledgeDomain,
+  type MindMapBranch,
   type MujizaSubcategory,
+  type PageBlock,
+  type PageBlockTone,
   type Porbo,
   type PorboDeeVoxSettings,
   type PorboQuizQuestion,
@@ -31,6 +36,7 @@ import {
   type Story,
   type StoryCategory,
   type StorySubcategory,
+  type TimelineBlockEvent,
   type TimelineEraId,
   type WoodcutSceneId,
 } from '../types/story';
@@ -256,6 +262,7 @@ interface RawFirestorePage {
   sceneLocation?: string;
   pageType?: BookPageType | string;
   designedImageUrl?: string;
+  blocks?: unknown[];
   sourceLine?: string;
   imageUrl?: string;
   caption?: string;
@@ -264,6 +271,610 @@ interface RawFirestorePage {
   illustration?: Partial<BookPage['illustration']>;
   segments?: RawFirestoreSegment[];
   sentences?: RawFirestoreSegment[];
+}
+
+const VALID_BLOCK_TONES = new Set<PageBlockTone>([
+  'amber',
+  'emerald',
+  'sky',
+  'rose',
+  'violet',
+  'slate',
+]);
+
+function normalizeBlockTone(raw: unknown): PageBlockTone | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim() as PageBlockTone;
+  return VALID_BLOCK_TONES.has(trimmed) ? trimmed : undefined;
+}
+
+export function extractBengaliSentences(rawText: string): string[] {
+  return rawText
+    .replace(/\r\n/g, '\n')
+    .replace(/\n+/g, ' ')
+    .split(/(?<=[।?!])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+}
+
+export function extractParagraphSentencesFromBlocks(
+  blocks: PageBlock[]
+): string[] {
+  const sentences: string[] = [];
+  for (const block of blocks) {
+    if (block.type !== 'paragraph') continue;
+    sentences.push(...extractBengaliSentences(block.text));
+  }
+  return sentences;
+}
+
+export function buildSegmentsFromParagraphBlocks(
+  blocks: PageBlock[],
+  pageIdPrefix: string,
+  existingSegments: AudioSegment[] = []
+): AudioSegment[] {
+  const sentences = extractParagraphSentencesFromBlocks(blocks);
+  if (sentences.length === 0) return [];
+
+  let cursor = 0;
+  return sentences.map((sentence, sIdx) => {
+    const prev = existingSegments[sIdx];
+    const estSec = Math.max(
+      2.2,
+      Number((sentence.length / 11 + 0.4).toFixed(2))
+    );
+    const hasMatchingPrev = Boolean(prev && prev.text.trim() === sentence);
+    const startTime = hasMatchingPrev && prev
+      ? prev.startTime
+      : Number(cursor.toFixed(2));
+    const endTime = hasMatchingPrev && prev
+      ? prev.endTime
+      : Number((cursor + estSec).toFixed(2));
+    cursor = Math.max(cursor + estSec, endTime);
+
+    const detected = resolveSentenceProsody(sentence).mood;
+    const mood = detected === 'question' ? 'suspense' : detected;
+
+    return {
+      id: prev?.id || `${pageIdPrefix}-s${sIdx + 1}`,
+      text: sentence,
+      startTime,
+      endTime,
+      mood: prev?.mood ?? mood,
+      ...(prev?.speakerVoice ? { speakerVoice: prev.speakerVoice } : {}),
+      ...(prev?.citations && prev.citations.length > 0
+        ? { citations: prev.citations }
+        : {}),
+    };
+  });
+}
+
+/**
+ * Maps page-level `segments` sequentially onto `paragraph` blocks so each
+ * paragraph block highlights & seeks its own synchronized AudioSegment slice
+ * without ever feeding non-narration blocks (charts/mindMaps/sourceLine) to TTS.
+ */
+export function splitSegmentsByParagraphBlocks(
+  blocks: PageBlock[],
+  segments: AudioSegment[]
+): Map<string, AudioSegment[]> {
+  const result = new Map<string, AudioSegment[]>();
+  const paragraphBlocks = blocks.filter(
+    (b): b is Extract<PageBlock, { type: 'paragraph' }> =>
+      b.type === 'paragraph'
+  );
+  let cursor = 0;
+
+  paragraphBlocks.forEach((block, idx) => {
+    const sentences = extractBengaliSentences(block.text);
+    const isLast = idx === paragraphBlocks.length - 1;
+    const expectedCount = sentences.length;
+
+    if (cursor < segments.length) {
+      const sliceEnd = isLast
+        ? segments.length
+        : Math.min(segments.length, cursor + Math.max(1, expectedCount));
+      const sliced = segments.slice(cursor, sliceEnd);
+      cursor = sliceEnd;
+      if (sliced.length > 0) {
+        result.set(block.id, sliced);
+        return;
+      }
+    }
+
+    // Fallback read-only segments if previewing edited paragraph text before rebuild
+    result.set(
+      block.id,
+      sentences.map((text, sIdx) => ({
+        id: `${block.id}-s${sIdx + 1}`,
+        text,
+        startTime: sIdx * 3,
+        endTime: (sIdx + 1) * 3,
+        mood: 'narration',
+      }))
+    );
+  });
+
+  return result;
+}
+
+function flattenChartTreeItems(
+  items: unknown[],
+  parentId: string | null,
+  out: ChartBlockNode[],
+  idPrefix: string
+): void {
+  for (const item of items) {
+    if (out.length >= 32) break;
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const label = clampString(
+      typeof rec.label === 'string'
+        ? rec.label
+        : typeof rec.name === 'string'
+          ? rec.name
+          : typeof rec.title === 'string'
+            ? rec.title
+            : '',
+      140
+    );
+    if (!label) continue;
+    const nodeId =
+      typeof rec.id === 'string' && clampString(rec.id, 64)
+        ? clampString(rec.id, 64)
+        : `${idPrefix}-n${out.length + 1}`;
+    const sublabel = clampString(
+      typeof rec.sublabel === 'string'
+        ? rec.sublabel
+        : typeof rec.subtitle === 'string'
+          ? rec.subtitle
+          : typeof rec.role === 'string'
+            ? rec.role
+            : '',
+      140
+    );
+    const badge = clampString(
+      typeof rec.badge === 'string' ? rec.badge : '',
+      48
+    );
+    const tone = normalizeBlockTone(rec.tone);
+    const explicitParent =
+      rec.parentId === null
+        ? null
+        : typeof rec.parentId === 'string' && clampString(rec.parentId, 64)
+          ? clampString(rec.parentId, 64)
+          : parentId;
+
+    out.push({
+      id: nodeId,
+      label,
+      ...(sublabel ? { sublabel } : {}),
+      parentId: explicitParent,
+      ...(badge ? { badge } : {}),
+      ...(tone ? { tone } : {}),
+    });
+
+    if (Array.isArray(rec.children) && rec.children.length > 0) {
+      flattenChartTreeItems(rec.children, nodeId, out, idPrefix);
+    }
+  }
+}
+
+export function normalizePageBlocks(
+  rawBlocks: unknown,
+  pageIdPrefix: string
+): PageBlock[] | undefined {
+  if (!Array.isArray(rawBlocks) || rawBlocks.length === 0) return undefined;
+  const cleaned: PageBlock[] = [];
+
+  for (let i = 0; i < rawBlocks.length && cleaned.length < 40; i += 1) {
+    const raw = rawBlocks[i];
+    if (!raw || typeof raw !== 'object') continue;
+    const rec = raw as Record<string, unknown>;
+    const rawType = typeof rec.type === 'string' ? rec.type.trim() : '';
+    const blockId =
+      typeof rec.id === 'string' && clampString(rec.id, 64)
+        ? clampString(rec.id, 64)
+        : `${pageIdPrefix}-b${cleaned.length + 1}`;
+    const tone = normalizeBlockTone(rec.tone);
+
+    if (rawType === 'heading') {
+      const title = clampString(
+        typeof rec.title === 'string'
+          ? rec.title
+          : typeof rec.text === 'string'
+            ? rec.text
+            : '',
+        220
+      );
+      if (!title) continue;
+      const subtitle = clampString(
+        typeof rec.subtitle === 'string'
+          ? rec.subtitle
+          : typeof rec.subTitle === 'string'
+            ? rec.subTitle
+            : '',
+        240
+      );
+      const icon = clampString(
+        typeof rec.icon === 'string' ? rec.icon : '',
+        32
+      );
+      cleaned.push({
+        id: blockId,
+        type: 'heading',
+        title,
+        ...(subtitle ? { subtitle } : {}),
+        ...(icon ? { icon } : {}),
+        ...(tone ? { tone } : {}),
+      });
+    } else if (rawType === 'paragraph') {
+      const text = clampString(
+        typeof rec.text === 'string'
+          ? rec.text
+          : typeof rec.content === 'string'
+            ? rec.content
+            : '',
+        6000
+      );
+      if (!text) continue;
+      cleaned.push({
+        id: blockId,
+        type: 'paragraph',
+        text,
+        ...(tone ? { tone } : {}),
+      });
+    } else if (rawType === 'infoBox') {
+      const title = clampString(
+        typeof rec.title === 'string' ? rec.title : 'মূল তথ্য',
+        200
+      );
+      const rawItems = Array.isArray(rec.items)
+        ? rec.items
+        : Array.isArray(rec.points)
+          ? rec.points
+          : [];
+      const items = rawItems
+        .filter((it): it is string => typeof it === 'string')
+        .map((it) => clampString(it, 500))
+        .filter(Boolean)
+        .slice(0, 20);
+      if (!title && items.length === 0) continue;
+      const icon = clampString(
+        typeof rec.icon === 'string' ? rec.icon : '',
+        32
+      );
+      cleaned.push({
+        id: blockId,
+        type: 'infoBox',
+        title: title || 'মূল তথ্য',
+        ...(icon ? { icon } : {}),
+        ...(tone ? { tone } : {}),
+        items,
+      });
+    } else if (rawType === 'chart') {
+      const title = clampString(
+        typeof rec.title === 'string' ? rec.title : '',
+        200
+      );
+      const rootLabel = clampString(
+        typeof rec.rootLabel === 'string' ? rec.rootLabel : '',
+        140
+      );
+      const nodes: ChartBlockNode[] = [];
+      if (Array.isArray(rec.nodes)) {
+        flattenChartTreeItems(rec.nodes, null, nodes, blockId);
+      } else if (Array.isArray(rec.levels)) {
+        let prevParentId: string | null = null;
+        for (const lvl of rec.levels) {
+          if (!Array.isArray(lvl)) continue;
+          let firstOfLevelId: string | null = null;
+          for (const entry of lvl) {
+            if (nodes.length >= 32) break;
+            const label = clampString(
+              typeof entry === 'string'
+                ? entry
+                : entry && typeof entry === 'object' && typeof (entry as Record<string, unknown>).label === 'string'
+                  ? String((entry as Record<string, unknown>).label)
+                  : '',
+              140
+            );
+            if (!label) continue;
+            const nId = `${blockId}-n${nodes.length + 1}`;
+            if (!firstOfLevelId) firstOfLevelId = nId;
+            nodes.push({ id: nId, label, parentId: prevParentId });
+          }
+          if (firstOfLevelId) prevParentId = firstOfLevelId;
+        }
+      }
+      if (nodes.length === 0 && !rootLabel) continue;
+      cleaned.push({
+        id: blockId,
+        type: 'chart',
+        ...(title ? { title } : {}),
+        ...(tone ? { tone } : {}),
+        ...(rootLabel ? { rootLabel } : {}),
+        nodes,
+      });
+    } else if (rawType === 'mindMap') {
+      const title = clampString(
+        typeof rec.title === 'string' ? rec.title : '',
+        200
+      );
+      const centerLabel = clampString(
+        typeof rec.centerLabel === 'string'
+          ? rec.centerLabel
+          : typeof rec.center === 'string'
+            ? rec.center
+            : '',
+        140
+      );
+      const centerSublabel = clampString(
+        typeof rec.centerSublabel === 'string' ? rec.centerSublabel : '',
+        140
+      );
+      const rawBranches = Array.isArray(rec.branches)
+        ? rec.branches
+        : Array.isArray(rec.nodes)
+          ? rec.nodes
+          : Array.isArray(rec.items)
+            ? rec.items
+            : [];
+      const branches: MindMapBranch[] = [];
+      for (const br of rawBranches.slice(0, 12)) {
+        if (typeof br === 'string') {
+          const label = clampString(br, 140);
+          if (label) branches.push({ id: `${blockId}-br${branches.length + 1}`, label });
+        } else if (br && typeof br === 'object') {
+          const bRec = br as Record<string, unknown>;
+          const label = clampString(
+            typeof bRec.label === 'string'
+              ? bRec.label
+              : typeof bRec.title === 'string'
+                ? bRec.title
+                : '',
+            140
+          );
+          if (!label) continue;
+          const detail = clampString(
+            typeof bRec.detail === 'string'
+              ? bRec.detail
+              : typeof bRec.text === 'string'
+                ? bRec.text
+                : '',
+            220
+          );
+          const brTone = normalizeBlockTone(bRec.tone);
+          branches.push({
+            id:
+              typeof bRec.id === 'string' && clampString(bRec.id, 64)
+                ? clampString(bRec.id, 64)
+                : `${blockId}-br${branches.length + 1}`,
+            label,
+            ...(detail ? { detail } : {}),
+            ...(brTone ? { tone: brTone } : {}),
+          });
+        }
+      }
+      if (!centerLabel && branches.length === 0) continue;
+      cleaned.push({
+        id: blockId,
+        type: 'mindMap',
+        ...(title ? { title } : {}),
+        centerLabel: centerLabel || 'মূল বিষয়',
+        ...(centerSublabel ? { centerSublabel } : {}),
+        ...(tone ? { tone } : {}),
+        branches,
+      });
+    } else if (rawType === 'timeline') {
+      const title = clampString(
+        typeof rec.title === 'string' ? rec.title : '',
+        200
+      );
+      const rawEvents = Array.isArray(rec.events)
+        ? rec.events
+        : Array.isArray(rec.items)
+          ? rec.items
+          : Array.isArray(rec.steps)
+            ? rec.steps
+            : [];
+      const events: TimelineBlockEvent[] = [];
+      for (const ev of rawEvents.slice(0, 20)) {
+        if (!ev || typeof ev !== 'object') continue;
+        const eRec = ev as Record<string, unknown>;
+        const timeLabel = clampString(
+          typeof eRec.timeLabel === 'string'
+            ? eRec.timeLabel
+            : typeof eRec.time === 'string'
+              ? eRec.time
+              : typeof eRec.year === 'string'
+                ? eRec.year
+                : typeof eRec.date === 'string'
+                  ? eRec.date
+                  : '',
+          80
+        );
+        const evTitle = clampString(
+          typeof eRec.title === 'string'
+            ? eRec.title
+            : typeof eRec.label === 'string'
+              ? eRec.label
+              : '',
+          180
+        );
+        const description = clampString(
+          typeof eRec.description === 'string'
+            ? eRec.description
+            : typeof eRec.text === 'string'
+              ? eRec.text
+              : '',
+          400
+        );
+        if (!evTitle && !description) continue;
+        const evTone = normalizeBlockTone(eRec.tone);
+        events.push({
+          id:
+            typeof eRec.id === 'string' && clampString(eRec.id, 64)
+              ? clampString(eRec.id, 64)
+              : `${blockId}-ev${events.length + 1}`,
+          timeLabel: timeLabel || toBengaliDigits(events.length + 1),
+          title: evTitle || description.slice(0, 80),
+          ...(description ? { description } : {}),
+          ...(evTone ? { tone: evTone } : {}),
+        });
+      }
+      if (events.length === 0) continue;
+      cleaned.push({
+        id: blockId,
+        type: 'timeline',
+        ...(title ? { title } : {}),
+        ...(tone ? { tone } : {}),
+        events,
+      });
+    } else if (rawType === 'cardList') {
+      const title = clampString(
+        typeof rec.title === 'string' ? rec.title : '',
+        200
+      );
+      const rawCards = Array.isArray(rec.cards)
+        ? rec.cards
+        : Array.isArray(rec.items)
+          ? rec.items
+          : [];
+      const cards: CardListBlockItem[] = [];
+      for (const card of rawCards.slice(0, 16)) {
+        if (!card || typeof card !== 'object') continue;
+        const cRec = card as Record<string, unknown>;
+        const cTitle = clampString(
+          typeof cRec.title === 'string' ? cRec.title : '',
+          160
+        );
+        const cText = clampString(
+          typeof cRec.text === 'string'
+            ? cRec.text
+            : typeof cRec.description === 'string'
+              ? cRec.description
+              : '',
+          400
+        );
+        if (!cTitle && !cText) continue;
+        const badge = clampString(
+          typeof cRec.badge === 'string' ? cRec.badge : '',
+          48
+        );
+        const icon = clampString(
+          typeof cRec.icon === 'string' ? cRec.icon : '',
+          32
+        );
+        const cTone = normalizeBlockTone(cRec.tone);
+        cards.push({
+          id:
+            typeof cRec.id === 'string' && clampString(cRec.id, 64)
+              ? clampString(cRec.id, 64)
+              : `${blockId}-cd${cards.length + 1}`,
+          title: cTitle || cText.slice(0, 60),
+          text: cText,
+          ...(badge ? { badge } : {}),
+          ...(icon ? { icon } : {}),
+          ...(cTone ? { tone: cTone } : {}),
+        });
+      }
+      if (cards.length === 0) continue;
+      cleaned.push({
+        id: blockId,
+        type: 'cardList',
+        ...(title ? { title } : {}),
+        ...(tone ? { tone } : {}),
+        cards,
+      });
+    } else if (rawType === 'quoteBox') {
+      const arabicText = clampString(
+        typeof rec.arabicText === 'string'
+          ? rec.arabicText
+          : typeof rec.arabic === 'string'
+            ? rec.arabic
+            : '',
+        1200
+      );
+      const text = clampString(
+        typeof rec.text === 'string'
+          ? rec.text
+          : typeof rec.translation === 'string'
+            ? rec.translation
+            : typeof rec.quote === 'string'
+              ? rec.quote
+              : '',
+        1400
+      );
+      const reference = clampString(
+        typeof rec.reference === 'string'
+          ? rec.reference
+          : typeof rec.source === 'string'
+            ? rec.source
+            : '',
+        220
+      );
+      if (!text && !arabicText) continue;
+      cleaned.push({
+        id: blockId,
+        type: 'quoteBox',
+        ...(arabicText ? { arabicText } : {}),
+        text: text || arabicText,
+        ...(reference ? { reference } : {}),
+        ...(tone ? { tone } : {}),
+      });
+    } else if (rawType === 'sourceLine') {
+      const text = clampString(
+        typeof rec.text === 'string'
+          ? rec.text
+          : typeof rec.source === 'string'
+            ? rec.source
+            : typeof rec.reference === 'string'
+              ? rec.reference
+              : '',
+        320
+      );
+      if (!text) continue;
+      cleaned.push({
+        id: blockId,
+        type: 'sourceLine',
+        text,
+      });
+    } else if (rawType === 'image') {
+      const imageUrl = sanitizeAssetUrl(
+        typeof rec.imageUrl === 'string'
+          ? rec.imageUrl
+          : typeof rec.url === 'string'
+            ? rec.url
+            : typeof rec.src === 'string'
+              ? rec.src
+              : undefined,
+        1000
+      );
+      const woodcutSvgScene =
+        typeof rec.woodcutSvgScene === 'string' && rec.woodcutSvgScene.trim()
+          ? (rec.woodcutSvgScene.trim() as WoodcutSceneId)
+          : undefined;
+      const caption = clampString(
+        typeof rec.caption === 'string' ? rec.caption : '',
+        280
+      );
+      const alt = clampString(
+        typeof rec.alt === 'string' ? rec.alt : caption,
+        200
+      );
+      cleaned.push({
+        id: blockId,
+        type: 'image',
+        ...(imageUrl ? { imageUrl } : {}),
+        ...(woodcutSvgScene ? { woodcutSvgScene } : {}),
+        ...(caption ? { caption } : {}),
+        ...(alt ? { alt } : {}),
+      });
+    }
+  }
+
+  return cleaned.length > 0 ? cleaned : undefined;
 }
 
 export function normalizeSentenceBox(
@@ -399,6 +1010,21 @@ export function normalizePages(rawPages: unknown, porboId: string): BookPage[] {
       clampString(p.illustration?.alt, 200) ||
       `পৃষ্ঠা ${toBengaliDigits(idx + 1)}`;
 
+    const pageId = clampString(p.id, 64) || `${porboId}-pg-${idx + 1}`;
+    const normalizedBlocks = Array.isArray(p.blocks)
+      ? normalizePageBlocks(p.blocks, pageId)
+      : undefined;
+    const hasStructuredBlocks = Boolean(
+      normalizedBlocks && normalizedBlocks.length > 0
+    );
+
+    const resolvedPageType: BookPageType | undefined =
+      hasStructuredBlocks || p.pageType === 'structured'
+        ? 'structured'
+        : p.pageType === 'designed'
+          ? 'designed'
+          : undefined;
+
     const rawSegmentList =
       Array.isArray(p.segments) && p.segments.length > 0
         ? p.segments
@@ -441,20 +1067,20 @@ export function normalizePages(rawPages: unknown, porboId: string): BookPage[] {
             ...(citations ? { citations } : {}),
           };
         })
-      : [
-          {
-            id: `${porboId}-p${idx + 1}-s1`,
-            text: '...',
-            startTime: 0,
-            endTime: 3,
-            mood: 'narration',
-          },
-        ];
+      : hasStructuredBlocks && normalizedBlocks
+        ? buildSegmentsFromParagraphBlocks(normalizedBlocks, pageId)
+        : [
+            {
+              id: `${porboId}-p${idx + 1}-s1`,
+              text: '...',
+              startTime: 0,
+              endTime: 3,
+              mood: 'narration',
+            },
+          ];
 
     const resolvedSceneLocation = clampString(p.sceneLocation, 80) || undefined;
     const resolvedSourceLine = clampString(p.sourceLine, 280) || undefined;
-    const resolvedPageType: BookPageType | undefined =
-      p.pageType === 'designed' ? 'designed' : undefined;
     const resolvedDesignedImageUrl = sanitizeAssetUrl(
       p.designedImageUrl ??
         (resolvedPageType === 'designed'
@@ -464,7 +1090,7 @@ export function normalizePages(rawPages: unknown, porboId: string): BookPage[] {
     );
 
     return {
-      id: clampString(p.id, 64) || `${porboId}-pg-${idx + 1}`,
+      id: pageId,
       pageNumber:
         typeof p.pageNumber === 'number' && p.pageNumber > 0
           ? p.pageNumber
@@ -473,9 +1099,16 @@ export function normalizePages(rawPages: unknown, porboId: string): BookPage[] {
       chapterMotif: clampString(p.chapterMotif, 120) || undefined,
       ...(resolvedSceneLocation ? { sceneLocation: resolvedSceneLocation } : {}),
       ...(resolvedSourceLine ? { sourceLine: resolvedSourceLine } : {}),
-      ...(resolvedPageType === 'designed' ? { pageType: 'designed' as const } : {}),
+      ...(resolvedPageType === 'designed'
+        ? { pageType: 'designed' as const }
+        : resolvedPageType === 'structured'
+          ? { pageType: 'structured' as const }
+          : {}),
       ...(resolvedPageType === 'designed' && resolvedDesignedImageUrl
         ? { designedImageUrl: resolvedDesignedImageUrl }
+        : {}),
+      ...(normalizedBlocks && normalizedBlocks.length > 0
+        ? { blocks: normalizedBlocks }
         : {}),
       illustration: {
         imageUrl: resolvedImageUrl || undefined,
@@ -489,11 +1122,140 @@ export function normalizePages(rawPages: unknown, porboId: string): BookPage[] {
   });
 }
 
+function serializePageBlocksForFirestore(blocks: PageBlock[]): Record<string, unknown>[] {
+  return blocks.map((b) => {
+    switch (b.type) {
+      case 'heading':
+        return {
+          id: b.id,
+          type: 'heading',
+          title: clampString(b.title, 220),
+          ...(b.subtitle ? { subtitle: clampString(b.subtitle, 240) } : {}),
+          ...(b.icon ? { icon: clampString(b.icon, 32) } : {}),
+          ...(b.tone ? { tone: b.tone } : {}),
+        };
+      case 'paragraph':
+        return {
+          id: b.id,
+          type: 'paragraph',
+          text: clampString(b.text, 6000),
+          ...(b.tone ? { tone: b.tone } : {}),
+        };
+      case 'infoBox':
+        return {
+          id: b.id,
+          type: 'infoBox',
+          title: clampString(b.title, 200),
+          ...(b.icon ? { icon: clampString(b.icon, 32) } : {}),
+          ...(b.tone ? { tone: b.tone } : {}),
+          items: b.items.map((it) => clampString(it, 500)).filter(Boolean),
+        };
+      case 'chart':
+        return {
+          id: b.id,
+          type: 'chart',
+          ...(b.title ? { title: clampString(b.title, 200) } : {}),
+          ...(b.tone ? { tone: b.tone } : {}),
+          ...(b.rootLabel ? { rootLabel: clampString(b.rootLabel, 140) } : {}),
+          nodes: b.nodes.map((n) => ({
+            id: n.id,
+            label: clampString(n.label, 140),
+            ...(n.sublabel ? { sublabel: clampString(n.sublabel, 140) } : {}),
+            ...(n.parentId !== undefined ? { parentId: n.parentId } : {}),
+            ...(n.badge ? { badge: clampString(n.badge, 48) } : {}),
+            ...(n.tone ? { tone: n.tone } : {}),
+          })),
+        };
+      case 'mindMap':
+        return {
+          id: b.id,
+          type: 'mindMap',
+          ...(b.title ? { title: clampString(b.title, 200) } : {}),
+          centerLabel: clampString(b.centerLabel, 140),
+          ...(b.centerSublabel
+            ? { centerSublabel: clampString(b.centerSublabel, 140) }
+            : {}),
+          ...(b.tone ? { tone: b.tone } : {}),
+          branches: b.branches.map((br) => ({
+            ...(br.id ? { id: br.id } : {}),
+            label: clampString(br.label, 140),
+            ...(br.detail ? { detail: clampString(br.detail, 220) } : {}),
+            ...(br.tone ? { tone: br.tone } : {}),
+          })),
+        };
+      case 'timeline':
+        return {
+          id: b.id,
+          type: 'timeline',
+          ...(b.title ? { title: clampString(b.title, 200) } : {}),
+          ...(b.tone ? { tone: b.tone } : {}),
+          events: b.events.map((ev) => ({
+            ...(ev.id ? { id: ev.id } : {}),
+            timeLabel: clampString(ev.timeLabel, 80),
+            title: clampString(ev.title, 180),
+            ...(ev.description
+              ? { description: clampString(ev.description, 400) }
+              : {}),
+            ...(ev.tone ? { tone: ev.tone } : {}),
+          })),
+        };
+      case 'cardList':
+        return {
+          id: b.id,
+          type: 'cardList',
+          ...(b.title ? { title: clampString(b.title, 200) } : {}),
+          ...(b.tone ? { tone: b.tone } : {}),
+          cards: b.cards.map((c) => ({
+            ...(c.id ? { id: c.id } : {}),
+            title: clampString(c.title, 160),
+            text: clampString(c.text, 400),
+            ...(c.badge ? { badge: clampString(c.badge, 48) } : {}),
+            ...(c.icon ? { icon: clampString(c.icon, 32) } : {}),
+            ...(c.tone ? { tone: c.tone } : {}),
+          })),
+        };
+      case 'quoteBox':
+        return {
+          id: b.id,
+          type: 'quoteBox',
+          ...(b.arabicText
+            ? { arabicText: clampString(b.arabicText, 1200) }
+            : {}),
+          text: clampString(b.text, 1400),
+          ...(b.reference ? { reference: clampString(b.reference, 220) } : {}),
+          ...(b.tone ? { tone: b.tone } : {}),
+        };
+      case 'sourceLine':
+        return {
+          id: b.id,
+          type: 'sourceLine',
+          text: clampString(b.text, 320),
+        };
+      case 'image': {
+        const cleanUrl = sanitizeAssetUrl(b.imageUrl, 1000);
+        return {
+          id: b.id,
+          type: 'image',
+          ...(cleanUrl ? { imageUrl: cleanUrl } : {}),
+          ...(b.woodcutSvgScene
+            ? { woodcutSvgScene: b.woodcutSvgScene }
+            : {}),
+          ...(b.caption ? { caption: clampString(b.caption, 280) } : {}),
+          ...(b.alt ? { alt: clampString(b.alt, 200) } : {}),
+        };
+      }
+    }
+  });
+}
+
 function serializePagesForFirestore(pages: BookPage[], porboId: string) {
   return normalizePages(pages, porboId).map((pg) => {
     const cleanSceneLocation = clampString(pg.sceneLocation, 80);
     const cleanSourceLine = clampString(pg.sourceLine, 280);
     const isDesigned = pg.pageType === 'designed';
+    const isStructured =
+      pg.pageType === 'structured' ||
+      Boolean(pg.blocks && pg.blocks.length > 0);
     const cleanDesignedImageUrl = isDesigned
       ? sanitizeAssetUrl(pg.designedImageUrl, 1000)
       : '';
@@ -504,9 +1266,16 @@ function serializePagesForFirestore(pages: BookPage[], porboId: string) {
       chapterMotif: pg.chapterMotif ?? '',
       ...(cleanSceneLocation ? { sceneLocation: cleanSceneLocation } : {}),
       ...(cleanSourceLine ? { sourceLine: cleanSourceLine } : {}),
-      ...(isDesigned ? { pageType: 'designed' } : {}),
+      ...(isStructured
+        ? { pageType: 'structured' }
+        : isDesigned
+          ? { pageType: 'designed' }
+          : {}),
       ...(isDesigned && cleanDesignedImageUrl
         ? { designedImageUrl: cleanDesignedImageUrl }
+        : {}),
+      ...(isStructured && pg.blocks && pg.blocks.length > 0
+        ? { blocks: serializePageBlocksForFirestore(pg.blocks) }
         : {}),
       imageUrl: sanitizeAssetUrl(pg.illustration.imageUrl, 1000),
       caption: clampString(pg.illustration.caption, 280),

@@ -145,7 +145,124 @@ export interface BookIllustration {
   alt: string;
 }
 
-export type BookPageType = 'normal' | 'designed';
+export type BookPageType = 'normal' | 'designed' | 'structured';
+
+export type PageBlockTone =
+  | 'amber'
+  | 'emerald'
+  | 'sky'
+  | 'rose'
+  | 'violet'
+  | 'slate';
+
+export interface ChartBlockNode {
+  id: string;
+  label: string;
+  sublabel?: string;
+  parentId?: string | null;
+  badge?: string;
+  tone?: PageBlockTone;
+}
+
+export interface MindMapBranch {
+  id?: string;
+  label: string;
+  detail?: string;
+  tone?: PageBlockTone;
+}
+
+export interface TimelineBlockEvent {
+  id?: string;
+  timeLabel: string;
+  title: string;
+  description?: string;
+  tone?: PageBlockTone;
+}
+
+export interface CardListBlockItem {
+  id?: string;
+  title: string;
+  text: string;
+  badge?: string;
+  icon?: string;
+  tone?: PageBlockTone;
+}
+
+export type PageBlock =
+  | {
+      id: string;
+      type: 'heading';
+      title: string;
+      subtitle?: string;
+      icon?: string;
+      tone?: PageBlockTone;
+    }
+  | {
+      id: string;
+      type: 'paragraph';
+      text: string;
+      tone?: PageBlockTone;
+    }
+  | {
+      id: string;
+      type: 'infoBox';
+      title: string;
+      icon?: string;
+      tone?: PageBlockTone;
+      items: string[];
+    }
+  | {
+      id: string;
+      type: 'chart';
+      title?: string;
+      tone?: PageBlockTone;
+      rootLabel?: string;
+      nodes: ChartBlockNode[];
+    }
+  | {
+      id: string;
+      type: 'mindMap';
+      title?: string;
+      centerLabel: string;
+      centerSublabel?: string;
+      tone?: PageBlockTone;
+      branches: MindMapBranch[];
+    }
+  | {
+      id: string;
+      type: 'timeline';
+      title?: string;
+      tone?: PageBlockTone;
+      events: TimelineBlockEvent[];
+    }
+  | {
+      id: string;
+      type: 'cardList';
+      title?: string;
+      tone?: PageBlockTone;
+      cards: CardListBlockItem[];
+    }
+  | {
+      id: string;
+      type: 'quoteBox';
+      arabicText?: string;
+      text: string;
+      reference?: string;
+      tone?: PageBlockTone;
+    }
+  | {
+      id: string;
+      type: 'sourceLine';
+      text: string;
+    }
+  | {
+      id: string;
+      type: 'image';
+      imageUrl?: string;
+      woodcutSvgScene?: WoodcutSceneId;
+      caption?: string;
+      alt?: string;
+    };
 
 export interface BookPage {
   id: string;
@@ -156,10 +273,12 @@ export interface BookPage {
   sceneLocation?: string;
   /** Optional page-specific MP3/WAV audio URL */
   audioUrl?: string;
-  /** Presentation mode: 'normal' (illustration + prose) or 'designed' (full 3:4 1080x1440 chart/timeline/infographic) */
+  /** Presentation mode: 'normal', 'designed' (3:4 infographic image), or 'structured' (crisp vector/HTML blocks) */
   pageType?: BookPageType;
   /** Full-page 3:4 image URL when pageType === 'designed' */
   designedImageUrl?: string;
+  /** Crisp structured page blocks when pageType === 'structured' */
+  blocks?: PageBlock[];
   /** Optional per-page Source / Reference line shown quietly at bottom (never spoken by TTS) */
   sourceLine?: string;
   illustration: BookIllustration;

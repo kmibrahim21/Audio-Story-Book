@@ -346,6 +346,68 @@ const SAMPLE_DESIGNED_PAGE_JSON = JSON.stringify(
   2
 );
 
+const SAMPLE_STRUCTURED_PAGE_JSON = JSON.stringify(
+  {
+    porboNumber: 1,
+    title: 'কুরাইশ বংশের পবিত্র ধারা ও মহানবী ﷺ-এর শৈশব',
+    pages: [
+      {
+        pageNumber: 1,
+        pageType: 'structured',
+        blocks: [
+          {
+            id: 'b-head',
+            type: 'heading',
+            title: 'রাসুলুল্লাহ ﷺ-এর বরকতময় বংশধারা ও শৈশব',
+            subtitle: 'কুরাইশ গোত্রের শ্রেষ্ঠ পরিবারে আলোর সূচনা',
+            icon: 'sparkles',
+            tone: 'amber',
+          },
+          {
+            id: 'b-p1',
+            type: 'paragraph',
+            text: 'মক্কার সম্ভ্রান্ত কুরাইশ গোত্রের বনু হাশিম শাখায় জন্মগ্রহণ করেন মানবতার মুক্তির দূত মুহাম্মদ ﷺ। তাঁর পবিত্র বংশধারা পিতা আবদুল্লাহ ও দাদা আবদুল মুত্তালিবের মাধ্যমে সরাসরি ইবরাহিম (আ.)-এর সাথে মিলিত হয়েছে।',
+          },
+          {
+            id: 'b-chart',
+            type: 'chart',
+            title: 'পবিত্র বংশলতিকা (নসবনামা)',
+            tone: 'emerald',
+            rootLabel: 'কুরাইশ (ফিহর)',
+            nodes: [
+              { id: 'c1', label: 'আবদুল মুত্তালিব', sublabel: 'কাবার তত্ত্বাবধায়ক', parentId: null },
+              { id: 'c2', label: 'আবদুল্লাহ (রা.)', sublabel: 'পিতা', badge: 'বনু হাশিম', parentId: 'c1' },
+              { id: 'c3', label: 'আবু তালিব', sublabel: 'চাচা ও অভিভাবক', parentId: 'c1' },
+              { id: 'c4', label: 'মুহাম্মদ ﷺ', sublabel: 'সর্বশেষ নবী', badge: 'নবুয়ত', parentId: 'c2', tone: 'amber' },
+            ],
+          },
+          {
+            id: 'b-mind',
+            type: 'mindMap',
+            title: 'শৈশবের চারটি উজ্জ্বল গুণ',
+            centerLabel: 'আল-আমীন ﷺ',
+            centerSublabel: 'মক্কার আস্থার প্রতীক',
+            tone: 'sky',
+            branches: [
+              { label: 'সত্যবাদিতা', detail: 'কখনো একটি মিথ্যাও বলেননি', tone: 'emerald' },
+              { label: 'আমানতদারিতা', detail: 'সবার মূল্যবান সম্পদ সুরক্ষিত রাখতেন', tone: 'amber' },
+              { label: 'দয়া ও ন্যায়', detail: 'অসহায় ও ইয়াতিমদের পাশে দাঁড়াতেন', tone: 'rose' },
+              { label: 'বিনয় ও গাম্ভীর্য', detail: 'অহংকারহীন শান্ত স্বভাব', tone: 'violet' },
+            ],
+          },
+          {
+            id: 'b-src',
+            type: 'sourceLine',
+            text: 'সূত্র: আর-রাহীকুল মাখতূম, বংশপরিচয় ও জন্ম অধ্যায়',
+          },
+        ],
+      },
+    ],
+  },
+  null,
+  2
+);
+
 function parseImportedPorboJson(
   rawText: string,
   fallbackPorboNumber: number
@@ -375,17 +437,19 @@ function parseImportedPorboJson(
       }
     } else if (
       rec.pageType === 'designed' ||
+      rec.pageType === 'structured' ||
+      Array.isArray(rec.blocks) ||
       Array.isArray(rec.sentences) ||
       Array.isArray(rec.segments)
     ) {
-      // Single-page JSON import (e.g. { pageType: "designed", imageUrl, sourceLine, sentences: [...] })
+      // Single-page JSON import (Designed Page or Structured Blocks Page)
       rawPages = [rec];
     }
   }
 
   if (!Array.isArray(rawPages) || rawPages.length === 0) {
     throw new Error(
-      'JSON-এ বৈধ `pages` তালিকা বা Designed Page অবজেক্ট পাওয়া যায়নি। প্রতিটি পৃষ্ঠায় `segments` অথবা `sentences` অ্যারে থাকতে হবে।'
+      'JSON-এ বৈধ `pages` তালিকা, `blocks` অথবা Designed Page অবজেক্ট পাওয়া যায়নি। প্রতিটি পৃষ্ঠায় `blocks`, `segments` অথবা `sentences` থাকতে হবে।'
     );
   }
 
@@ -513,7 +577,8 @@ export const AdminJsonImportModal: React.FC<AdminJsonImportModalProps> = ({
 
         <div className="overflow-y-auto p-5 space-y-3">
           <p className="text-xs leading-relaxed text-[#CBB799]">
-            পর্বের <code className="text-[#E5B869]">pages</code> ও প্রতিটি বাক্যের{' '}
+            পর্বের <code className="text-[#E5B869]">pages</code>, স্ট্রাকচার্ড{' '}
+            <code className="text-[#E5B869]">blocks[]</code> ও প্রতিটি বাক্যের{' '}
             <code className="text-[#E5B869]">citations[]</code> (কুরআনের আয়াত, সহীহ হাদিস, তাফসীর ও ঐতিহাসিক সূত্র) সহ JSON সরাসরি ইম্পোর্ট করুন। অডিও সিঙ্ক ও পাঠ্য সম্পূর্ণ অক্ষুণ্ণ থাকবে।
           </p>
 
@@ -553,6 +618,17 @@ export const AdminJsonImportModal: React.FC<AdminJsonImportModalProps> = ({
               className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[#E5B869]/25 bg-[#150E09] px-3 text-xs text-[#F5CC7B] hover:border-[#E5B869]/60 cursor-pointer"
             >
               <span>ডিজাইনড পেজ JSON নমুনা</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setErrorMsg(null);
+                setRawJson(SAMPLE_STRUCTURED_PAGE_JSON);
+              }}
+              className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-emerald-400/35 bg-emerald-950/35 px-3 text-xs font-medium text-emerald-200 hover:border-emerald-400 cursor-pointer"
+            >
+              <span>স্ট্রাকচার্ড ব্লক JSON নমুনা</span>
             </button>
           </div>
 

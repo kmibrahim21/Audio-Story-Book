@@ -488,6 +488,77 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
     );
   };
 
+  const isStructuredSpread = Boolean(
+    isStructuredPage(displayedRightPage) && displayedRightPage.blocks
+  );
+  const isMobileStructured = Boolean(
+    isStructuredPage(currentPage) && currentPage.blocks
+  );
+
+  const renderDesktopEndOfPorboCard = () => (
+    <div className="mt-4 rounded-[4px] border border-[var(--desk-border)] bg-[var(--paper-alt)] p-3.5 text-[var(--ink-primary)]">
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div>
+          <p className="text-[11px] font-medium text-[var(--accent)]">
+            পর্ব {toBengaliDigits(porbo.number)} সমাপ্ত
+          </p>
+          <p className="font-literary mt-0.5 text-xs font-semibold text-[var(--ink-primary)]">
+            {nextPorbo
+              ? `পরবর্তী: পর্ব ${toBengaliDigits(nextPorbo.number)} — ${nextPorbo.title}`
+              : 'অভিনন্দন! আপনি সম্পূর্ণ উপাখ্যানটি পাঠ করেছেন।'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {onCompletePorbo && (
+            <button
+              type="button"
+              onClick={onCompletePorbo}
+              className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--accent)]/45 bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-fg)] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>পর্ব সম্পন্ন</span>
+            </button>
+          )}
+          {nextPorbo ? (
+            <button
+              type="button"
+              onClick={onNextPorbo}
+              className="inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <span>পরবর্তী পর্ব পড়ুন</span>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onBackToShelf}
+              className="inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>গ্রন্থাগারে ফিরুন</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {autoAdvanceSeconds !== null && nextPorbo && (
+        <div className="mt-2.5 flex items-center justify-between border-t border-[var(--desk-border)] pt-2 text-[11px] text-[var(--ink-secondary)]">
+          <span>
+            {toBengaliDigits(autoAdvanceSeconds)} সেকেন্ডের মধ্যে পরবর্তী পর্ব স্বয়ংক্রিয়ভাবে শুরু হবে...
+          </span>
+          <button
+            type="button"
+            onClick={onCancelAutoAdvance}
+            className="font-medium text-[var(--accent)] hover:underline cursor-pointer"
+          >
+            বাতিল করুন
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div className="relative mx-auto flex w-full max-w-[1060px] flex-col items-center px-3 sm:px-5">
       {/* Mood-Reactive Ambient Desk Vignette Layers (smooth 1.2s ease crossfade; never dims paper text contrast) */}
@@ -663,14 +734,154 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                 marginRight: `${Math.max(0, rightStackWidth - 3)}px`,
               }}
             >
-              {/* LEFT PAGE: Archival Illustration Plate or Full Designed Page */}
-              <div
-                className={`paper-texture book-page-left relative flex min-h-0 flex-col justify-between border-r border-[var(--desk-border)] ${
-                  isDesignedPage(displayedLeftPage)
-                    ? 'px-3.5 py-3 lg:px-4 lg:py-3.5'
-                    : 'px-5 py-4 lg:px-7 lg:py-5'
-                }`}
-              >
+              {isStructuredSpread && displayedRightPage.blocks ? (
+                <div
+                  className={`col-span-2 relative flex min-h-0 flex-col overflow-hidden ${
+                    theme === 'night'
+                      ? 'bg-[#17151D] text-[#EFEAF4]'
+                      : 'bg-white text-[#1E1B24]'
+                  }`}
+                >
+                  {/* Clean Editorial Utility Bar */}
+                  <div
+                    className={`relative z-10 shrink-0 flex items-center justify-between gap-2 px-4 py-1.5 border-b text-[11px] ${
+                      theme === 'night'
+                        ? 'border-white/10 bg-[#1C1924] text-[#C6BED4]'
+                        : 'border-[#EAE4F0] bg-[#FAF9FC] text-[#5C5366]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-literary font-semibold truncate">
+                        {story.title}
+                      </span>
+                      <span className="opacity-40">·</span>
+                      <span
+                        className={`font-medium truncate ${
+                          theme === 'night' ? 'text-[#D8B4FE]' : 'text-[#6D328A]'
+                        }`}
+                      >
+                        পর্ব {toBengaliDigits(porbo.number)} · {porbo.title}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={onToggleBookmark}
+                        aria-label={
+                          isBookmarked ? 'বুকমার্ক সরান' : 'এই পৃষ্ঠা বুকমার্ক করুন'
+                        }
+                        className={`inline-flex items-center gap-1 rounded-[3px] px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                          isBookmarked
+                            ? 'text-[#6D328A] bg-[#6D328A]/10'
+                            : 'hover:opacity-80'
+                        }`}
+                      >
+                        <Bookmark
+                          className={`h-3 w-3 ${isBookmarked ? 'fill-current' : ''}`}
+                          aria-hidden="true"
+                        />
+                        <span>{isBookmarked ? 'বুকমার্ক করা' : 'বুকমার্ক'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setZoomedStructuredPage(displayedRightPage)}
+                        className={`inline-flex items-center gap-1 rounded-[3px] border px-2 py-0.5 text-[10.5px] font-semibold transition-colors cursor-pointer ${
+                          theme === 'night'
+                            ? 'border-purple-400/35 bg-purple-950/40 text-purple-200 hover:border-purple-300'
+                            : 'border-[#6D328A]/30 bg-white text-[#6D328A] hover:border-[#6D328A]'
+                        }`}
+                      >
+                        <Maximize2 className="h-3 w-3" aria-hidden="true" />
+                        <span>বড় জুম</span>
+                      </button>
+
+                      <span className="tabular-nums opacity-80 whitespace-nowrap">
+                        {toBengaliDigits(displayedRightPage.pageNumber)} /{' '}
+                        {toBengaliDigits(totalPages)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Full Magazine Spread Body (Left Visual + Right Main Text) */}
+                  <div
+                    ref={rightPageScrollRef}
+                    className="book-page-scroll relative z-10 min-h-0 flex-1 overflow-y-auto"
+                  >
+                    <StructuredBlocksRenderer
+                      blocks={displayedRightPage.blocks}
+                      segments={displayedRightPage.segments}
+                      isPorboOpener={displayedRightPage.isPorboOpener}
+                      porboTitle={porbo.title}
+                      porboNumber={porbo.number}
+                      pageNumber={displayedRightPage.pageNumber}
+                      totalPages={totalPages}
+                      chapterMotif={displayedRightPage.chapterMotif}
+                      visualType={displayedRightPage.visualType}
+                      fallbackSourceLine={displayedRightPage.sourceLine}
+                      fontScale={fontScale}
+                      theme={theme}
+                      activeSegmentId={activeSegmentId}
+                      activeSegmentProgress={activeSegmentProgress}
+                      isPlaying={isPlaying}
+                      glossary={story.glossary}
+                      citationsContent={renderPageDalilSection(
+                        displayedRightPageCitations
+                      )}
+                      footerExtraContent={
+                        displayedRightPage.pageNumber === totalPages
+                          ? renderDesktopEndOfPorboCard()
+                          : undefined
+                      }
+                      onSeekSegment={onSeekSegment}
+                      onSelectGlossary={onSelectGlossary}
+                      onSelectCitation={handleOpenCitation}
+                    />
+                  </div>
+
+                  {/* Left Outer Corner Drag/Click Hotzone */}
+                  {!isFirstPage && (
+                    <div
+                      role="button"
+                      tabIndex={-1}
+                      aria-label="আগের পৃষ্ঠায় যান"
+                      onPointerDown={(e) => handleCornerPointerDown('left', e)}
+                      onPointerMove={handleCornerPointerMove}
+                      onPointerUp={handleCornerPointerUp}
+                      className="group/corner absolute bottom-0 left-0 z-20 h-16 w-16 cursor-pointer touch-none"
+                      title="আগের পৃষ্ঠা উল্টাতে ক্লিক বা টানুন"
+                    >
+                      <div className="corner-peel-left absolute bottom-0 left-0 h-5 w-5 opacity-45 group-hover/corner:h-9 group-hover/corner:w-9 group-hover/corner:opacity-90" />
+                    </div>
+                  )}
+
+                  {/* Right Outer Corner Drag/Click Hotzone */}
+                  {!isLastPage && (
+                    <div
+                      role="button"
+                      tabIndex={-1}
+                      aria-label="পরবর্তী পৃষ্ঠায় যান"
+                      onPointerDown={(e) => handleCornerPointerDown('right', e)}
+                      onPointerMove={handleCornerPointerMove}
+                      onPointerUp={handleCornerPointerUp}
+                      className="group/corner absolute right-0 bottom-0 z-20 h-16 w-16 cursor-pointer touch-none"
+                      title="পরবর্তী পৃষ্ঠা উল্টাতে ক্লিক বা টানুন"
+                    >
+                      <div className="corner-peel-right absolute right-0 bottom-0 h-5 w-5 opacity-45 group-hover/corner:h-9 group-hover/corner:w-9 group-hover/corner:opacity-90" />
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {/* LEFT PAGE: Archival Illustration Plate or Full Designed Page */}
+                  <div
+                    className={`paper-texture book-page-left relative flex min-h-0 flex-col justify-between border-r border-[var(--desk-border)] ${
+                      isDesignedPage(displayedLeftPage)
+                        ? 'px-3.5 py-3 lg:px-4 lg:py-3.5'
+                        : 'px-5 py-4 lg:px-7 lg:py-5'
+                    }`}
+                  >
                 {/* Running Header + Bookmark Control */}
                 <div className="relative z-10 shrink-0 flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--desk-border)]">
                   <span className="font-literary text-[11px] tracking-wide text-[var(--ink-muted)] truncate">
@@ -1030,69 +1241,8 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                       )}
 
                     {/* End-of-Porbo Archival Transition Card */}
-                    {displayedRightPage.pageNumber === totalPages && (
-                      <div className="mt-4 rounded-[4px] border border-[var(--desk-border)] bg-[var(--paper-alt)] p-3.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2.5">
-                          <div>
-                            <p className="text-[11px] font-medium text-[var(--accent)]">
-                              পর্ব {toBengaliDigits(porbo.number)} সমাপ্ত
-                            </p>
-                            <p className="font-literary mt-0.5 text-xs font-semibold text-[var(--ink-primary)]">
-                              {nextPorbo
-                                ? `পরবর্তী: পর্ব ${toBengaliDigits(nextPorbo.number)} — ${nextPorbo.title}`
-                                : 'অভিনন্দন! আপনি সম্পূর্ণ উপাখ্যানটি পাঠ করেছেন।'}
-                            </p>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            {onCompletePorbo && (
-                              <button
-                                type="button"
-                                onClick={onCompletePorbo}
-                                className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--accent)]/45 bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent)] hover:text-[var(--accent-fg)] transition-colors cursor-pointer whitespace-nowrap"
-                              >
-                                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>পর্ব সম্পন্ন</span>
-                              </button>
-                            )}
-                            {nextPorbo ? (
-                              <button
-                                type="button"
-                                onClick={onNextPorbo}
-                                className="inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer whitespace-nowrap"
-                              >
-                                <span>পরবর্তী পর্ব পড়ুন</span>
-                                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={onBackToShelf}
-                                className="inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] transition-colors cursor-pointer whitespace-nowrap"
-                              >
-                                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>গ্রন্থাগারে ফিরুন</span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {autoAdvanceSeconds !== null && nextPorbo && (
-                          <div className="mt-2.5 flex items-center justify-between border-t border-[var(--desk-border)] pt-2 text-[11px] text-[var(--ink-secondary)]">
-                            <span>
-                              {toBengaliDigits(autoAdvanceSeconds)} সেকেন্ডের মধ্যে পরবর্তী পর্ব স্বয়ংক্রিয়ভাবে শুরু হবে...
-                            </span>
-                            <button
-                              type="button"
-                              onClick={onCancelAutoAdvance}
-                              className="font-medium text-[var(--accent)] hover:underline cursor-pointer"
-                            >
-                              বাতিল করুন
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
+                    {displayedRightPage.pageNumber === totalPages &&
+                      renderDesktopEndOfPorboCard()}
                   </div>
                 </div>
 
@@ -1127,16 +1277,22 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                   </div>
                 )}
               </div>
+                </>
+              )}
 
-              {/* Center Spine Binding Valley (Deep Crease + Subtle Specular Fold) */}
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 left-1/2 z-20 w-[3px] -translate-x-1/2 bg-gradient-to-r from-black/25 via-black/45 to-black/20"
-              />
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 left-[calc(50%+2px)] z-20 w-px bg-white/15"
-              />
+              {/* Center Spine Binding Valley (Shown for classic two-page spreads) */}
+              {!isStructuredSpread && (
+                <>
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 left-1/2 z-20 w-[3px] -translate-x-1/2 bg-gradient-to-r from-black/25 via-black/45 to-black/20"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 left-[calc(50%+2px)] z-20 w-px bg-white/15"
+                  />
+                </>
+              )}
 
               {/* Live Corner-Drag 3D Preview Tilt */}
               {dragTiltDeg && !flipState && (
@@ -1298,16 +1454,42 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
           }}
         >
           <div
-            className={`paper-texture relative rounded-[3px] overflow-hidden ${
-              isDesignedPage(currentPage)
-                ? 'px-2.5 py-3 sm:px-4 sm:py-4'
-                : 'p-4 sm:p-5'
-            }`}
+            className={
+              isMobileStructured
+                ? `relative rounded-[3px] overflow-hidden ${
+                    theme === 'night'
+                      ? 'bg-[#17151D] text-[#EFEAF4]'
+                      : 'bg-white text-[#1E1B24]'
+                  }`
+                : `paper-texture relative rounded-[3px] overflow-hidden ${
+                    isDesignedPage(currentPage)
+                      ? 'px-2.5 py-3 sm:px-4 sm:py-4'
+                      : 'p-4 sm:p-5'
+                  }`
+            }
           >
             {/* Mobile Running Header */}
-            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--desk-border)]">
+            <div
+              className={`flex items-center justify-between gap-2 pb-2.5 border-b ${
+                isMobileStructured
+                  ? `px-3.5 pt-2.5 ${
+                      theme === 'night'
+                        ? 'border-white/10 bg-[#1C1924]'
+                        : 'border-[#EAE4F0] bg-[#FAF9FC]'
+                    }`
+                  : 'border-[var(--desk-border)]'
+              }`}
+            >
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className="text-xs font-medium text-[var(--accent)] truncate">
+                <span
+                  className={`text-xs font-medium truncate ${
+                    isMobileStructured
+                      ? theme === 'night'
+                        ? 'text-[#D8B4FE]'
+                        : 'text-[#6D328A]'
+                      : 'text-[var(--accent)]'
+                  }`}
+                >
                   পর্ব {toBengaliDigits(porbo.number)} · {porbo.title}
                 </span>
                 {isDesignedPage(currentPage) && (
@@ -1444,41 +1626,30 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                   </div>
                 );
               })()
-            ) : isStructuredPage(currentPage) && currentPage.blocks ? (
-              <div className="mt-3">
-                {currentPage.isPorboOpener &&
-                  !currentPage.blocks.some((b) => b.type === 'heading') && (
-                    <h2 className="font-literary mb-3 text-xl font-bold text-[var(--ink-primary)]">
-                      {porbo.title}
-                    </h2>
-                  )}
-
+            ) : isMobileStructured && currentPage.blocks ? (
+              <div>
                 <StructuredBlocksRenderer
                   blocks={currentPage.blocks}
                   segments={currentPage.segments}
                   isPorboOpener={currentPage.isPorboOpener}
+                  porboTitle={porbo.title}
+                  porboNumber={porbo.number}
+                  pageNumber={currentPage.pageNumber}
+                  totalPages={totalPages}
+                  chapterMotif={currentPage.chapterMotif}
+                  visualType={currentPage.visualType}
+                  fallbackSourceLine={currentPage.sourceLine}
                   fontScale={fontScale}
                   theme={theme}
                   activeSegmentId={activeSegmentId}
                   activeSegmentProgress={activeSegmentProgress}
                   isPlaying={isPlaying}
                   glossary={story.glossary}
-                  hideFirstImageBlock={false}
+                  citationsContent={renderPageDalilSection(currentPageCitations)}
                   onSeekSegment={onSeekSegment}
                   onSelectGlossary={onSelectGlossary}
                   onSelectCitation={handleOpenCitation}
                 />
-
-                {/* Collapsible Page Dalil / Footnotes Drawer (Mobile Structured Page) */}
-                {renderPageDalilSection(currentPageCitations)}
-
-                {/* Per-Page Source / Reference Line */}
-                {currentPage.sourceLine &&
-                  !currentPage.blocks.some((b) => b.type === 'sourceLine') && (
-                    <p className="mt-3 border-t border-[var(--desk-border)]/70 pt-2 text-[11px] italic leading-snug text-[var(--ink-muted)]">
-                      {currentPage.sourceLine}
-                    </p>
-                  )}
               </div>
             ) : (
               <>
@@ -1553,9 +1724,10 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
               </>
             )}
 
-            {/* End of Porbo Card (Mobile — shown for both Normal & Designed last page) */}
-            {isLastPage && (
-              <div className="mt-5 rounded-[4px] border border-[var(--desk-border)] bg-[var(--paper-alt)] p-3.5">
+            {/* End of Porbo Card & Mobile Page Controls */}
+            <div className={isMobileStructured ? 'px-3.5 pb-3.5' : ''}>
+              {isLastPage && (
+                <div className="mt-5 rounded-[4px] border border-[var(--desk-border)] bg-[var(--paper-alt)] p-3.5 text-[var(--ink-primary)]">
                   <p className="text-xs font-medium text-[var(--accent)]">
                     পর্ব {toBengaliDigits(porbo.number)} সমাপ্ত
                   </p>
@@ -1606,32 +1778,41 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                 </div>
               )}
 
-            {/* Mobile Page Controls */}
-            <div className="mt-5 flex items-center justify-between gap-2 border-t border-[var(--desk-border)] pt-3">
-              <button
-                type="button"
-                onClick={turnPrev}
-                disabled={isFirstPage}
-                className="inline-flex h-11 items-center gap-1 rounded-[4px] border border-[var(--desk-border)] bg-[var(--paper-alt)] px-3 text-xs font-medium text-[var(--ink-primary)] disabled:opacity-35"
-              >
-                <ChevronLeft className="h-4 w-4" />
-                <span>আগের</span>
-              </button>
+              {/* Mobile Page Controls */}
+              <div className="mt-5 flex items-center justify-between gap-2 border-t border-[var(--desk-border)] pt-3">
+                <button
+                  type="button"
+                  onClick={turnPrev}
+                  disabled={isFirstPage}
+                  className="inline-flex h-11 items-center gap-1 rounded-[4px] border border-[var(--desk-border)] bg-[var(--paper-alt)] px-3 text-xs font-medium text-[var(--ink-primary)] disabled:opacity-35"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                  <span>আগের</span>
+                </button>
 
-              <span className="text-xs font-medium text-[var(--ink-secondary)] tabular-nums">
-                পৃষ্ঠা {toBengaliDigits(currentPage.pageNumber)} /{' '}
-                {toBengaliDigits(totalPages)}
-              </span>
+                <span
+                  className={`text-xs font-medium tabular-nums ${
+                    isMobileStructured
+                      ? theme === 'night'
+                        ? 'text-[#C6BED4]'
+                        : 'text-[#5C5366]'
+                      : 'text-[var(--ink-secondary)]'
+                  }`}
+                >
+                  পৃষ্ঠা {toBengaliDigits(currentPage.pageNumber)} /{' '}
+                  {toBengaliDigits(totalPages)}
+                </span>
 
-              <button
-                type="button"
-                onClick={turnNext}
-                disabled={isLastPage}
-                className="inline-flex h-11 items-center gap-1 rounded-[4px] border border-[var(--desk-border)] bg-[var(--paper-alt)] px-3 text-xs font-medium text-[var(--ink-primary)] disabled:opacity-35"
-              >
-                <span>পরের</span>
-                <ChevronRight className="h-4 w-4" />
-              </button>
+                <button
+                  type="button"
+                  onClick={turnNext}
+                  disabled={isLastPage}
+                  className="inline-flex h-11 items-center gap-1 rounded-[4px] border border-[var(--desk-border)] bg-[var(--paper-alt)] px-3 text-xs font-medium text-[var(--ink-primary)] disabled:opacity-35"
+                >
+                  <span>পরের</span>
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             {/* Mobile 3D Flip Overlay */}
@@ -1702,6 +1883,7 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
         page={zoomedStructuredPage}
         porboNumber={porbo.number}
         porboTitle={porbo.title}
+        totalPages={totalPages}
         fontScale={fontScale}
         theme={theme}
         activeSegmentId={activeSegmentId}

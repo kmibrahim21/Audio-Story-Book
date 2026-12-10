@@ -8,6 +8,7 @@ import {
   Info,
   Layers,
   ListChecks,
+  MapPin,
   Quote,
   Sparkles,
   Star,
@@ -18,6 +19,7 @@ import type {
   GlossaryTerm,
   PageBlock,
   PageBlockTone,
+  PageVisualType,
   ReaderTheme,
   SegmentCitation,
 } from '../types/story';
@@ -45,8 +47,8 @@ function getTonePalette(
   switch (tone) {
     case 'emerald':
       return {
-        border: isNight ? 'border-emerald-400/35' : 'border-emerald-700/30',
-        softBg: isNight ? 'bg-emerald-950/40' : 'bg-emerald-50/85',
+        border: isNight ? 'border-emerald-400/35' : 'border-emerald-700/28',
+        softBg: isNight ? 'bg-emerald-950/35' : 'bg-emerald-50/75',
         ribbonBg: isNight
           ? 'bg-gradient-to-r from-emerald-800/85 to-emerald-950/80'
           : 'bg-gradient-to-r from-[#1E5646] to-[#2B6E5B]',
@@ -58,8 +60,8 @@ function getTonePalette(
       };
     case 'sky':
       return {
-        border: isNight ? 'border-sky-400/35' : 'border-sky-700/30',
-        softBg: isNight ? 'bg-sky-950/40' : 'bg-sky-50/85',
+        border: isNight ? 'border-sky-400/35' : 'border-sky-700/28',
+        softBg: isNight ? 'bg-sky-950/35' : 'bg-sky-50/75',
         ribbonBg: isNight
           ? 'bg-gradient-to-r from-sky-800/85 to-sky-950/80'
           : 'bg-gradient-to-r from-[#1F4B70] to-[#2C6491]',
@@ -71,8 +73,8 @@ function getTonePalette(
       };
     case 'rose':
       return {
-        border: isNight ? 'border-rose-400/35' : 'border-[#8C2F24]/30',
-        softBg: isNight ? 'bg-rose-950/35' : 'bg-[#FDF1EE]/90',
+        border: isNight ? 'border-rose-400/35' : 'border-[#8C2F24]/28',
+        softBg: isNight ? 'bg-rose-950/32' : 'bg-[#FDF3F1]',
         ribbonBg: isNight
           ? 'bg-gradient-to-r from-rose-900/85 to-[#3D1814]'
           : 'bg-gradient-to-r from-[#8C2F24] to-[#A63D30]',
@@ -84,53 +86,53 @@ function getTonePalette(
       };
     case 'violet':
       return {
-        border: isNight ? 'border-violet-400/35' : 'border-violet-800/28',
-        softBg: isNight ? 'bg-violet-950/38' : 'bg-violet-50/85',
+        border: isNight ? 'border-purple-400/35' : 'border-[#6D328A]/28',
+        softBg: isNight ? 'bg-purple-950/35' : 'bg-[#F8F3FB]',
         ribbonBg: isNight
-          ? 'bg-gradient-to-r from-violet-900/85 to-[#26183D]'
-          : 'bg-gradient-to-r from-[#4E3170] to-[#65428E]',
-        ribbonText: 'text-[#FAF6EE]',
-        badgeBg: isNight ? 'bg-violet-400/18' : 'bg-violet-800/12',
-        badgeText: isNight ? 'text-violet-200' : 'text-violet-950',
-        accentHex: isNight ? '#a78bfa' : '#4e3170',
-        bulletBg: isNight ? 'bg-violet-400' : 'bg-violet-700',
+          ? 'bg-gradient-to-r from-[#582972] to-[#3A1A4C]'
+          : 'bg-gradient-to-r from-[#6D328A] to-[#8342A3]',
+        ribbonText: 'text-white',
+        badgeBg: isNight ? 'bg-purple-400/20' : 'bg-[#6D328A]/12',
+        badgeText: isNight ? 'text-purple-200' : 'text-[#5A2474]',
+        accentHex: isNight ? '#c084fc' : '#6d328a',
+        bulletBg: isNight ? 'bg-purple-400' : 'bg-[#6d328a]',
       };
     case 'slate':
       return {
-        border: 'border-[var(--desk-border)]',
-        softBg: 'bg-[var(--paper-alt)]/90',
+        border: isNight ? 'border-white/15' : 'border-[#E2DDE8]',
+        softBg: isNight ? 'bg-[#211E29]' : 'bg-[#F8F7FA]',
         ribbonBg: isNight
           ? 'bg-gradient-to-r from-[#38312A] to-[#26211C]'
           : 'bg-gradient-to-r from-[#4A4035] to-[#635648]',
-        ribbonText: 'text-[#FAF6EE]',
-        badgeBg: isNight ? 'bg-stone-400/15' : 'bg-stone-800/10',
-        badgeText: 'text-[var(--ink-primary)]',
+        ribbonText: 'text-white',
+        badgeBg: isNight ? 'bg-white/10' : 'bg-stone-800/10',
+        badgeText: isNight ? 'text-[#E7E2EE]' : 'text-[#2D2835]',
         accentHex: isNight ? '#c8b9a6' : '#5a5046',
-        bulletBg: 'bg-[var(--ink-secondary)]',
+        bulletBg: isNight ? 'bg-[#B4ACC0]' : 'bg-[#5A5046]',
       };
     case 'amber':
     default:
       return {
-        border: isNight ? 'border-amber-400/35' : 'border-amber-800/30',
-        softBg: isNight ? 'bg-amber-950/32' : 'bg-[#FDF6E4]/92',
+        border: isNight ? 'border-amber-400/35' : 'border-[#F3921F]/35',
+        softBg: isNight ? 'bg-amber-950/28' : 'bg-[#FFF9EF]',
         ribbonBg: isNight
-          ? 'bg-gradient-to-r from-[#855A18] to-[#56380D]'
-          : 'bg-gradient-to-r from-[#8F5D14] to-[#B07621]',
-        ribbonText: 'text-[#FAF6EE]',
-        badgeBg: isNight ? 'bg-amber-400/18' : 'bg-amber-700/14',
-        badgeText: isNight ? 'text-amber-200' : 'text-[#6E4409]',
-        accentHex: isNight ? '#e5b869' : '#966114',
-        bulletBg: isNight ? 'bg-amber-400' : 'bg-amber-700',
+          ? 'bg-gradient-to-r from-[#A56212] to-[#7C470A]'
+          : 'bg-gradient-to-r from-[#D97706] to-[#F3921F]',
+        ribbonText: 'text-white',
+        badgeBg: isNight ? 'bg-amber-400/18' : 'bg-[#F3921F]/16',
+        badgeText: isNight ? 'text-amber-200' : 'text-[#9A4E04]',
+        accentHex: isNight ? '#f59e0b' : '#e07b10',
+        bulletBg: isNight ? 'bg-amber-400' : 'bg-[#e07b10]',
       };
   }
 }
 
 const BRANCH_TONE_CYCLE: PageBlockTone[] = [
+  'violet',
   'amber',
   'emerald',
   'sky',
   'rose',
-  'violet',
   'slate',
 ];
 
@@ -138,17 +140,25 @@ function renderBlockIcon(icon: string | undefined, fallback: React.ReactNode) {
   const trimmed = icon?.trim();
   if (!trimmed) return fallback;
   const lower = trimmed.toLowerCase();
-  if (lower === 'book' || lower === 'quran') return <BookOpen className="h-4 w-4 shrink-0" />;
-  if (lower === 'star' || lower === 'sparkles') return <Sparkles className="h-4 w-4 shrink-0" />;
-  if (lower === 'tree' || lower === 'chart') return <GitBranch className="h-4 w-4 shrink-0" />;
-  if (lower === 'calendar' || lower === 'timeline') return <Calendar className="h-4 w-4 shrink-0" />;
+  if (lower === 'book' || lower === 'quran')
+    return <BookOpen className="h-4 w-4 shrink-0" />;
+  if (lower === 'star' || lower === 'sparkles')
+    return <Sparkles className="h-4 w-4 shrink-0" />;
+  if (lower === 'tree' || lower === 'chart')
+    return <GitBranch className="h-4 w-4 shrink-0" />;
+  if (lower === 'calendar' || lower === 'timeline')
+    return <Calendar className="h-4 w-4 shrink-0" />;
   if (lower === 'info') return <Info className="h-4 w-4 shrink-0" />;
   if (lower === 'list') return <ListChecks className="h-4 w-4 shrink-0" />;
-  if (lower === 'compass') return <Compass className="h-4 w-4 shrink-0" />;
+  if (lower === 'compass' || lower === 'map')
+    return <Compass className="h-4 w-4 shrink-0" />;
   if (lower === 'quote') return <Quote className="h-4 w-4 shrink-0" />;
   if (lower === 'feather') return <Feather className="h-4 w-4 shrink-0" />;
   return (
-    <span className="inline-flex items-center justify-center text-sm leading-none" aria-hidden="true">
+    <span
+      className="inline-flex items-center justify-center text-sm leading-none"
+      aria-hidden="true"
+    >
       {trimmed}
     </span>
   );
@@ -179,7 +189,6 @@ function buildChartHierarchy(
   });
 
   if (rootLabel?.trim()) {
-    // If single root already matches rootLabel, keep clean; otherwise wrap roots under rootLabel
     if (roots.length === 1 && roots[0].label.trim() === rootLabel.trim()) {
       return roots;
     }
@@ -208,37 +217,42 @@ const FamilyTreeBranch: React.FC<{
 
   const nodeTone = node.tone ?? parentTone;
   const pal = getTonePalette(nodeTone, theme);
+  const isNight = theme === 'night';
   const hasChildren = node.children.length > 0;
   const isRoot = depth === 0;
 
   return (
     <div className="inline-flex flex-col items-center">
-      {/* Node Box */}
+      {/* Node Card */}
       <div
-        className={`relative min-w-[112px] max-w-[190px] rounded-[6px] border px-3 py-2 text-center shadow-[0_1px_3px_rgba(0,0,0,0.08)] ${
+        className={`relative min-w-[96px] max-w-[164px] rounded-[5px] border px-2.5 py-1.5 text-center shadow-[0_1px_2px_rgba(20,14,32,0.06)] ${
           isRoot
             ? `${pal.ribbonBg} ${pal.ribbonText} border-transparent`
-            : `${pal.softBg} ${pal.border} text-[var(--ink-primary)]`
+            : `${pal.softBg} ${pal.border} ${
+                isNight ? 'text-[#EFEAF4]' : 'text-[#1E1B24]'
+              }`
         }`}
       >
         {node.badge && (
-          <span
-            className={`mb-1 inline-block rounded-[3px] px-1.5 py-0.5 text-[9.5px] font-semibold leading-none ${
-              isRoot
-                ? 'bg-white/20 text-white'
-                : `${pal.badgeBg} ${pal.badgeText}`
+          <p
+            className={`mb-0.5 text-[9.5px] font-semibold leading-tight ${
+              isRoot ? 'text-amber-200' : pal.badgeText
             }`}
           >
             {node.badge}
-          </span>
+          </p>
         )}
-        <p className="font-literary text-xs sm:text-[13px] font-bold leading-snug break-words">
+        <p className="font-literary text-[12px] sm:text-[12.5px] font-bold leading-snug break-words">
           {node.label}
         </p>
         {node.sublabel && (
           <p
-            className={`mt-0.5 text-[10.5px] leading-snug break-words ${
-              isRoot ? 'text-white/85' : 'text-[var(--ink-secondary)]'
+            className={`mt-0.5 text-[10px] leading-snug break-words ${
+              isRoot
+                ? 'text-white/85'
+                : isNight
+                  ? 'text-[#B8AFC4]'
+                  : 'text-[#5C5366]'
             }`}
           >
             {node.sublabel}
@@ -249,11 +263,10 @@ const FamilyTreeBranch: React.FC<{
       {/* Connector Stem + Children */}
       {hasChildren && (
         <div className="flex flex-col items-center">
-          {/* Vertical drop from parent */}
           <div
             aria-hidden="true"
-            className="h-4 w-[2px]"
-            style={{ backgroundColor: pal.accentHex, opacity: 0.65 }}
+            className="h-3.5 w-[2px]"
+            style={{ backgroundColor: pal.accentHex, opacity: 0.7 }}
           />
           <div className="flex items-start justify-center">
             {node.children.map((child, cIdx) => {
@@ -263,26 +276,24 @@ const FamilyTreeBranch: React.FC<{
               return (
                 <div
                   key={child.id}
-                  className="relative flex flex-col items-center px-2 pt-3"
+                  className="relative flex flex-col items-center px-1.5 pt-2.5"
                 >
-                  {/* Horizontal connector bar across siblings */}
                   {!isOnly && (
                     <div
                       aria-hidden="true"
                       className="absolute top-0 h-[2px]"
                       style={{
                         backgroundColor: pal.accentHex,
-                        opacity: 0.55,
+                        opacity: 0.6,
                         left: isFirst ? '50%' : 0,
                         right: isLast ? '50%' : 0,
                       }}
                     />
                   )}
-                  {/* Vertical drop down to child card */}
                   <div
                     aria-hidden="true"
-                    className="absolute top-0 left-1/2 h-3 w-[2px] -translate-x-1/2"
-                    style={{ backgroundColor: pal.accentHex, opacity: 0.65 }}
+                    className="absolute top-0 left-1/2 h-2.5 w-[2px] -translate-x-1/2"
+                    style={{ backgroundColor: pal.accentHex, opacity: 0.7 }}
                   />
                   <FamilyTreeBranch
                     node={child}
@@ -301,20 +312,70 @@ const FamilyTreeBranch: React.FC<{
   );
 };
 
+function matchesVisualType(
+  block: PageBlock,
+  visualType: PageVisualType | undefined
+): boolean {
+  if (!visualType) return false;
+  switch (visualType) {
+    case 'scene':
+      return block.type === 'image';
+    case 'chart':
+      return block.type === 'chart';
+    case 'graph':
+      return block.type === 'graph';
+    case 'map':
+      return block.type === 'map';
+    case 'mindMap':
+      return block.type === 'mindMap';
+    case 'timeline':
+      return block.type === 'timeline';
+    case 'infographic':
+      return (
+        block.type === 'infographic' ||
+        block.type === 'infoBox' ||
+        block.type === 'cardList'
+      );
+  }
+}
+
+function isVisualBlock(block: PageBlock): boolean {
+  return (
+    block.type === 'chart' ||
+    block.type === 'graph' ||
+    block.type === 'map' ||
+    block.type === 'mindMap' ||
+    block.type === 'timeline' ||
+    block.type === 'infographic' ||
+    block.type === 'infoBox' ||
+    block.type === 'cardList' ||
+    block.type === 'image'
+  );
+}
+
 interface StructuredBlocksRendererProps {
   blocks: PageBlock[];
   segments: AudioSegment[];
   isPorboOpener?: boolean;
   porboTitle?: string;
+  porboNumber?: number;
+  pageNumber?: number;
+  totalPages?: number;
   chapterMotif?: string;
+  visualType?: PageVisualType;
+  fallbackSourceLine?: string;
   fontScale: number;
   theme?: ReaderTheme;
   activeSegmentId: string | null;
   activeSegmentProgress: number;
   isPlaying: boolean;
   glossary: Record<string, GlossaryTerm>;
-  /** When true (Desktop 2-Page spread right page), hides the first `image` block if it's already rendered on the Left Page */
+  /** Kept for compatibility with callers; magazine layout places primary visual in left panel */
   hideFirstImageBlock?: boolean;
+  /** Optional collapsible Dalil drawer rendered cleanly inside the main text column */
+  citationsContent?: React.ReactNode;
+  /** Optional End-of-Porbo transition card rendered inside the main text column */
+  footerExtraContent?: React.ReactNode;
   onSeekSegment: (segmentId: string) => void;
   onSelectGlossary: (term: GlossaryTerm, rect: DOMRect) => void;
   onSelectCitation?: (citation: SegmentCitation) => void;
@@ -326,17 +387,27 @@ export const StructuredBlocksRenderer: React.FC<
   blocks,
   segments,
   isPorboOpener = false,
+  porboTitle,
+  porboNumber,
+  pageNumber,
+  totalPages,
+  chapterMotif,
+  visualType,
+  fallbackSourceLine,
   fontScale,
   theme = 'warm',
   activeSegmentId,
   activeSegmentProgress,
   isPlaying,
   glossary,
-  hideFirstImageBlock = false,
+  citationsContent,
+  footerExtraContent,
   onSeekSegment,
   onSelectGlossary,
   onSelectCitation,
 }) => {
+  const isNight = theme === 'night';
+
   const segmentMap = useMemo(
     () => splitSegmentsByParagraphBlocks(blocks, segments),
     [blocks, segments]
@@ -347,190 +418,601 @@ export const StructuredBlocksRenderer: React.FC<
     [blocks]
   );
 
-  const firstImageId = useMemo(
-    () => blocks.find((b) => b.type === 'image')?.id ?? null,
+  const headingBlock = useMemo(
+    () =>
+      blocks.find(
+        (b): b is Extract<PageBlock, { type: 'heading' }> =>
+          b.type === 'heading'
+      ) ?? null,
     [blocks]
   );
 
-  return (
-    <div className="space-y-3.5">
-      {blocks.map((block) => {
-        if (
-          hideFirstImageBlock &&
-          block.type === 'image' &&
-          block.id === firstImageId
-        ) {
-          return null;
-        }
+  const sourceBlock = useMemo(
+    () =>
+      blocks.find(
+        (b): b is Extract<PageBlock, { type: 'sourceLine' }> =>
+          b.type === 'sourceLine'
+      ) ?? null,
+    [blocks]
+  );
 
-        switch (block.type) {
-          case 'heading': {
-            const pal = getTonePalette(block.tone ?? 'amber', theme);
-            return (
+  const primaryVisualBlock = useMemo(() => {
+    const visuals = blocks.filter(isVisualBlock);
+    if (visuals.length === 0) return null;
+    if (visualType) {
+      const preferred = visuals.find((b) => matchesVisualType(b, visualType));
+      if (preferred) return preferred;
+    }
+    return visuals[0];
+  }, [blocks, visualType]);
+
+  const bodyBlocks = useMemo(() => {
+    return blocks.filter((b) => {
+      if (headingBlock && b.id === headingBlock.id) return false;
+      if (sourceBlock && b.id === sourceBlock.id) return false;
+      if (primaryVisualBlock && b.id === primaryVisualBlock.id) return false;
+      return true;
+    });
+  }, [blocks, headingBlock, sourceBlock, primaryVisualBlock]);
+
+  const resolvedSourceText =
+    sourceBlock?.text?.trim() || fallbackSourceLine?.trim() || '';
+
+  const headlineTitle = headingBlock?.title?.trim() || porboTitle?.trim() || '';
+  const headlineSubtitle = headingBlock?.subtitle?.trim() || '';
+
+  const renderVisualOrSecondaryBlock = (
+    block: PageBlock,
+    inLeftPanel: boolean
+  ) => {
+    const panelCardClass = isNight
+      ? 'rounded-[6px] border border-white/12 bg-[#201D28] p-3.5'
+      : 'rounded-[6px] border border-[#E6E0EC] bg-[#FAF9FC] p-3.5';
+
+    const titleTextClass = isNight
+      ? 'font-ui text-[13px] font-bold text-[#F3EEF8]'
+      : 'font-ui text-[13px] font-bold text-[#4A1F63]';
+
+    switch (block.type) {
+      case 'chart': {
+        const baseTone = block.tone ?? 'violet';
+        const pal = getTonePalette(baseTone, theme);
+        const roots = buildChartHierarchy(block.nodes, block.rootLabel);
+        return (
+          <section
+            key={block.id}
+            aria-label={block.title || 'বংশতালিকা চার্ট'}
+            className={panelCardClass}
+          >
+            {block.title && (
               <div
-                key={block.id}
-                className={`relative overflow-hidden rounded-[6px] ${pal.ribbonBg} ${pal.ribbonText} px-3.5 py-2.5 shadow-xs`}
+                className={`mb-3 flex items-center gap-2 border-b pb-2 ${
+                  isNight ? 'border-white/10' : 'border-[#EAE4F0]'
+                }`}
               >
-                <div className="flex items-center gap-2.5">
-                  <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/18 text-white">
-                    {renderBlockIcon(
-                      block.icon,
-                      <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    )}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <h3
-                      className="font-literary text-base sm:text-lg font-bold leading-snug"
-                      style={{ textWrap: 'balance' }}
+                <span
+                  className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] ${pal.badgeBg} ${pal.badgeText}`}
+                >
+                  <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                <h4 className={titleTextClass}>{block.title}</h4>
+              </div>
+            )}
+
+            <div className="overflow-x-auto pb-1">
+              <div className="flex min-w-max justify-center gap-3 px-0.5">
+                {roots.map((root) => (
+                  <FamilyTreeBranch
+                    key={root.id}
+                    node={root}
+                    depth={0}
+                    parentTone={baseTone}
+                    theme={theme}
+                    visited={new Set()}
+                  />
+                ))}
+              </div>
+            </div>
+          </section>
+        );
+      }
+
+      case 'graph': {
+        const baseTone = block.tone ?? 'amber';
+        const pal = getTonePalette(baseTone, theme);
+        const maxVal = Math.max(
+          1,
+          ...block.bars.map((b) => (Number.isFinite(b.value) ? b.value : 0))
+        );
+        return (
+          <section
+            key={block.id}
+            aria-label={block.title || 'তুলনামূলক গ্রাফ'}
+            className={panelCardClass}
+          >
+            {(block.title || block.subtitle) && (
+              <div
+                className={`mb-3 border-b pb-2 ${
+                  isNight ? 'border-white/10' : 'border-[#EAE4F0]'
+                }`}
+              >
+                {block.title && (
+                  <h4 className={titleTextClass}>{block.title}</h4>
+                )}
+                {block.subtitle && (
+                  <p
+                    className={`mt-0.5 text-[11px] ${
+                      isNight ? 'text-[#B8AFC4]' : 'text-[#625A6D]'
+                    }`}
+                  >
+                    {block.subtitle}
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="space-y-2.5">
+              {block.bars.map((bar, bIdx) => {
+                const barTone =
+                  bar.tone ??
+                  (bIdx % 2 === 0 ? baseTone : 'violet');
+                const barPal = getTonePalette(barTone, theme);
+                const pct = Math.max(
+                  6,
+                  Math.min(100, Math.round((bar.value / maxVal) * 100))
+                );
+                const valDisplay =
+                  bar.displayValue ||
+                  `${toBengaliDigits(bar.value)}${block.unit ? ` ${block.unit}` : ''}`;
+
+                return (
+                  <div key={bar.id || `${block.id}-bar-${bIdx}`} className="space-y-1">
+                    <div className="flex items-baseline justify-between gap-2 text-xs">
+                      <span
+                        className={`font-ui font-semibold ${
+                          isNight ? 'text-[#EFEAF4]' : 'text-[#231E29]'
+                        }`}
+                      >
+                        {bar.label}
+                      </span>
+                      <span
+                        className={`tabular-nums font-ui font-bold shrink-0 ${barPal.badgeText}`}
+                      >
+                        {valDisplay}
+                      </span>
+                    </div>
+                    <div
+                      className={`h-3 w-full overflow-hidden rounded-[3px] ${
+                        isNight ? 'bg-white/8' : 'bg-[#EAE5F0]'
+                      }`}
                     >
-                      {block.title}
-                    </h3>
-                    {block.subtitle && (
-                      <p className="mt-0.5 text-[11.5px] leading-snug text-white/85">
-                        {block.subtitle}
+                      <div
+                        className="h-full rounded-[3px] transition-all duration-300"
+                        style={{
+                          width: `${pct}%`,
+                          backgroundColor: barPal.accentHex,
+                        }}
+                      />
+                    </div>
+                    {bar.note && (
+                      <p
+                        className={`text-[10.5px] leading-snug ${
+                          isNight ? 'text-[#AFA6BC]' : 'text-[#645C70]'
+                        }`}
+                      >
+                        {bar.note}
                       </p>
                     )}
                   </div>
-                </div>
-              </div>
-            );
-          }
+                );
+              })}
+            </div>
+          </section>
+        );
+      }
 
-          case 'paragraph': {
-            const blockSegs = segmentMap.get(block.id) ?? [];
-            if (blockSegs.length === 0) return null;
-            return (
-              <div key={block.id} className="py-0.5">
-                <InteractiveProse
-                  segments={blockSegs}
-                  isPorboOpener={
-                    Boolean(isPorboOpener) && block.id === firstParagraphId
-                  }
-                  fontScale={fontScale}
-                  activeSegmentId={activeSegmentId}
-                  activeSegmentProgress={activeSegmentProgress}
-                  isPlaying={isPlaying}
-                  glossary={glossary}
-                  onSeekSegment={onSeekSegment}
-                  onSelectGlossary={onSelectGlossary}
-                  onSelectCitation={onSelectCitation}
-                />
-              </div>
-            );
+      case 'map': {
+        const baseTone = block.tone ?? 'amber';
+        const hasCoords = block.stops.some(
+          (st) => typeof st.x === 'number' && typeof st.y === 'number'
+        );
+        const coords = block.stops.map((st, idx) => {
+          if (typeof st.x === 'number' && typeof st.y === 'number') {
+            return { x: st.x, y: st.y };
           }
+          const count = Math.max(1, block.stops.length - 1);
+          const t = block.stops.length === 1 ? 0.5 : idx / count;
+          const x = Math.round(16 + t * 68);
+          const y = Math.round(
+            52 + Math.sin(idx * 1.45) * 18 - t * 8
+          );
+          return { x, y };
+        });
 
-          case 'infoBox': {
-            const pal = getTonePalette(block.tone ?? 'emerald', theme);
-            return (
-              <section
-                key={block.id}
-                aria-label={block.title}
-                className={`rounded-[6px] border ${pal.border} ${pal.softBg} p-3.5`}
+        const pathD = coords
+          .map((pt, i) =>
+            i === 0
+              ? `M ${pt.x * 3} ${pt.y * 1.65}`
+              : `L ${pt.x * 3} ${pt.y * 1.65}`
+          )
+          .join(' ');
+
+        return (
+          <section
+            key={block.id}
+            aria-label={block.title || 'মানচিত্র ও যাত্রাপথ'}
+            className={panelCardClass}
+          >
+            {(block.title || block.regionLabel) && (
+              <div
+                className={`mb-2.5 flex flex-wrap items-center justify-between gap-2 border-b pb-2 ${
+                  isNight ? 'border-white/10' : 'border-[#EAE4F0]'
+                }`}
               >
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] ${pal.badgeBg} ${pal.badgeText}`}
-                  >
-                    {renderBlockIcon(
-                      block.icon,
-                      <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    )}
-                  </span>
-                  <h4 className="font-literary text-sm font-bold text-[var(--ink-primary)]">
-                    {block.title}
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <MapPin
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      isNight ? 'text-amber-300' : 'text-[#D97706]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <h4 className={titleTextClass}>
+                    {block.title || 'ঐতিহাসিক অবস্থান ও যাত্রাপথ'}
                   </h4>
                 </div>
-                {block.items.length > 0 && (
-                  <ul className="mt-2.5 space-y-1.5">
-                    {block.items.map((item, idx) => (
-                      <li
-                        key={`${block.id}-it-${idx}`}
-                        className="flex items-start gap-2 text-[13px] leading-relaxed text-[var(--ink-primary)]"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={`mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full ${pal.bulletBg}`}
-                        />
-                        <span className="font-literary">{item}</span>
-                      </li>
-                    ))}
-                  </ul>
+                {block.regionLabel && (
+                  <span
+                    className={`text-[10.5px] font-medium ${
+                      isNight ? 'text-[#C4B8D4]' : 'text-[#6D328A]'
+                    }`}
+                  >
+                    {block.regionLabel}
+                  </span>
                 )}
-              </section>
-            );
-          }
+              </div>
+            )}
 
-          case 'chart': {
-            const baseTone = block.tone ?? 'amber';
-            const pal = getTonePalette(baseTone, theme);
-            const roots = buildChartHierarchy(block.nodes, block.rootLabel);
-            return (
-              <section
-                key={block.id}
-                aria-label={block.title || 'বংশতালিকা চার্ট'}
-                className={`rounded-[6px] border ${pal.border} bg-[var(--paper-alt)]/75 p-3.5`}
+            {/* Stylized Crisp Vector Map Silhouette + Route Path (Zero Rasterized Text) */}
+            <div
+              className={`relative overflow-hidden rounded-[5px] border ${
+                isNight
+                  ? 'border-white/10 bg-[#17151E]'
+                  : 'border-[#E6E1EC] bg-white'
+              }`}
+            >
+              <svg
+                viewBox="0 0 300 165"
+                className="block h-36 sm:h-40 w-full select-none"
+                role="img"
+                aria-label={block.routeLabel || block.title || 'ভৌগোলিক রুট'}
               >
-                {block.title && (
-                  <div className="mb-3 flex items-center gap-2 border-b border-[var(--desk-border)] pb-2">
-                    <span
-                      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] ${pal.badgeBg} ${pal.badgeText}`}
-                    >
-                      <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
-                    </span>
-                    <h4 className="font-literary text-sm font-bold text-[var(--ink-primary)]">
-                      {block.title}
-                    </h4>
-                  </div>
+                {/* Subtle Latitude / Longitude Cartographic Grid */}
+                <g
+                  stroke={isNight ? '#2B2736' : '#EFEBF4'}
+                  strokeWidth="0.8"
+                  strokeDasharray="2 3"
+                >
+                  <line x1="0" y1="42" x2="300" y2="42" />
+                  <line x1="0" y1="84" x2="300" y2="84" />
+                  <line x1="0" y1="126" x2="300" y2="126" />
+                  <line x1="75" y1="0" x2="75" y2="165" />
+                  <line x1="150" y1="0" x2="150" y2="165" />
+                  <line x1="225" y1="0" x2="225" y2="165" />
+                </g>
+
+                {/* Stylized Clean Regional Landmass Silhouettes */}
+                <path
+                  d="M12,35 Q58,18 96,42 T168,38 Q228,22 284,48 L292,135 Q235,152 178,128 T82,138 Q32,124 10,94 Z"
+                  fill={isNight ? '#272332' : '#EBE8EF'}
+                />
+                <path
+                  d="M46,62 Q92,50 132,74 T214,68 Q248,78 260,104 Q212,118 158,108 T64,104 Z"
+                  fill={isNight ? '#302B3D' : '#E0DCE6'}
+                />
+
+                {/* Route Polyline */}
+                {coords.length > 1 && (
+                  <path
+                    d={pathD}
+                    fill="none"
+                    stroke={isNight ? '#f59e0b' : '#6D328A'}
+                    strokeWidth="2.4"
+                    strokeDasharray="5 3"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
                 )}
 
-                <div className="overflow-x-auto pb-1.5">
-                  <div className="flex min-w-max justify-center gap-4 px-1">
-                    {roots.map((root) => (
-                      <FamilyTreeBranch
-                        key={root.id}
-                        node={root}
-                        depth={0}
-                        parentTone={baseTone}
-                        theme={theme}
-                        visited={new Set()}
+                {/* Numbered Pins */}
+                {coords.map((pt, idx) => {
+                  const isEndpoint = idx === 0 || idx === coords.length - 1;
+                  const fillHex = isEndpoint
+                    ? '#F3921F'
+                    : isNight
+                      ? '#8B5CF6'
+                      : '#6D328A';
+                  return (
+                    <g
+                      key={block.stops[idx]?.id || idx}
+                      transform={`translate(${pt.x * 3}, ${pt.y * 1.65})`}
+                    >
+                      <circle
+                        r="10.5"
+                        fill={fillHex}
+                        stroke="#FFFFFF"
+                        strokeWidth="1.8"
                       />
-                    ))}
-                  </div>
+                      <text
+                        x="0"
+                        y="3.8"
+                        textAnchor="middle"
+                        fontSize="10"
+                        fontWeight="700"
+                        fill="#FFFFFF"
+                      >
+                        {toBengaliDigits(idx + 1)}
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+
+              {block.routeLabel && (
+                <div
+                  className={`border-t px-2.5 py-1 text-[10.5px] font-medium ${
+                    isNight
+                      ? 'border-white/10 bg-[#1D1A26] text-[#D7CDE4]'
+                      : 'border-[#EAE4F0] bg-[#FAF8FC] text-[#5E3A73]'
+                  }`}
+                >
+                  {block.routeLabel}
+                  {hasCoords ? '' : ''}
                 </div>
-              </section>
-            );
-          }
+              )}
+            </div>
 
-          case 'mindMap': {
-            const baseTone = block.tone ?? 'sky';
-            const centerPal = getTonePalette(baseTone, theme);
-            const half = Math.ceil(block.branches.length / 2);
-            const leftBranches = block.branches.slice(0, half);
-            const rightBranches = block.branches.slice(half);
+            {/* Real-Text Numbered Place Cards (Crisp at any zoom) */}
+            <ol className="mt-2.5 space-y-1.5">
+              {block.stops.map((st, idx) => {
+                const stPal = getTonePalette(
+                  st.tone ?? (idx % 2 === 0 ? baseTone : 'violet'),
+                  theme
+                );
+                return (
+                  <li
+                    key={st.id || `${block.id}-st-${idx}`}
+                    className={`flex items-start gap-2 rounded-[4px] border px-2.5 py-1.5 ${
+                      isNight
+                        ? 'border-white/10 bg-[#181520]'
+                        : 'border-[#E7E2EE] bg-white'
+                    }`}
+                  >
+                    <span
+                      className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-[3px] text-[10.5px] font-bold text-white tabular-nums`}
+                      style={{ backgroundColor: stPal.accentHex }}
+                    >
+                      {toBengaliDigits(idx + 1)}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-baseline gap-1.5">
+                        <span
+                          className={`font-ui text-xs font-bold ${
+                            isNight ? 'text-[#F3EEF8]' : 'text-[#1E1B24]'
+                          }`}
+                        >
+                          {st.name}
+                        </span>
+                        {(st.role || st.badge) && (
+                          <span
+                            className={`text-[10px] font-semibold ${stPal.badgeText}`}
+                          >
+                            · {st.role || st.badge}
+                          </span>
+                        )}
+                      </div>
+                      {st.detail && (
+                        <p
+                          className={`mt-0.5 text-[11px] leading-snug ${
+                            isNight ? 'text-[#B5ACC2]' : 'text-[#5D5468]'
+                          }`}
+                        >
+                          {st.detail}
+                        </p>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        );
+      }
 
-            return (
-              <section
-                key={block.id}
-                aria-label={block.title || block.centerLabel}
-                className={`rounded-[6px] border ${centerPal.border} bg-[var(--paper-alt)]/75 p-3.5`}
+      case 'infographic': {
+        const baseTone = block.tone ?? 'amber';
+        return (
+          <section
+            key={block.id}
+            aria-label={block.title || 'ইনফোগ্রাফিক'}
+            className={panelCardClass}
+          >
+            {(block.title || block.subtitle) && (
+              <div
+                className={`mb-2.5 border-b pb-2 ${
+                  isNight ? 'border-white/10' : 'border-[#EAE4F0]'
+                }`}
               >
                 {block.title && (
-                  <div className="mb-3 flex items-center gap-2 border-b border-[var(--desk-border)] pb-2">
-                    <span
-                      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] ${centerPal.badgeBg} ${centerPal.badgeText}`}
+                  <h4 className={titleTextClass}>{block.title}</h4>
+                )}
+                {block.subtitle && (
+                  <p
+                    className={`mt-0.5 text-[11px] ${
+                      isNight ? 'text-[#B8AFC4]' : 'text-[#625A6D]'
+                    }`}
+                  >
+                    {block.subtitle}
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              {block.items.map((item, idx) => {
+                const itemTone =
+                  item.tone ?? (idx % 2 === 0 ? baseTone : 'violet');
+                const pal = getTonePalette(itemTone, theme);
+                const stepNum = item.stepLabel || toBengaliDigits(idx + 1);
+                return (
+                  <div
+                    key={item.id || `${block.id}-inf-${idx}`}
+                    className={`flex items-stretch overflow-hidden rounded-[5px] border ${
+                      isNight
+                        ? 'border-white/12 bg-[#181520]'
+                        : 'border-[#E6E0EC] bg-white'
+                    }`}
+                  >
+                    <div
+                      className="flex w-9 shrink-0 items-center justify-center font-ui text-sm font-bold text-white tabular-nums"
+                      style={{ backgroundColor: pal.accentHex }}
                     >
-                      <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                    </span>
-                    <h4 className="font-literary text-sm font-bold text-[var(--ink-primary)]">
-                      {block.title}
-                    </h4>
+                      {stepNum}
+                    </div>
+                    <div className="min-w-0 flex-1 px-3 py-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <p
+                          className={`font-ui text-xs font-bold leading-snug ${
+                            isNight ? 'text-[#F3EEF8]' : 'text-[#1E1B24]'
+                          }`}
+                        >
+                          {item.title}
+                        </p>
+                        {item.icon && (
+                          <span className={pal.badgeText}>
+                            {renderBlockIcon(item.icon, null)}
+                          </span>
+                        )}
+                      </div>
+                      {item.detail && (
+                        <p
+                          className={`mt-0.5 text-[11px] leading-relaxed ${
+                            isNight ? 'text-[#B8AFC4]' : 'text-[#5C5366]'
+                          }`}
+                        >
+                          {item.detail}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        );
+      }
+
+      case 'mindMap': {
+        const baseTone = block.tone ?? 'violet';
+        const centerPal = getTonePalette(baseTone, theme);
+        const half = Math.ceil(block.branches.length / 2);
+        const leftBranches = block.branches.slice(0, half);
+        const rightBranches = block.branches.slice(half);
+
+        return (
+          <section
+            key={block.id}
+            aria-label={block.title || block.centerLabel}
+            className={panelCardClass}
+          >
+            {block.title && (
+              <div
+                className={`mb-3 flex items-center gap-2 border-b pb-2 ${
+                  isNight ? 'border-white/10' : 'border-[#EAE4F0]'
+                }`}
+              >
+                <span
+                  className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] ${centerPal.badgeBg} ${centerPal.badgeText}`}
+                >
+                  <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                <h4 className={titleTextClass}>{block.title}</h4>
+              </div>
+            )}
+
+            {/* When placed inside narrow left visual column, show crisp Hub-Top + Vector Branch Spine so Bangla text stays wide & readable */}
+            {inLeftPanel ? (
+              <div className="flex flex-col items-center">
+                <div
+                  className={`flex min-h-[82px] min-w-[88px] max-w-[210px] flex-col items-center justify-center rounded-full border-2 border-[#F3921F]/65 ${centerPal.ribbonBg} ${centerPal.ribbonText} px-4 py-2.5 text-center shadow-sm`}
+                >
+                  <p className="font-ui text-[13px] font-bold leading-snug">
+                    {block.centerLabel}
+                  </p>
+                  {block.centerSublabel && (
+                    <p className="mt-0.5 text-[10px] leading-tight text-white/85">
+                      {block.centerSublabel}
+                    </p>
+                  )}
+                </div>
+
+                {block.branches.length > 0 && (
+                  <div className="relative mt-2.5 w-full pl-5 space-y-2">
+                    <div
+                      aria-hidden="true"
+                      className="absolute top-0 bottom-3 left-2 w-[2px] rounded-full"
+                      style={{
+                        backgroundColor: centerPal.accentHex,
+                        opacity: 0.45,
+                      }}
+                    />
+                    {block.branches.map((br, bIdx) => {
+                      const brTone =
+                        br.tone ??
+                        BRANCH_TONE_CYCLE[bIdx % BRANCH_TONE_CYCLE.length];
+                      const brPal = getTonePalette(brTone, theme);
+                      return (
+                        <div
+                          key={br.id || `${block.id}-lp-${bIdx}`}
+                          className="relative"
+                        >
+                          <div
+                            aria-hidden="true"
+                            className="absolute top-1/2 -left-3 h-[2px] w-3 -translate-y-1/2"
+                            style={{
+                              backgroundColor: brPal.accentHex,
+                              opacity: 0.75,
+                            }}
+                          />
+                          <div
+                            className={`rounded-[5px] border ${brPal.border} ${brPal.softBg} px-3 py-2`}
+                          >
+                            <p
+                              className={`font-ui text-xs font-bold ${
+                                isNight ? 'text-[#F3EEF8]' : 'text-[#1E1B24]'
+                              }`}
+                            >
+                              {br.label}
+                            </p>
+                            {br.detail && (
+                              <p
+                                className={`mt-0.5 text-[11px] leading-snug ${
+                                  isNight ? 'text-[#B8AFC4]' : 'text-[#5C5366]'
+                                }`}
+                              >
+                                {br.detail}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
-
-                {/* Desktop & Tablet: Symmetric Hub-and-Spoke Radial Mind Map with Crisp Vector Connectors */}
+              </div>
+            ) : (
+              <>
                 <div className="hidden sm:grid sm:grid-cols-[1fr_auto_1fr] items-center gap-2">
-                  {/* Left Wing Branches */}
-                  <div className="flex flex-col gap-2.5">
+                  <div className="flex flex-col gap-2">
                     {leftBranches.map((br, bIdx) => {
                       const brTone =
                         br.tone ??
@@ -542,13 +1024,21 @@ export const StructuredBlocksRenderer: React.FC<
                           className="relative flex items-center justify-end"
                         >
                           <div
-                            className={`w-full rounded-[6px] border ${brPal.border} ${brPal.softBg} px-2.5 py-2 text-right shadow-2xs`}
+                            className={`w-full rounded-[5px] border ${brPal.border} ${brPal.softBg} px-2.5 py-2 text-right`}
                           >
-                            <p className="font-literary text-xs font-bold text-[var(--ink-primary)] leading-snug">
+                            <p
+                              className={`font-ui text-xs font-bold leading-snug ${
+                                isNight ? 'text-[#F3EEF8]' : 'text-[#1E1B24]'
+                              }`}
+                            >
                               {br.label}
                             </p>
                             {br.detail && (
-                              <p className="mt-0.5 text-[10.5px] leading-snug text-[var(--ink-secondary)]">
+                              <p
+                                className={`mt-0.5 text-[10.5px] leading-snug ${
+                                  isNight ? 'text-[#B8AFC4]' : 'text-[#5C5366]'
+                                }`}
+                              >
                                 {br.detail}
                               </p>
                             )}
@@ -566,24 +1056,18 @@ export const StructuredBlocksRenderer: React.FC<
                               strokeLinecap="round"
                               strokeOpacity="0.65"
                             />
-                            <circle
-                              cx="2"
-                              cy="8"
-                              r="2.5"
-                              fill={brPal.accentHex}
-                            />
+                            <circle cx="2" cy="8" r="2.5" fill={brPal.accentHex} />
                           </svg>
                         </div>
                       );
                     })}
                   </div>
 
-                  {/* Center Circular Medallion */}
                   <div className="flex items-center justify-center px-1">
                     <div
-                      className={`flex h-28 w-28 flex-col items-center justify-center rounded-full border-2 border-white/25 ${centerPal.ribbonBg} ${centerPal.ribbonText} p-3 text-center shadow-md`}
+                      className={`flex h-26 w-26 flex-col items-center justify-center rounded-full border-2 border-[#F3921F]/65 ${centerPal.ribbonBg} ${centerPal.ribbonText} p-3 text-center shadow-sm`}
                     >
-                      <p className="font-literary text-xs sm:text-[13px] font-bold leading-snug break-words">
+                      <p className="font-ui text-xs font-bold leading-snug break-words">
                         {block.centerLabel}
                       </p>
                       {block.centerSublabel && (
@@ -594,8 +1078,7 @@ export const StructuredBlocksRenderer: React.FC<
                     </div>
                   </div>
 
-                  {/* Right Wing Branches */}
-                  <div className="flex flex-col gap-2.5">
+                  <div className="flex flex-col gap-2">
                     {rightBranches.map((br, bIdx) => {
                       const brTone =
                         br.tone ??
@@ -621,21 +1104,24 @@ export const StructuredBlocksRenderer: React.FC<
                               strokeLinecap="round"
                               strokeOpacity="0.65"
                             />
-                            <circle
-                              cx="26"
-                              cy="8"
-                              r="2.5"
-                              fill={brPal.accentHex}
-                            />
+                            <circle cx="26" cy="8" r="2.5" fill={brPal.accentHex} />
                           </svg>
                           <div
-                            className={`w-full rounded-[6px] border ${brPal.border} ${brPal.softBg} px-2.5 py-2 text-left shadow-2xs`}
+                            className={`w-full rounded-[5px] border ${brPal.border} ${brPal.softBg} px-2.5 py-2 text-left`}
                           >
-                            <p className="font-literary text-xs font-bold text-[var(--ink-primary)] leading-snug">
+                            <p
+                              className={`font-ui text-xs font-bold leading-snug ${
+                                isNight ? 'text-[#F3EEF8]' : 'text-[#1E1B24]'
+                              }`}
+                            >
                               {br.label}
                             </p>
                             {br.detail && (
-                              <p className="mt-0.5 text-[10.5px] leading-snug text-[var(--ink-secondary)]">
+                              <p
+                                className={`mt-0.5 text-[10.5px] leading-snug ${
+                                  isNight ? 'text-[#B8AFC4]' : 'text-[#5C5366]'
+                                }`}
+                              >
                                 {br.detail}
                               </p>
                             )}
@@ -646,12 +1132,11 @@ export const StructuredBlocksRenderer: React.FC<
                   </div>
                 </div>
 
-                {/* Mobile (<640px): Hub Medallion + Vector Branch Spine (fits cleanly without squishing text) */}
                 <div className="sm:hidden flex flex-col items-center">
                   <div
-                    className={`flex min-h-[84px] min-w-[84px] max-w-[200px] flex-col items-center justify-center rounded-full border-2 border-white/25 ${centerPal.ribbonBg} ${centerPal.ribbonText} px-4 py-3 text-center shadow-sm`}
+                    className={`flex min-h-[80px] min-w-[84px] max-w-[200px] flex-col items-center justify-center rounded-full border-2 border-[#F3921F]/65 ${centerPal.ribbonBg} ${centerPal.ribbonText} px-4 py-2.5 text-center shadow-sm`}
                   >
-                    <p className="font-literary text-[13px] font-bold leading-snug">
+                    <p className="font-ui text-[13px] font-bold leading-snug">
                       {block.centerLabel}
                     </p>
                     {block.centerSublabel && (
@@ -660,7 +1145,6 @@ export const StructuredBlocksRenderer: React.FC<
                       </p>
                     )}
                   </div>
-
                   {block.branches.length > 0 && (
                     <div className="relative mt-2 w-full pl-5 space-y-2">
                       <div
@@ -686,17 +1170,25 @@ export const StructuredBlocksRenderer: React.FC<
                               className="absolute top-1/2 -left-3 h-[2px] w-3 -translate-y-1/2"
                               style={{
                                 backgroundColor: brPal.accentHex,
-                                opacity: 0.7,
+                                opacity: 0.75,
                               }}
                             />
                             <div
-                              className={`rounded-[6px] border ${brPal.border} ${brPal.softBg} px-3 py-2`}
+                              className={`rounded-[5px] border ${brPal.border} ${brPal.softBg} px-3 py-2`}
                             >
-                              <p className="font-literary text-xs font-bold text-[var(--ink-primary)]">
+                              <p
+                                className={`font-ui text-xs font-bold ${
+                                  isNight ? 'text-[#F3EEF8]' : 'text-[#1E1B24]'
+                                }`}
+                              >
                                 {br.label}
                               </p>
                               {br.detail && (
-                                <p className="mt-0.5 text-[11px] leading-snug text-[var(--ink-secondary)]">
+                                <p
+                                  className={`mt-0.5 text-[11px] leading-snug ${
+                                    isNight ? 'text-[#B8AFC4]' : 'text-[#5C5366]'
+                                  }`}
+                                >
                                   {br.detail}
                                 </p>
                               )}
@@ -707,206 +1199,446 @@ export const StructuredBlocksRenderer: React.FC<
                     </div>
                   )}
                 </div>
-              </section>
-            );
-          }
+              </>
+            )}
+          </section>
+        );
+      }
 
-          case 'timeline': {
-            const baseTone = block.tone ?? 'amber';
-            const pal = getTonePalette(baseTone, theme);
-            return (
-              <section
-                key={block.id}
-                aria-label={block.title || 'সময়ক্রম'}
-                className={`rounded-[6px] border ${pal.border} bg-[var(--paper-alt)]/75 p-3.5`}
+      case 'timeline': {
+        const baseTone = block.tone ?? 'violet';
+        const pal = getTonePalette(baseTone, theme);
+        return (
+          <section
+            key={block.id}
+            aria-label={block.title || 'সময়ক্রম'}
+            className={panelCardClass}
+          >
+            {block.title && (
+              <div
+                className={`mb-3 flex items-center gap-2 border-b pb-2 ${
+                  isNight ? 'border-white/10' : 'border-[#EAE4F0]'
+                }`}
               >
-                {block.title && (
-                  <div className="mb-3 flex items-center gap-2 border-b border-[var(--desk-border)] pb-2">
-                    <span
-                      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] ${pal.badgeBg} ${pal.badgeText}`}
-                    >
-                      <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-                    </span>
-                    <h4 className="font-literary text-sm font-bold text-[var(--ink-primary)]">
-                      {block.title}
-                    </h4>
-                  </div>
-                )}
+                <span
+                  className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] ${pal.badgeBg} ${pal.badgeText}`}
+                >
+                  <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                <h4 className={titleTextClass}>{block.title}</h4>
+              </div>
+            )}
 
-                <ol className="relative ml-2.5 space-y-3 border-l-2 border-[var(--desk-border)] pl-4">
-                  {block.events.map((ev, eIdx) => {
-                    const evPal = getTonePalette(ev.tone ?? baseTone, theme);
-                    return (
-                      <li
-                        key={ev.id || `${block.id}-ev-${eIdx}`}
-                        className="relative"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={`absolute -left-[22px] top-1.5 h-2.5 w-2.5 rounded-full ring-2 ring-[var(--paper-bg)] ${evPal.bulletBg}`}
-                        />
-                        <span
-                          className={`inline-block rounded-[3px] px-1.5 py-0.5 text-[10.5px] font-semibold ${evPal.badgeBg} ${evPal.badgeText}`}
-                        >
-                          {ev.timeLabel}
-                        </span>
-                        <p className="font-literary mt-1 text-[13px] font-bold text-[var(--ink-primary)] leading-snug">
-                          {ev.title}
-                        </p>
-                        {ev.description && (
-                          <p className="mt-0.5 text-xs leading-relaxed text-[var(--ink-secondary)]">
-                            {ev.description}
-                          </p>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ol>
-              </section>
-            );
-          }
-
-          case 'cardList': {
-            const baseTone = block.tone ?? 'violet';
-            const pal = getTonePalette(baseTone, theme);
-            return (
-              <section
-                key={block.id}
-                aria-label={block.title || 'তালিকা কার্ড'}
-                className="space-y-2.5"
-              >
-                {block.title && (
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] ${pal.badgeBg} ${pal.badgeText}`}
-                    >
-                      <Star className="h-3.5 w-3.5" aria-hidden="true" />
-                    </span>
-                    <h4 className="font-literary text-sm font-bold text-[var(--ink-primary)]">
-                      {block.title}
-                    </h4>
-                  </div>
-                )}
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {block.cards.map((card, cIdx) => {
-                    const cardPal = getTonePalette(
-                      card.tone ??
-                        BRANCH_TONE_CYCLE[cIdx % BRANCH_TONE_CYCLE.length],
-                      theme
-                    );
-                    return (
-                      <div
-                        key={card.id || `${block.id}-cd-${cIdx}`}
-                        className={`rounded-[6px] border ${cardPal.border} ${cardPal.softBg} p-3 flex items-start gap-2.5`}
-                      >
-                        <span
-                          className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] ${cardPal.badgeBg} ${cardPal.badgeText} font-semibold text-xs`}
-                        >
-                          {renderBlockIcon(
-                            card.icon,
-                            <span>{toBengaliDigits(cIdx + 1)}</span>
-                          )}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <h5 className="font-literary text-xs sm:text-[13px] font-bold text-[var(--ink-primary)] leading-snug">
-                              {card.title}
-                            </h5>
-                            {card.badge && (
-                              <span
-                                className={`rounded-[3px] px-1.5 py-0.5 text-[9.5px] font-semibold ${cardPal.badgeBg} ${cardPal.badgeText}`}
-                              >
-                                {card.badge}
-                              </span>
-                            )}
-                          </div>
-                          {card.text && (
-                            <p className="mt-1 text-xs leading-relaxed text-[var(--ink-secondary)]">
-                              {card.text}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            );
-          }
-
-          case 'quoteBox': {
-            const pal = getTonePalette(block.tone ?? 'amber', theme);
-            return (
-              <blockquote
-                key={block.id}
-                className={`rounded-[6px] border-l-4 border ${pal.border} ${pal.softBg} px-3.5 py-3`}
-                style={{ borderLeftColor: pal.accentHex }}
-              >
-                {block.arabicText && (
-                  <p
-                    dir="rtl"
-                    lang="ar"
-                    className="mb-2 text-right text-base sm:text-lg leading-[2] text-[var(--ink-primary)]"
-                    style={{
-                      fontFamily:
-                        '"Amiri", "Scheherazade New", "Traditional Arabic", "Noto Naskh Arabic", Georgia, serif',
-                    }}
+            <ol
+              className={`relative ml-2 space-y-3 border-l-2 pl-4 ${
+                isNight ? 'border-purple-400/30' : 'border-[#6D328A]/25'
+              }`}
+            >
+              {block.events.map((ev, eIdx) => {
+                const evPal = getTonePalette(
+                  ev.tone ?? (eIdx % 2 === 0 ? 'amber' : 'violet'),
+                  theme
+                );
+                return (
+                  <li
+                    key={ev.id || `${block.id}-ev-${eIdx}`}
+                    className="relative"
                   >
-                    {block.arabicText}
-                  </p>
-                )}
-                <p className="font-literary text-[13.5px] sm:text-sm leading-relaxed text-[var(--ink-primary)]">
-                  “{block.text}”
-                </p>
-                {block.reference && (
-                  <footer className="mt-1.5 flex items-center gap-1.5 text-[11px] font-medium text-[var(--ink-secondary)]">
-                    <Quote className="h-3 w-3 shrink-0" aria-hidden="true" />
-                    <span>{block.reference}</span>
-                  </footer>
-                )}
-              </blockquote>
-            );
-          }
+                    <span
+                      aria-hidden="true"
+                      className={`absolute -left-[22px] top-1.5 h-2.5 w-2.5 rounded-full ring-2 ${
+                        isNight ? 'ring-[#201D28]' : 'ring-[#FAF9FC]'
+                      } ${evPal.bulletBg}`}
+                    />
+                    <span
+                      className={`inline-block font-ui text-[10.5px] font-bold ${evPal.badgeText}`}
+                    >
+                      {ev.timeLabel}
+                    </span>
+                    <p
+                      className={`font-ui mt-0.5 text-[12.5px] font-bold leading-snug ${
+                        isNight ? 'text-[#F3EEF8]' : 'text-[#1E1B24]'
+                      }`}
+                    >
+                      {ev.title}
+                    </p>
+                    {ev.description && (
+                      <p
+                        className={`mt-0.5 text-[11.5px] leading-relaxed ${
+                          isNight ? 'text-[#B8AFC4]' : 'text-[#5C5366]'
+                        }`}
+                      >
+                        {ev.description}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        );
+      }
 
-          case 'image': {
-            return (
-              <figure
-                key={block.id}
-                onContextMenu={(e) => e.preventDefault()}
-                onDragStart={(e) => e.preventDefault()}
-                className="rounded-[5px] border border-[var(--desk-border)] bg-[var(--paper-alt)]/75 p-2 select-none"
+      case 'infoBox': {
+        const pal = getTonePalette(block.tone ?? 'violet', theme);
+        return (
+          <section
+            key={block.id}
+            aria-label={block.title}
+            className={`rounded-[6px] border ${pal.border} ${pal.softBg} p-3.5`}
+          >
+            <div className="flex items-center gap-2">
+              <span
+                className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] ${pal.badgeBg} ${pal.badgeText}`}
               >
-                <div className="mx-auto aspect-[4/3] max-h-[260px] w-full overflow-hidden rounded-[3px]">
-                  <WoodcutPlateArt
-                    imageUrl={block.imageUrl}
-                    sceneId={block.woodcutSvgScene ?? 'palm_manuscript'}
-                    alt={block.alt || block.caption || 'দৃশ্যচিত্র'}
-                    fit="cover"
-                    showFrame={false}
-                    className="h-full w-full"
-                  />
-                </div>
-                {block.caption && (
-                  <figcaption className="font-literary mt-1.5 text-center text-[11.5px] leading-snug text-[var(--ink-secondary)]">
-                    {block.caption}
-                  </figcaption>
+                {renderBlockIcon(
+                  block.icon,
+                  <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 )}
-              </figure>
-            );
-          }
+              </span>
+              <h4
+                className={`font-ui text-[13px] font-bold ${
+                  isNight ? 'text-[#F3EEF8]' : 'text-[#4A1F63]'
+                }`}
+              >
+                {block.title}
+              </h4>
+            </div>
+            {block.items.length > 0 && (
+              <ul className="mt-2.5 space-y-1.5">
+                {block.items.map((item, idx) => (
+                  <li
+                    key={`${block.id}-it-${idx}`}
+                    className={`flex items-start gap-2 text-[12.5px] leading-relaxed ${
+                      isNight ? 'text-[#EAE4F2]' : 'text-[#231E29]'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full ${pal.bulletBg}`}
+                    />
+                    <span className="font-literary">{item}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        );
+      }
 
-          case 'sourceLine': {
-            return (
+      case 'cardList': {
+        const baseTone = block.tone ?? 'violet';
+        const pal = getTonePalette(baseTone, theme);
+        return (
+          <section
+            key={block.id}
+            aria-label={block.title || 'তালিকা কার্ড'}
+            className={panelCardClass}
+          >
+            {block.title && (
+              <div
+                className={`mb-2.5 flex items-center gap-2 border-b pb-2 ${
+                  isNight ? 'border-white/10' : 'border-[#EAE4F0]'
+                }`}
+              >
+                <span
+                  className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] ${pal.badgeBg} ${pal.badgeText}`}
+                >
+                  <Star className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+                <h4 className={titleTextClass}>{block.title}</h4>
+              </div>
+            )}
+            <div
+              className={`grid grid-cols-1 gap-2 ${
+                inLeftPanel ? '' : 'sm:grid-cols-2'
+              }`}
+            >
+              {block.cards.map((card, cIdx) => {
+                const cardPal = getTonePalette(
+                  card.tone ??
+                    BRANCH_TONE_CYCLE[cIdx % BRANCH_TONE_CYCLE.length],
+                  theme
+                );
+                return (
+                  <div
+                    key={card.id || `${block.id}-cd-${cIdx}`}
+                    className={`rounded-[5px] border ${cardPal.border} ${
+                      isNight ? 'bg-[#181520]' : 'bg-white'
+                    } p-2.5 flex items-start gap-2.5`}
+                  >
+                    <span
+                      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] font-ui font-bold text-[11px] text-white`}
+                      style={{ backgroundColor: cardPal.accentHex }}
+                    >
+                      {renderBlockIcon(
+                        card.icon,
+                        <span>{toBengaliDigits(cIdx + 1)}</span>
+                      )}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-baseline gap-1.5">
+                        <h5
+                          className={`font-ui text-xs font-bold leading-snug ${
+                            isNight ? 'text-[#F3EEF8]' : 'text-[#1E1B24]'
+                          }`}
+                        >
+                          {card.title}
+                        </h5>
+                        {card.badge && (
+                          <span
+                            className={`text-[10px] font-semibold ${cardPal.badgeText}`}
+                          >
+                            · {card.badge}
+                          </span>
+                        )}
+                      </div>
+                      {card.text && (
+                        <p
+                          className={`mt-0.5 text-[11.5px] leading-relaxed ${
+                            isNight ? 'text-[#B8AFC4]' : 'text-[#5C5366]'
+                          }`}
+                        >
+                          {card.text}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        );
+      }
+
+      case 'image': {
+        return (
+          <figure
+            key={block.id}
+            onContextMenu={(e) => e.preventDefault()}
+            onDragStart={(e) => e.preventDefault()}
+            className={panelCardClass}
+          >
+            <div className="mx-auto aspect-[4/3] max-h-[250px] w-full overflow-hidden rounded-[4px] border border-black/10">
+              <WoodcutPlateArt
+                imageUrl={block.imageUrl}
+                sceneId={block.woodcutSvgScene ?? 'palm_manuscript'}
+                alt={block.alt || block.caption || 'দৃশ্যচিত্র'}
+                fit="cover"
+                showFrame={false}
+                className="h-full w-full"
+              />
+            </div>
+            {block.caption && (
+              <figcaption
+                className={`font-literary mt-2 text-center text-[11.5px] leading-snug ${
+                  isNight ? 'text-[#C2B8D0]' : 'text-[#5C5366]'
+                }`}
+              >
+                {block.caption}
+              </figcaption>
+            )}
+          </figure>
+        );
+      }
+
+      case 'quoteBox': {
+        const pal = getTonePalette(block.tone ?? 'violet', theme);
+        return (
+          <blockquote
+            key={block.id}
+            className={`my-1 rounded-[5px] border-y ${pal.border} ${pal.softBg} px-4 py-3`}
+          >
+            {block.arabicText && (
               <p
-                key={block.id}
-                className="mt-3 border-t border-[var(--desk-border)]/70 pt-2 text-[11px] italic leading-snug text-[var(--ink-muted)]"
+                dir="rtl"
+                lang="ar"
+                className={`mb-2 text-right text-base sm:text-lg leading-[2] ${
+                  isNight ? 'text-[#F3EEF8]' : 'text-[#1E1B24]'
+                }`}
+                style={{
+                  fontFamily:
+                    '"Amiri", "Scheherazade New", "Traditional Arabic", "Noto Naskh Arabic", Georgia, serif',
+                }}
               >
-                {block.text}
+                {block.arabicText}
               </p>
-            );
-          }
-        }
-      })}
-    </div>
+            )}
+            <p
+              className={`font-literary text-[13.5px] sm:text-sm italic leading-relaxed ${
+                isNight ? 'text-[#ECE6F5]' : 'text-[#2D2438]'
+              }`}
+            >
+              “{block.text}”
+            </p>
+            {block.reference && (
+              <footer
+                className={`mt-1.5 flex items-center gap-1.5 text-[11px] font-medium ${pal.badgeText}`}
+              >
+                <Quote className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>{block.reference}</span>
+              </footer>
+            )}
+          </blockquote>
+        );
+      }
+
+      case 'paragraph': {
+        const blockSegs = segmentMap.get(block.id) ?? [];
+        if (blockSegs.length === 0) return null;
+        return (
+          <div key={block.id} className="py-0.5">
+            <InteractiveProse
+              segments={blockSegs}
+              isPorboOpener={
+                Boolean(isPorboOpener) && block.id === firstParagraphId
+              }
+              fontScale={fontScale}
+              activeSegmentId={activeSegmentId}
+              activeSegmentProgress={activeSegmentProgress}
+              isPlaying={isPlaying}
+              glossary={glossary}
+              onSeekSegment={onSeekSegment}
+              onSelectGlossary={onSelectGlossary}
+              onSelectCitation={onSelectCitation}
+            />
+          </div>
+        );
+      }
+
+      default:
+        return null;
+    }
+  };
+
+  const hasSplitColumns = Boolean(primaryVisualBlock);
+  const purpleHex = isNight ? '#582972' : '#6D328A';
+  const orangeHex = isNight ? '#D98218' : '#F3921F';
+
+  return (
+    <article
+      className={`flex flex-col overflow-hidden rounded-[4px] ${
+        isNight
+          ? 'bg-[#17151D] text-[#EFEAF4]'
+          : 'bg-white text-[#1E1B24]'
+      }`}
+    >
+      {/* 1. TOP MAGAZINES HEADLINE BANNER: Purple Banner + Right-Corner Orange Diagonal Cut */}
+      <header className="relative w-full overflow-hidden">
+        {/* Crisp Vector Geometry Backdrop (Sharp at any zoom) */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 1000 100"
+          preserveAspectRatio="none"
+          className="absolute inset-0 h-full w-full pointer-events-none select-none"
+        >
+          {/* Main Purple Diagonal Banner */}
+          <polygon points="0,0 912,0 856,100 0,100" fill={purpleHex} />
+          {/* Top-Right Orange Diagonal Cut Shape */}
+          <polygon points="928,0 1000,0 1000,32 952,72 888,72" fill={orangeHex} />
+        </svg>
+
+        <div className="relative z-10 pr-24 sm:pr-32 pl-4 sm:pl-6 py-3 sm:py-3.5">
+          {chapterMotif && (
+            <p className="font-ui mb-0.5 text-[10.5px] font-semibold tracking-wide text-amber-200">
+              {chapterMotif}
+            </p>
+          )}
+          <h2
+            className="font-ui text-[17px] sm:text-[19px] md:text-[21px] font-bold leading-snug text-white"
+            style={{ textWrap: 'balance' }}
+          >
+            {headlineTitle || 'অধ্যায় ও বিশ্লেষণ'}
+          </h2>
+        </div>
+      </header>
+
+      {/* 2. CLEAN WHITE EDITORIAL BODY */}
+      <div className="flex-1 px-4 sm:px-6 pt-3 pb-3.5 space-y-3">
+        {/* Optional Subtitle / Lead Quote under Headline */}
+        {headlineSubtitle && (
+          <div
+            className={`border-b pb-2.5 ${
+              isNight ? 'border-white/10' : 'border-[#EAE4F0]'
+            }`}
+          >
+            <p
+              className={`font-literary text-[13px] sm:text-[13.5px] italic font-medium leading-relaxed ${
+                isNight ? 'text-[#D8B4FE]' : 'text-[#6D328A]'
+              }`}
+            >
+              {headlineSubtitle}
+            </p>
+          </div>
+        )}
+
+        {/* 3. RESPONSIVE SPLIT BODY: Mobile = Visual Top / Text Bottom | Desktop = Visual Left / Main Text Right */}
+        {hasSplitColumns ? (
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 items-start">
+            {/* Left Visual Panel (Top on mobile, Left on desktop) */}
+            <div className="md:col-span-5 min-w-0 space-y-3">
+              {renderVisualOrSecondaryBlock(primaryVisualBlock!, true)}
+            </div>
+
+            {/* Right Main Text Column (Paragraph highlighting + secondary blocks + Dalil) */}
+            <div className="md:col-span-7 min-w-0 space-y-3">
+              {bodyBlocks.map((b) => renderVisualOrSecondaryBlock(b, false))}
+              {citationsContent}
+              {footerExtraContent}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3 max-w-prose">
+            {bodyBlocks.map((b) => renderVisualOrSecondaryBlock(b, false))}
+            {citationsContent}
+            {footerExtraContent}
+          </div>
+        )}
+
+        {/* 4. SOURCE / REFERENCE LINE (Small Font, Never Read in Audio) */}
+        {resolvedSourceText && (
+          <p
+            className={`pt-2 border-t text-[11px] italic leading-snug ${
+              isNight
+                ? 'border-white/10 text-[#9F96AC]'
+                : 'border-[#EAE4F0] text-[#6A6275]'
+            }`}
+          >
+            {resolvedSourceText}
+          </p>
+        )}
+      </div>
+
+      {/* 5. BOTTOM DIAGONAL PURPLE + ORANGE MAGAZINE FOOTER BAND */}
+      <footer className="relative mt-auto h-7 sm:h-8 w-full overflow-hidden select-none">
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 1000 100"
+          preserveAspectRatio="none"
+          className="absolute inset-0 h-full w-full pointer-events-none"
+        >
+          {/* Left Purple Wedge */}
+          <polygon points="0,38 118,38 88,100 0,100" fill={purpleHex} />
+          {/* Main Orange Diagonal Band */}
+          <polygon points="134,16 1000,16 1000,100 96,100" fill={orangeHex} />
+        </svg>
+
+        <div className="relative z-10 flex h-full items-end justify-end px-4 sm:px-6 pb-1.5 text-[10.5px] font-ui font-semibold text-white tabular-nums">
+          {(porboNumber !== undefined || pageNumber !== undefined) && (
+            <span className="drop-shadow-[0_1px_1px_rgba(0,0,0,0.22)]">
+              {porboNumber !== undefined
+                ? `পর্ব ${toBengaliDigits(porboNumber)}`
+                : ''}
+              {porboNumber !== undefined && pageNumber !== undefined ? ' · ' : ''}
+              {pageNumber !== undefined
+                ? totalPages !== undefined
+                  ? `পৃষ্ঠা ${toBengaliDigits(pageNumber)} / ${toBengaliDigits(totalPages)}`
+                  : `পৃষ্ঠা ${toBengaliDigits(pageNumber)}`
+                : ''}
+            </span>
+          )}
+        </div>
+      </footer>
+    </article>
   );
 };

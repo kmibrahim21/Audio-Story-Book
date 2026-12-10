@@ -126,6 +126,7 @@ import {
   type BookPageType,
   type KnowledgeDomain,
   type PageBlock,
+  type PageVisualType,
   type PorboQuizQuestion,
   type SegmentCitation,
   type SentenceHighlightBox,
@@ -372,6 +373,9 @@ export function AdminCreatorStudio({
   const [builderPageTypes, setBuilderPageTypes] = useState<
     Record<number, BookPageType>
   >({});
+  const [builderPageVisualTypes, setBuilderPageVisualTypes] = useState<
+    Record<number, PageVisualType>
+  >({});
   const [builderPageBlocks, setBuilderPageBlocks] = useState<
     Record<number, PageBlock[]>
   >({});
@@ -544,6 +548,10 @@ export function AdminCreatorStudio({
         resolvedPageType === 'structured'
           ? (builderPageBlocks[idx] ?? pg.blocks ?? [])
           : undefined;
+      const resolvedVisualType: PageVisualType | undefined =
+        resolvedPageType === 'structured'
+          ? (builderPageVisualTypes[idx] ?? pg.visualType)
+          : undefined;
       const baseSegments =
         resolvedPageType === 'structured'
           ? buildSegmentsFromParagraphBlocks(
@@ -595,6 +603,7 @@ export function AdminCreatorStudio({
       });
       const {
         pageType: _dropPageType,
+        visualType: _dropVisualType,
         designedImageUrl: _dropDesignedUrl,
         sourceLine: _dropSourceLine,
         blocks: _dropBlocks,
@@ -613,6 +622,7 @@ export function AdminCreatorStudio({
           : resolvedPageType === 'structured'
             ? {
                 pageType: 'structured' as const,
+                ...(resolvedVisualType ? { visualType: resolvedVisualType } : {}),
                 blocks: resolvedBlocks ?? [],
               }
             : {}),
@@ -631,6 +641,7 @@ export function AdminCreatorStudio({
     builderPorboNumber,
     builderPageImages,
     builderPageTypes,
+    builderPageVisualTypes,
     builderPageBlocks,
     builderDesignedImages,
     builderPageSources,
@@ -1493,6 +1504,7 @@ export function AdminCreatorStudio({
     setBuilderHadInitialReflection({ takeaway: false, quiz: false });
     setBuilderPageImages({});
     setBuilderPageTypes({});
+    setBuilderPageVisualTypes({});
     setBuilderPageBlocks({});
     setBuilderDesignedImages({});
     setBuilderDesignedDimensions({});
@@ -1534,6 +1546,7 @@ export function AdminCreatorStudio({
     });
     const imgMap: Record<number, string> = {};
     const typeMap: Record<number, BookPageType> = {};
+    const visualMap: Record<number, PageVisualType> = {};
     const blocksMap: Record<number, PageBlock[]> = {};
     const designedMap: Record<number, string> = {};
     const sourceMap: Record<number, string> = {};
@@ -1558,6 +1571,9 @@ export function AdminCreatorStudio({
       ) {
         typeMap[idx] = 'structured';
         blocksMap[idx] = pg.blocks ? [...pg.blocks] : [];
+        if (pg.visualType) {
+          visualMap[idx] = pg.visualType;
+        }
       }
       pg.segments.forEach((seg, sIdx) => {
         if (seg.box) {
@@ -1570,6 +1586,7 @@ export function AdminCreatorStudio({
     });
     setBuilderPageImages(imgMap);
     setBuilderPageTypes(typeMap);
+    setBuilderPageVisualTypes(visualMap);
     setBuilderPageBlocks(blocksMap);
     setBuilderDesignedImages(designedMap);
     setBuilderDesignedDimensions({});
@@ -1715,6 +1732,7 @@ export function AdminCreatorStudio({
 
     const imgMap: Record<number, string> = {};
     const typeMap: Record<number, BookPageType> = {};
+    const visualMap: Record<number, PageVisualType> = {};
     const blocksMap: Record<number, PageBlock[]> = {};
     const designedMap: Record<number, string> = {};
     const sourceMap: Record<number, string> = {};
@@ -1739,6 +1757,9 @@ export function AdminCreatorStudio({
       ) {
         typeMap[pIdx] = 'structured';
         blocksMap[pIdx] = pg.blocks ? [...pg.blocks] : [];
+        if (pg.visualType) {
+          visualMap[pIdx] = pg.visualType;
+        }
       }
       pg.segments.forEach((seg, sIdx) => {
         if (seg.box) {
@@ -1751,6 +1772,7 @@ export function AdminCreatorStudio({
     });
     setBuilderPageImages(imgMap);
     setBuilderPageTypes(typeMap);
+    setBuilderPageVisualTypes(visualMap);
     setBuilderPageBlocks(blocksMap);
     setBuilderDesignedImages(designedMap);
     setBuilderDesignedDimensions({});
@@ -1950,6 +1972,13 @@ export function AdminCreatorStudio({
     []
   );
 
+  const handleChangePageVisualType = useCallback(
+    (pageIdx: number, nextVisual: PageVisualType) => {
+      setBuilderPageVisualTypes((prev) => ({ ...prev, [pageIdx]: nextVisual }));
+    },
+    []
+  );
+
   const handleBuilderBlockImageUpload = useCallback(
     async (pageIdx: number, blockId: string, file: File | undefined) => {
       if (!file) return;
@@ -1984,16 +2013,16 @@ export function AdminCreatorStudio({
 
   const handleAddStructuredPageToBuilder = () => {
     const starterSentence =
-      'এই পৃষ্ঠার মূল বর্ণনা এখানে লিখুন। চার্ট ও মাইন্ড ম্যাপ অডিও ছাড়াই ঝকঝকে দেখাবে।';
+      'এই পৃষ্ঠার মূল বর্ণনা এখানে লিখুন। চার্ট, মানচিত্র ও ইনফোগ্রাফিক অডিও ছাড়াই ঝকঝকে দেখাবে।';
     const nextPageIdx = builderPreviewPages.length;
     const starterBlocks: PageBlock[] = [
       createDefaultPageBlock('heading', nextPageIdx),
+      createDefaultPageBlock('infographic', nextPageIdx),
       {
         id: `p${nextPageIdx + 1}-para-starter`,
         type: 'paragraph',
         text: starterSentence,
       },
-      createDefaultPageBlock('infoBox', nextPageIdx),
       createDefaultPageBlock('sourceLine', nextPageIdx),
     ];
 
@@ -2004,6 +2033,7 @@ export function AdminCreatorStudio({
           id: `p${nextPageIdx + 1}`,
           pageNumber: nextPageIdx + 1,
           pageType: 'structured',
+          visualType: 'infographic',
           blocks: starterBlocks,
           illustration: {
             woodcutSvgScene: 'palm_manuscript',
@@ -2035,6 +2065,10 @@ export function AdminCreatorStudio({
       setBuilderRawText(`${baseText}\n\n---\n\n${starterSentence}`);
     }
     setBuilderPageTypes((prev) => ({ ...prev, [nextPageIdx]: 'structured' }));
+    setBuilderPageVisualTypes((prev) => ({
+      ...prev,
+      [nextPageIdx]: 'infographic',
+    }));
     setBuilderPageBlocks((prev) => ({ ...prev, [nextPageIdx]: starterBlocks }));
   };
 
@@ -4267,8 +4301,10 @@ export function AdminCreatorStudio({
                             page={pg}
                             pageIdx={idx}
                             blocks={pg.blocks ?? []}
+                            visualType={pg.visualType}
                             uploadingBlockId={builderBlockImgUploading}
                             onChangeBlocks={handleChangePageBlocks}
+                            onChangeVisualType={handleChangePageVisualType}
                             onUploadBlockImage={(pIdx, bId, file) =>
                               void handleBuilderBlockImageUpload(pIdx, bId, file)
                             }

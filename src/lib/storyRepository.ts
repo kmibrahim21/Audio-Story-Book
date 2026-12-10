@@ -20,11 +20,15 @@ import {
   type BookPageType,
   type CardListBlockItem,
   type ChartBlockNode,
+  type GraphBlockBar,
+  type InfographicBlockItem,
   type KnowledgeDomain,
+  type MapBlockStop,
   type MindMapBranch,
   type MujizaSubcategory,
   type PageBlock,
   type PageBlockTone,
+  type PageVisualType,
   type Porbo,
   type PorboDeeVoxSettings,
   type PorboQuizQuestion,
@@ -261,6 +265,7 @@ interface RawFirestorePage {
   chapterMotif?: string;
   sceneLocation?: string;
   pageType?: BookPageType | string;
+  visualType?: PageVisualType | string;
   designedImageUrl?: string;
   blocks?: unknown[];
   sourceLine?: string;
@@ -271,6 +276,29 @@ interface RawFirestorePage {
   illustration?: Partial<BookPage['illustration']>;
   segments?: RawFirestoreSegment[];
   sentences?: RawFirestoreSegment[];
+}
+
+const VALID_VISUAL_TYPES = new Set<PageVisualType>([
+  'scene',
+  'chart',
+  'graph',
+  'map',
+  'mindMap',
+  'timeline',
+  'infographic',
+]);
+
+export function normalizePageVisualType(
+  raw: unknown
+): PageVisualType | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower === 'mindmap' || lower === 'mind_map') return 'mindMap';
+  if (lower === 'image') return 'scene';
+  return VALID_VISUAL_TYPES.has(trimmed as PageVisualType)
+    ? (trimmed as PageVisualType)
+    : undefined;
 }
 
 const VALID_BLOCK_TONES = new Set<PageBlockTone>([
@@ -595,6 +623,265 @@ export function normalizePageBlocks(
         ...(tone ? { tone } : {}),
         ...(rootLabel ? { rootLabel } : {}),
         nodes,
+      });
+    } else if (rawType === 'graph') {
+      const title = clampString(
+        typeof rec.title === 'string' ? rec.title : '',
+        200
+      );
+      const subtitle = clampString(
+        typeof rec.subtitle === 'string' ? rec.subtitle : '',
+        220
+      );
+      const unit = clampString(
+        typeof rec.unit === 'string' ? rec.unit : '',
+        48
+      );
+      const rawBars = Array.isArray(rec.bars)
+        ? rec.bars
+        : Array.isArray(rec.data)
+          ? rec.data
+          : Array.isArray(rec.series)
+            ? rec.series
+            : Array.isArray(rec.items)
+              ? rec.items
+              : [];
+      const bars: GraphBlockBar[] = [];
+      for (const bar of rawBars.slice(0, 14)) {
+        if (!bar || typeof bar !== 'object') continue;
+        const bRec = bar as Record<string, unknown>;
+        const label = clampString(
+          typeof bRec.label === 'string'
+            ? bRec.label
+            : typeof bRec.name === 'string'
+              ? bRec.name
+              : typeof bRec.title === 'string'
+                ? bRec.title
+                : '',
+          120
+        );
+        const rawVal = Number(bRec.value ?? bRec.count ?? bRec.amount ?? 0);
+        const value = Number.isFinite(rawVal) ? Math.max(0, rawVal) : 0;
+        if (!label) continue;
+        const displayValue = clampString(
+          typeof bRec.displayValue === 'string'
+            ? bRec.displayValue
+            : typeof bRec.display === 'string'
+              ? bRec.display
+              : '',
+          64
+        );
+        const note = clampString(
+          typeof bRec.note === 'string' ? bRec.note : '',
+          180
+        );
+        const bTone = normalizeBlockTone(bRec.tone);
+        bars.push({
+          id:
+            typeof bRec.id === 'string' && clampString(bRec.id, 64)
+              ? clampString(bRec.id, 64)
+              : `${blockId}-g${bars.length + 1}`,
+          label,
+          value,
+          ...(displayValue ? { displayValue } : {}),
+          ...(note ? { note } : {}),
+          ...(bTone ? { tone: bTone } : {}),
+        });
+      }
+      if (bars.length === 0) continue;
+      cleaned.push({
+        id: blockId,
+        type: 'graph',
+        ...(title ? { title } : {}),
+        ...(subtitle ? { subtitle } : {}),
+        ...(unit ? { unit } : {}),
+        ...(tone ? { tone } : {}),
+        bars,
+      });
+    } else if (rawType === 'map') {
+      const title = clampString(
+        typeof rec.title === 'string' ? rec.title : '',
+        200
+      );
+      const regionLabel = clampString(
+        typeof rec.regionLabel === 'string'
+          ? rec.regionLabel
+          : typeof rec.region === 'string'
+            ? rec.region
+            : '',
+        120
+      );
+      const routeLabel = clampString(
+        typeof rec.routeLabel === 'string'
+          ? rec.routeLabel
+          : typeof rec.subtitle === 'string'
+            ? rec.subtitle
+            : '',
+        180
+      );
+      const rawStops = Array.isArray(rec.stops)
+        ? rec.stops
+        : Array.isArray(rec.locations)
+          ? rec.locations
+          : Array.isArray(rec.points)
+            ? rec.points
+            : Array.isArray(rec.markers)
+              ? rec.markers
+              : [];
+      const stops: MapBlockStop[] = [];
+      for (const st of rawStops.slice(0, 12)) {
+        if (typeof st === 'string') {
+          const name = clampString(st, 120);
+          if (name) stops.push({ id: `${blockId}-st${stops.length + 1}`, name });
+        } else if (st && typeof st === 'object') {
+          const sRec = st as Record<string, unknown>;
+          const name = clampString(
+            typeof sRec.name === 'string'
+              ? sRec.name
+              : typeof sRec.label === 'string'
+                ? sRec.label
+                : typeof sRec.title === 'string'
+                  ? sRec.title
+                  : '',
+            120
+          );
+          if (!name) continue;
+          const role = clampString(
+            typeof sRec.role === 'string' ? sRec.role : '',
+            80
+          );
+          const detail = clampString(
+            typeof sRec.detail === 'string'
+              ? sRec.detail
+              : typeof sRec.description === 'string'
+                ? sRec.description
+                : '',
+            240
+          );
+          const badge = clampString(
+            typeof sRec.badge === 'string' ? sRec.badge : '',
+            48
+          );
+          const rx = Number(sRec.x);
+          const ry = Number(sRec.y);
+          const x =
+            typeof sRec.x === 'number' && Number.isFinite(rx)
+              ? Math.max(8, Math.min(92, Math.round(rx)))
+              : undefined;
+          const y =
+            typeof sRec.y === 'number' && Number.isFinite(ry)
+              ? Math.max(12, Math.min(88, Math.round(ry)))
+              : undefined;
+          const sTone = normalizeBlockTone(sRec.tone);
+          stops.push({
+            id:
+              typeof sRec.id === 'string' && clampString(sRec.id, 64)
+                ? clampString(sRec.id, 64)
+                : `${blockId}-st${stops.length + 1}`,
+            name,
+            ...(role ? { role } : {}),
+            ...(detail ? { detail } : {}),
+            ...(x !== undefined ? { x } : {}),
+            ...(y !== undefined ? { y } : {}),
+            ...(badge ? { badge } : {}),
+            ...(sTone ? { tone: sTone } : {}),
+          });
+        }
+      }
+      if (stops.length === 0) continue;
+      cleaned.push({
+        id: blockId,
+        type: 'map',
+        ...(title ? { title } : {}),
+        ...(regionLabel ? { regionLabel } : {}),
+        ...(routeLabel ? { routeLabel } : {}),
+        ...(tone ? { tone } : {}),
+        stops,
+      });
+    } else if (rawType === 'infographic') {
+      const title = clampString(
+        typeof rec.title === 'string' ? rec.title : '',
+        200
+      );
+      const subtitle = clampString(
+        typeof rec.subtitle === 'string' ? rec.subtitle : '',
+        220
+      );
+      const rawItems = Array.isArray(rec.items)
+        ? rec.items
+        : Array.isArray(rec.steps)
+          ? rec.steps
+          : Array.isArray(rec.cards)
+            ? rec.cards
+            : [];
+      const items: InfographicBlockItem[] = [];
+      for (const it of rawItems.slice(0, 12)) {
+        if (typeof it === 'string') {
+          const t = clampString(it, 180);
+          if (t) {
+            items.push({
+              id: `${blockId}-inf${items.length + 1}`,
+              stepLabel: toBengaliDigits(items.length + 1),
+              title: t,
+            });
+          }
+        } else if (it && typeof it === 'object') {
+          const iRec = it as Record<string, unknown>;
+          const iTitle = clampString(
+            typeof iRec.title === 'string'
+              ? iRec.title
+              : typeof iRec.label === 'string'
+                ? iRec.label
+                : '',
+            180
+          );
+          const detail = clampString(
+            typeof iRec.detail === 'string'
+              ? iRec.detail
+              : typeof iRec.text === 'string'
+                ? iRec.text
+                : typeof iRec.description === 'string'
+                  ? iRec.description
+                  : '',
+            320
+          );
+          if (!iTitle && !detail) continue;
+          const stepLabel = clampString(
+            typeof iRec.stepLabel === 'string'
+              ? iRec.stepLabel
+              : typeof iRec.step === 'string'
+                ? iRec.step
+                : typeof iRec.number === 'string'
+                  ? iRec.number
+                  : '',
+            24
+          );
+          const icon = clampString(
+            typeof iRec.icon === 'string' ? iRec.icon : '',
+            32
+          );
+          const iTone = normalizeBlockTone(iRec.tone);
+          items.push({
+            id:
+              typeof iRec.id === 'string' && clampString(iRec.id, 64)
+                ? clampString(iRec.id, 64)
+                : `${blockId}-inf${items.length + 1}`,
+            ...(stepLabel ? { stepLabel } : {}),
+            title: iTitle || detail.slice(0, 80),
+            ...(detail ? { detail } : {}),
+            ...(icon ? { icon } : {}),
+            ...(iTone ? { tone: iTone } : {}),
+          });
+        }
+      }
+      if (items.length === 0) continue;
+      cleaned.push({
+        id: blockId,
+        type: 'infographic',
+        ...(title ? { title } : {}),
+        ...(subtitle ? { subtitle } : {}),
+        ...(tone ? { tone } : {}),
+        items,
       });
     } else if (rawType === 'mindMap') {
       const title = clampString(
@@ -1024,6 +1311,10 @@ export function normalizePages(rawPages: unknown, porboId: string): BookPage[] {
         : p.pageType === 'designed'
           ? 'designed'
           : undefined;
+    const resolvedVisualType: PageVisualType | undefined =
+      resolvedPageType === 'structured'
+        ? normalizePageVisualType(p.visualType)
+        : undefined;
 
     const rawSegmentList =
       Array.isArray(p.segments) && p.segments.length > 0
@@ -1104,6 +1395,7 @@ export function normalizePages(rawPages: unknown, porboId: string): BookPage[] {
         : resolvedPageType === 'structured'
           ? { pageType: 'structured' as const }
           : {}),
+      ...(resolvedVisualType ? { visualType: resolvedVisualType } : {}),
       ...(resolvedPageType === 'designed' && resolvedDesignedImageUrl
         ? { designedImageUrl: resolvedDesignedImageUrl }
         : {}),
@@ -1164,6 +1456,64 @@ function serializePageBlocksForFirestore(blocks: PageBlock[]): Record<string, un
             ...(n.parentId !== undefined ? { parentId: n.parentId } : {}),
             ...(n.badge ? { badge: clampString(n.badge, 48) } : {}),
             ...(n.tone ? { tone: n.tone } : {}),
+          })),
+        };
+      case 'graph':
+        return {
+          id: b.id,
+          type: 'graph',
+          ...(b.title ? { title: clampString(b.title, 200) } : {}),
+          ...(b.subtitle ? { subtitle: clampString(b.subtitle, 220) } : {}),
+          ...(b.unit ? { unit: clampString(b.unit, 48) } : {}),
+          ...(b.tone ? { tone: b.tone } : {}),
+          bars: b.bars.map((bar) => ({
+            ...(bar.id ? { id: bar.id } : {}),
+            label: clampString(bar.label, 120),
+            value: Number.isFinite(bar.value) ? Math.max(0, bar.value) : 0,
+            ...(bar.displayValue
+              ? { displayValue: clampString(bar.displayValue, 64) }
+              : {}),
+            ...(bar.note ? { note: clampString(bar.note, 180) } : {}),
+            ...(bar.tone ? { tone: bar.tone } : {}),
+          })),
+        };
+      case 'map':
+        return {
+          id: b.id,
+          type: 'map',
+          ...(b.title ? { title: clampString(b.title, 200) } : {}),
+          ...(b.regionLabel
+            ? { regionLabel: clampString(b.regionLabel, 120) }
+            : {}),
+          ...(b.routeLabel
+            ? { routeLabel: clampString(b.routeLabel, 180) }
+            : {}),
+          ...(b.tone ? { tone: b.tone } : {}),
+          stops: b.stops.map((st) => ({
+            ...(st.id ? { id: st.id } : {}),
+            name: clampString(st.name, 120),
+            ...(st.role ? { role: clampString(st.role, 80) } : {}),
+            ...(st.detail ? { detail: clampString(st.detail, 240) } : {}),
+            ...(st.x !== undefined ? { x: st.x } : {}),
+            ...(st.y !== undefined ? { y: st.y } : {}),
+            ...(st.badge ? { badge: clampString(st.badge, 48) } : {}),
+            ...(st.tone ? { tone: st.tone } : {}),
+          })),
+        };
+      case 'infographic':
+        return {
+          id: b.id,
+          type: 'infographic',
+          ...(b.title ? { title: clampString(b.title, 200) } : {}),
+          ...(b.subtitle ? { subtitle: clampString(b.subtitle, 220) } : {}),
+          ...(b.tone ? { tone: b.tone } : {}),
+          items: b.items.map((it) => ({
+            ...(it.id ? { id: it.id } : {}),
+            ...(it.stepLabel ? { stepLabel: clampString(it.stepLabel, 24) } : {}),
+            title: clampString(it.title, 180),
+            ...(it.detail ? { detail: clampString(it.detail, 320) } : {}),
+            ...(it.icon ? { icon: clampString(it.icon, 32) } : {}),
+            ...(it.tone ? { tone: it.tone } : {}),
           })),
         };
       case 'mindMap':
@@ -1271,6 +1621,7 @@ function serializePagesForFirestore(pages: BookPage[], porboId: string) {
         : isDesigned
           ? { pageType: 'designed' }
           : {}),
+      ...(isStructured && pg.visualType ? { visualType: pg.visualType } : {}),
       ...(isDesigned && cleanDesignedImageUrl
         ? { designedImageUrl: cleanDesignedImageUrl }
         : {}),

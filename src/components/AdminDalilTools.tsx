@@ -354,25 +354,20 @@ const SAMPLE_STRUCTURED_PAGE_JSON = JSON.stringify(
       {
         pageNumber: 1,
         pageType: 'structured',
+        visualType: 'chart',
         blocks: [
           {
             id: 'b-head',
             type: 'heading',
             title: 'রাসুলুল্লাহ ﷺ-এর বরকতময় বংশধারা ও শৈশব',
             subtitle: 'কুরাইশ গোত্রের শ্রেষ্ঠ পরিবারে আলোর সূচনা',
-            icon: 'sparkles',
-            tone: 'amber',
-          },
-          {
-            id: 'b-p1',
-            type: 'paragraph',
-            text: 'মক্কার সম্ভ্রান্ত কুরাইশ গোত্রের বনু হাশিম শাখায় জন্মগ্রহণ করেন মানবতার মুক্তির দূত মুহাম্মদ ﷺ। তাঁর পবিত্র বংশধারা পিতা আবদুল্লাহ ও দাদা আবদুল মুত্তালিবের মাধ্যমে সরাসরি ইবরাহিম (আ.)-এর সাথে মিলিত হয়েছে।',
+            tone: 'violet',
           },
           {
             id: 'b-chart',
             type: 'chart',
             title: 'পবিত্র বংশলতিকা (নসবনামা)',
-            tone: 'emerald',
+            tone: 'violet',
             rootLabel: 'কুরাইশ (ফিহর)',
             nodes: [
               { id: 'c1', label: 'আবদুল মুত্তালিব', sublabel: 'কাবার তত্ত্বাবধায়ক', parentId: null },
@@ -382,12 +377,17 @@ const SAMPLE_STRUCTURED_PAGE_JSON = JSON.stringify(
             ],
           },
           {
+            id: 'b-p1',
+            type: 'paragraph',
+            text: 'মক্কার সম্ভ্রান্ত কুরাইশ গোত্রের বনু হাশিম শাখায় জন্মগ্রহণ করেন মানবতার মুক্তির দূত মুহাম্মদ ﷺ। তাঁর পবিত্র বংশধারা পিতা আবদুল্লাহ ও দাদা আবদুল মুত্তালিবের মাধ্যমে সরাসরি ইবরাহিম (আ.)-এর সাথে মিলিত হয়েছে।',
+          },
+          {
             id: 'b-mind',
             type: 'mindMap',
             title: 'শৈশবের চারটি উজ্জ্বল গুণ',
             centerLabel: 'আল-আমীন ﷺ',
             centerSublabel: 'মক্কার আস্থার প্রতীক',
-            tone: 'sky',
+            tone: 'amber',
             branches: [
               { label: 'সত্যবাদিতা', detail: 'কখনো একটি মিথ্যাও বলেননি', tone: 'emerald' },
               { label: 'আমানতদারিতা', detail: 'সবার মূল্যবান সম্পদ সুরক্ষিত রাখতেন', tone: 'amber' },
@@ -577,9 +577,10 @@ export const AdminJsonImportModal: React.FC<AdminJsonImportModalProps> = ({
 
         <div className="overflow-y-auto p-5 space-y-3">
           <p className="text-xs leading-relaxed text-[#CBB799]">
-            পর্বের <code className="text-[#E5B869]">pages</code>, স্ট্রাকচার্ড{' '}
+            পর্বের <code className="text-[#E5B869]">pages</code>,{' '}
+            <code className="text-[#E5B869]">visualType</code> (chart, graph, map, mindMap, timeline, infographic, scene), স্ট্রাকচার্ড{' '}
             <code className="text-[#E5B869]">blocks[]</code> ও প্রতিটি বাক্যের{' '}
-            <code className="text-[#E5B869]">citations[]</code> (কুরআনের আয়াত, সহীহ হাদিস, তাফসীর ও ঐতিহাসিক সূত্র) সহ JSON সরাসরি ইম্পোর্ট করুন। অডিও সিঙ্ক ও পাঠ্য সম্পূর্ণ অক্ষুণ্ণ থাকবে।
+            <code className="text-[#E5B869]">citations[]</code> সহ JSON সরাসরি ইম্পোর্ট করুন। অডিও সিঙ্ক ও পাঠ্য সম্পূর্ণ অক্ষুণ্ণ থাকবে।
           </p>
 
           <div className="flex flex-wrap items-center gap-2">

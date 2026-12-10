@@ -147,6 +147,15 @@ export interface BookIllustration {
 
 export type BookPageType = 'normal' | 'designed' | 'structured';
 
+export type PageVisualType =
+  | 'scene'
+  | 'chart'
+  | 'graph'
+  | 'map'
+  | 'mindMap'
+  | 'timeline'
+  | 'infographic';
+
 export type PageBlockTone =
   | 'amber'
   | 'emerald'
@@ -188,6 +197,37 @@ export interface CardListBlockItem {
   tone?: PageBlockTone;
 }
 
+export interface GraphBlockBar {
+  id?: string;
+  label: string;
+  value: number;
+  displayValue?: string;
+  note?: string;
+  tone?: PageBlockTone;
+}
+
+export interface MapBlockStop {
+  id?: string;
+  name: string;
+  role?: string;
+  detail?: string;
+  /** Optional 0–100 horizontal position on vector map canvas */
+  x?: number;
+  /** Optional 0–100 vertical position on vector map canvas */
+  y?: number;
+  badge?: string;
+  tone?: PageBlockTone;
+}
+
+export interface InfographicBlockItem {
+  id?: string;
+  stepLabel?: string;
+  title: string;
+  detail?: string;
+  icon?: string;
+  tone?: PageBlockTone;
+}
+
 export type PageBlock =
   | {
       id: string;
@@ -218,6 +258,32 @@ export type PageBlock =
       tone?: PageBlockTone;
       rootLabel?: string;
       nodes: ChartBlockNode[];
+    }
+  | {
+      id: string;
+      type: 'graph';
+      title?: string;
+      subtitle?: string;
+      unit?: string;
+      tone?: PageBlockTone;
+      bars: GraphBlockBar[];
+    }
+  | {
+      id: string;
+      type: 'map';
+      title?: string;
+      regionLabel?: string;
+      routeLabel?: string;
+      tone?: PageBlockTone;
+      stops: MapBlockStop[];
+    }
+  | {
+      id: string;
+      type: 'infographic';
+      title?: string;
+      subtitle?: string;
+      tone?: PageBlockTone;
+      items: InfographicBlockItem[];
     }
   | {
       id: string;
@@ -273,8 +339,10 @@ export interface BookPage {
   sceneLocation?: string;
   /** Optional page-specific MP3/WAV audio URL */
   audioUrl?: string;
-  /** Presentation mode: 'normal', 'designed' (3:4 infographic image), or 'structured' (crisp vector/HTML blocks) */
+  /** Presentation mode: 'normal', 'designed' (3:4 infographic image), or 'structured' (crisp magazine vector/HTML blocks) */
   pageType?: BookPageType;
+  /** Selected visual mode for structured magazine left-column panel */
+  visualType?: PageVisualType;
   /** Full-page 3:4 image URL when pageType === 'designed' */
   designedImageUrl?: string;
   /** Crisp structured page blocks when pageType === 'structured' */

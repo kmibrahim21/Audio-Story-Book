@@ -13,6 +13,7 @@ interface StructuredPageZoomModalProps {
   page: BookPage | null;
   porboNumber: number;
   porboTitle: string;
+  totalPages?: number;
   fontScale: number;
   theme?: ReaderTheme;
   activeSegmentId: string | null;
@@ -31,6 +32,7 @@ export const StructuredPageZoomModal: React.FC<
   page,
   porboNumber,
   porboTitle,
+  totalPages,
   fontScale,
   theme = 'warm',
   activeSegmentId,
@@ -64,6 +66,8 @@ export const StructuredPageZoomModal: React.FC<
   }, [page, onClose]);
 
   if (!page || !page.blocks || page.blocks.length === 0) return null;
+
+  const isNight = theme === 'night';
 
   return (
     <div
@@ -147,13 +151,24 @@ export const StructuredPageZoomModal: React.FC<
         onClick={(e) => e.stopPropagation()}
       >
         <div
-          className="paper-texture mx-auto w-full max-w-[760px] rounded-[6px] border border-[var(--desk-border)] p-4 sm:p-7 shadow-2xl transition-[zoom] duration-150"
+          className={`mx-auto w-full max-w-[880px] overflow-hidden rounded-[6px] border shadow-2xl transition-[zoom] duration-150 ${
+            isNight
+              ? 'border-white/15 bg-[#17151D]'
+              : 'border-[#E2DDE8] bg-white'
+          }`}
           style={{ zoom }}
         >
           <StructuredBlocksRenderer
             blocks={page.blocks}
             segments={page.segments}
             isPorboOpener={page.isPorboOpener}
+            porboTitle={porboTitle}
+            porboNumber={porboNumber}
+            pageNumber={page.pageNumber}
+            totalPages={totalPages}
+            chapterMotif={page.chapterMotif}
+            visualType={page.visualType}
+            fallbackSourceLine={page.sourceLine}
             fontScale={fontScale}
             theme={theme}
             activeSegmentId={activeSegmentId}
@@ -164,12 +179,6 @@ export const StructuredPageZoomModal: React.FC<
             onSelectGlossary={onSelectGlossary}
             onSelectCitation={onSelectCitation}
           />
-          {page.sourceLine &&
-            !page.blocks.some((b) => b.type === 'sourceLine') && (
-              <p className="mt-3 border-t border-[var(--desk-border)]/70 pt-2 text-[11px] italic leading-snug text-[var(--ink-muted)]">
-                {page.sourceLine}
-              </p>
-            )}
         </div>
       </div>
     </div>

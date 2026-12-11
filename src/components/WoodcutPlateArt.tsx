@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { WoodcutSceneId } from '../types/story';
 
 interface WoodcutPlateArtProps {
@@ -14,7 +14,13 @@ interface WoodcutPlateArtProps {
   priority?: boolean;
 }
 
-function getOptimizedImageUrl(url: string, thumbnailWidth?: number): string {
+const loadedImageCache = new Set<string>();
+const inflightPreloads = new Map<string, Promise<void>>();
+
+export function getOptimizedImageUrl(
+  url: string,
+  thumbnailWidth?: number
+): string {
   if (!thumbnailWidth || thumbnailWidth <= 0) return url;
   if (!url.includes('res.cloudinary.com/') || !url.includes('/image/upload/')) {
     return url;
@@ -30,10 +36,63 @@ function getOptimizedImageUrl(url: string, thumbnailWidth?: number): string {
   return `${url.slice(0, idx + marker.length)}f_auto,q_auto,w_${Math.round(thumbnailWidth)},c_limit/${after}`;
 }
 
+export function isWoodcutImageCached(
+  url?: string,
+  thumbnailWidth?: number
+): boolean {
+  if (!url) return false;
+  const resolved = getOptimizedImageUrl(url, thumbnailWidth);
+  return Boolean(resolved && loadedImageCache.has(resolved));
+}
+
+export function markWoodcutImageLoaded(
+  url?: string,
+  thumbnailWidth?: number
+): void {
+  if (!url) return;
+  const resolved = getOptimizedImageUrl(url, thumbnailWidth);
+  if (resolved) {
+    loadedImageCache.add(resolved);
+  }
+}
+
+export function preloadWoodcutImage(
+  url?: string,
+  thumbnailWidth?: number
+): void {
+  if (!url || typeof Image === 'undefined') return;
+  const resolved = getOptimizedImageUrl(url, thumbnailWidth);
+  if (
+    !resolved ||
+    loadedImageCache.has(resolved) ||
+    inflightPreloads.has(resolved)
+  ) {
+    return;
+  }
+  const promise = new Promise<void>((resolve) => {
+    const img = new Image();
+    img.referrerPolicy = 'no-referrer';
+    img.decoding = 'async';
+    const done = () => {
+      inflightPreloads.delete(resolved);
+      resolve();
+    };
+    img.onload = () => {
+      if (img.naturalWidth > 0) {
+        loadedImageCache.add(resolved);
+      }
+      done();
+    };
+    img.onerror = done;
+    img.src = resolved;
+  });
+  inflightPreloads.set(resolved, promise);
+}
+
 /**
- * Renders either a generated high-res Bengali woodcut/lithograph image (with graceful
- * error fallback) or a bespoke hand-crafted archival woodcut SVG engraving plate.
- * Guarantees zero broken images and complete aesthetic cohesion across every page.
+ * Renders either a generated high-res Bengali woodcut/lithograph image (with subtle
+ * background skeleton while loading, smooth fade-in, and graceful error-only fallback)
+ * or a bespoke hand-crafted archival woodcut SVG engraving plate when no image URL exists.
  */
 export const WoodcutPlateArt: React.FC<WoodcutPlateArtProps> = ({
   imageUrl,
@@ -45,23 +104,71 @@ export const WoodcutPlateArt: React.FC<WoodcutPlateArtProps> = ({
   thumbnailWidth,
   priority = false,
 }) => {
-  const [imgFailed, setImgFailed] = useState(false);
+  const resolvedSrc = imageUrl
+    ? getOptimizedImageUrl(imageUrl, thumbnailWidth)
+    : '';
+  const imgRef = useRef<HTMLImageElement | null>(null);
+
+  const [status, setStatus] = useState<{
+    src: string;
+    state: 'loading' | 'loaded' | 'error';
+  }>(() => ({
+    src: resolvedSrc,
+    state:
+      resolvedSrc && loadedImageCache.has(resolvedSrc) ? 'loaded' : 'loading',
+  }));
+
+  // Derive current state synchronously from resolvedSrc so flipping pages never flashes stale error/image state
+  const effectiveState: 'none' | 'loading' | 'loaded' | 'error' = !resolvedSrc
+    ? 'none'
+    : loadedImageCache.has(resolvedSrc)
+      ? 'loaded'
+      : status.src === resolvedSrc
+        ? status.state
+        : 'loading';
 
   useEffect(() => {
-    setImgFailed(false);
-  }, [imageUrl]);
+    if (!resolvedSrc) return;
+    if (loadedImageCache.has(resolvedSrc)) {
+      setStatus({ src: resolvedSrc, state: 'loaded' });
+      return;
+    }
+    const el = imgRef.current;
+    if (el && el.complete) {
+      if (el.naturalWidth > 0) {
+        loadedImageCache.add(resolvedSrc);
+        setStatus({ src: resolvedSrc, state: 'loaded' });
+      }
+      return;
+    }
+    setStatus((prev) =>
+      prev.src === resolvedSrc ? prev : { src: resolvedSrc, state: 'loading' }
+    );
+  }, [resolvedSrc]);
 
-  if (imageUrl && !imgFailed) {
-    const resolvedSrc = getOptimizedImageUrl(imageUrl, thumbnailWidth);
+  if (effectiveState === 'loading' || effectiveState === 'loaded') {
     return (
       <div
         onContextMenu={(e) => e.preventDefault()}
         onDragStart={(e) => e.preventDefault()}
         className={`relative overflow-hidden select-none ${
-          showFrame ? 'border border-[var(--desk-border)] bg-[var(--paper-alt)]' : ''
+          showFrame
+            ? 'border border-[var(--desk-border)] bg-[var(--paper-alt)]'
+            : 'bg-black/[0.03]'
         } ${className}`}
       >
+        {/* Subtle paper-toned skeleton while image is downloading (never shows fallback SVG) */}
+        {effectiveState === 'loading' && (
+          <div
+            aria-hidden="true"
+            data-testid="plate-image-skeleton"
+            className="absolute inset-0 animate-pulse bg-[var(--paper-bg)]/70"
+          />
+        )}
+
         <img
+          key={resolvedSrc}
+          ref={imgRef}
           src={resolvedSrc}
           alt={alt}
           draggable={false}
@@ -71,14 +178,19 @@ export const WoodcutPlateArt: React.FC<WoodcutPlateArtProps> = ({
           onContextMenu={(e) => e.preventDefault()}
           onDragStart={(e) => e.preventDefault()}
           onLoad={(e) => {
-            if (e.currentTarget.naturalWidth === 0) {
-              setImgFailed(true);
+            if (e.currentTarget.naturalWidth > 0) {
+              loadedImageCache.add(resolvedSrc);
+              setStatus({ src: resolvedSrc, state: 'loaded' });
+            } else {
+              setStatus({ src: resolvedSrc, state: 'error' });
             }
           }}
-          onError={() => setImgFailed(true)}
+          onError={() => setStatus({ src: resolvedSrc, state: 'error' })}
           className={`h-full w-full ${
             fit === 'contain' ? 'object-contain' : 'object-cover'
-          } block select-none pointer-events-none`}
+          } block select-none pointer-events-none transition-opacity duration-300 ease-out ${
+            effectiveState === 'loaded' ? 'opacity-100' : 'opacity-0'
+          }`}
           style={{ filter: 'var(--plate-filter)' }}
         />
       </div>

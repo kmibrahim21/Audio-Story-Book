@@ -1,6 +1,10 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { SentenceHighlightBox } from '../types/story';
 import { toBengaliDigits } from '../utils/bengali';
+import {
+  isWoodcutImageCached,
+  markWoodcutImageLoaded,
+} from './WoodcutPlateArt';
 
 export interface DesignedPageBoxOverlay {
   index: number;
@@ -43,10 +47,43 @@ export const DesignedPageCanvas: React.FC<DesignedPageCanvasProps> = ({
   priority = false,
 }) => {
   const [imgRatio, setImgRatio] = useState<number>(0.75);
-  const [loadError, setLoadError] = useState(false);
+  const [imgStatus, setImgStatus] = useState<{
+    src: string;
+    state: 'loading' | 'loaded' | 'error';
+  }>(() => ({
+    src: imageUrl,
+    state: imageUrl && isWoodcutImageCached(imageUrl) ? 'loaded' : 'loading',
+  }));
+  const imgRef = useRef<HTMLImageElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const dragOriginRef = useRef<{ x: number; y: number } | null>(null);
   const [draftBox, setDraftBox] = useState<SentenceHighlightBox | null>(null);
+
+  const effectiveState: 'loading' | 'loaded' | 'error' = !imageUrl
+    ? 'error'
+    : isWoodcutImageCached(imageUrl)
+      ? 'loaded'
+      : imgStatus.src === imageUrl
+        ? imgStatus.state
+        : 'loading';
+
+  useEffect(() => {
+    if (!imageUrl) return;
+    if (isWoodcutImageCached(imageUrl)) {
+      setImgStatus({ src: imageUrl, state: 'loaded' });
+      return;
+    }
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth > 0) {
+      markWoodcutImageLoaded(imageUrl);
+      setImgRatio(el.naturalWidth / el.naturalHeight);
+      setImgStatus({ src: imageUrl, state: 'loaded' });
+      return;
+    }
+    setImgStatus((prev) =>
+      prev.src === imageUrl ? prev : { src: imageUrl, state: 'loading' }
+    );
+  }, [imageUrl]);
 
   const toNormalizedCoords = (
     clientX: number,
@@ -148,24 +185,40 @@ export const DesignedPageCanvas: React.FC<DesignedPageCanvasProps> = ({
         drawingEnabled ? 'cursor-crosshair touch-none' : ''
       } ${className}`}
     >
-      {!loadError && imageUrl ? (
-        <img
-          src={imageUrl}
-          alt={alt}
-          loading={priority ? 'eager' : 'lazy'}
-          decoding="async"
-          draggable={false}
-          onLoad={(e) => {
-            const img = e.currentTarget;
-            if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-              setImgRatio(img.naturalWidth / img.naturalHeight);
-            }
-          }}
-          onError={() => setLoadError(true)}
-          className="block h-full w-full object-fill select-none pointer-events-none"
-        />
+      {effectiveState !== 'error' && imageUrl ? (
+        <>
+          {effectiveState === 'loading' && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 animate-pulse bg-[var(--paper-bg)]/70"
+            />
+          )}
+          <img
+            key={imageUrl}
+            ref={imgRef}
+            src={imageUrl}
+            alt={alt}
+            loading={priority ? 'eager' : 'lazy'}
+            decoding="async"
+            draggable={false}
+            onLoad={(e) => {
+              const img = e.currentTarget;
+              if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                markWoodcutImageLoaded(imageUrl);
+                setImgRatio(img.naturalWidth / img.naturalHeight);
+                setImgStatus({ src: imageUrl, state: 'loaded' });
+              } else {
+                setImgStatus({ src: imageUrl, state: 'error' });
+              }
+            }}
+            onError={() => setImgStatus({ src: imageUrl, state: 'error' })}
+            className={`block h-full w-full object-fill select-none pointer-events-none transition-opacity duration-300 ease-out ${
+              effectiveState === 'loaded' ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+        </>
       ) : (
-        <div className="flex h-full w-full items-center justify-center bg-[#1c130d] p-4 text-center text-xs text-[#CBB799]">
+        <div className="flex h-full w-full items-center justify-center bg-[var(--paper-alt)] p-4 text-center text-xs text-[var(--ink-muted)]">
           ডিজাইনড পৃষ্ঠার ছবি লোড করা যায়নি
         </div>
       )}

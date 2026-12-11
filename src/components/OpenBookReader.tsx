@@ -26,7 +26,7 @@ import type {
 } from '../types/story';
 import { toBengaliDigits } from '../utils/bengali';
 import { DesignedPageCanvas } from './DesignedPageCanvas';
-import { WoodcutPlateArt } from './WoodcutPlateArt';
+import { WoodcutPlateArt, preloadWoodcutImage } from './WoodcutPlateArt';
 import { InteractiveProse } from './InteractiveProse';
 import { DALIL_TYPE_META, DalilPopover } from './DalilPopover';
 import { StructuredBlocksRenderer } from './StructuredBlocksRenderer';
@@ -103,6 +103,21 @@ function getFirstImageBlock(
 
 function getDesignedImageUrl(page: BookPage): string {
   return page.designedImageUrl || page.illustration.imageUrl || '';
+}
+
+function resolvePagePlateInfo(page: BookPage) {
+  if (isDesignedPage(page)) {
+    return {
+      imageUrl: getDesignedImageUrl(page),
+      sceneId: page.illustration.woodcutSvgScene,
+    };
+  }
+  const firstImg = isStructuredPage(page) ? getFirstImageBlock(page) : null;
+  return {
+    imageUrl: firstImg?.imageUrl || page.illustration.imageUrl,
+    sceneId:
+      firstImg?.woodcutSvgScene ?? page.illustration.woodcutSvgScene,
+  };
 }
 
 export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
@@ -240,6 +255,43 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
   const [pageDalilExpanded, setPageDalilExpanded] = useState<boolean>(false);
   const [zoomedStructuredPage, setZoomedStructuredPage] =
     useState<BookPage | null>(null);
+
+  // Preload current, previous, and upcoming 3 pages' left & designed images so turning pages 1->6+ never flashes placeholders
+  useEffect(() => {
+    const preloadPageAssets = (pg?: BookPage | null) => {
+      if (!pg) return;
+      if (isDesignedPage(pg)) {
+        preloadWoodcutImage(getDesignedImageUrl(pg));
+      }
+      if (pg.illustration?.imageUrl) {
+        preloadWoodcutImage(pg.illustration.imageUrl);
+      }
+      if (pg.blocks) {
+        pg.blocks.forEach((b) => {
+          if (b.type === 'image' && b.imageUrl) {
+            preloadWoodcutImage(b.imageUrl);
+          }
+        });
+      }
+    };
+
+    const indices = [
+      pageIndex,
+      pageIndex + 1,
+      pageIndex + 2,
+      pageIndex + 3,
+      pageIndex - 1,
+    ];
+    indices.forEach((idx) => {
+      if (idx >= 0 && idx < porbo.pages.length) {
+        preloadPageAssets(porbo.pages[idx]);
+      }
+    });
+
+    if (pageIndex >= porbo.pages.length - 2 && nextPorbo?.pages[0]) {
+      preloadPageAssets(nextPorbo.pages[0]);
+    }
+  }, [porbo, nextPorbo, pageIndex]);
 
   // Reset inner scroll positions and collapsible footnote drawer when changing pages
   useEffect(() => {
@@ -990,6 +1042,7 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                                 imageUrl={plateImageUrl}
                                 sceneId={plateSceneId}
                                 alt={plateAlt}
+                                priority={true}
                                 className="h-full w-full"
                               />
                             </button>
@@ -1389,28 +1442,28 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                         </div>
                       </>
                     ) : (
-                      <div className="flex h-full items-center justify-center p-4">
-                        <div className="aspect-[3/4] h-full max-h-[300px] opacity-90">
-                          <WoodcutPlateArt
-                            imageUrl={
-                              isDesignedPage(flipState.fromPage)
-                                ? getDesignedImageUrl(flipState.fromPage)
-                                : flipState.fromPage.illustration.imageUrl
-                            }
-                            sceneId={
-                              flipState.fromPage.illustration.woodcutSvgScene
-                            }
-                            alt=""
-                            fit={
-                              isDesignedPage(flipState.fromPage)
-                                ? 'contain'
-                                : 'cover'
-                            }
-                            showFrame={!isDesignedPage(flipState.fromPage)}
-                            className="h-full w-full"
-                          />
-                        </div>
-                      </div>
+                      (() => {
+                        const fromPlate = resolvePagePlateInfo(flipState.fromPage);
+                        return (
+                          <div className="flex h-full items-center justify-center p-4">
+                            <div className="aspect-[3/4] h-full max-h-[300px] opacity-90">
+                              <WoodcutPlateArt
+                                imageUrl={fromPlate.imageUrl}
+                                sceneId={fromPlate.sceneId}
+                                alt=""
+                                fit={
+                                  isDesignedPage(flipState.fromPage)
+                                    ? 'contain'
+                                    : 'cover'
+                                }
+                                showFrame={!isDesignedPage(flipState.fromPage)}
+                                priority={true}
+                                className="h-full w-full"
+                              />
+                            </div>
+                          </div>
+                        );
+                      })()
                     )}
                     <div
                       className={
@@ -1424,28 +1477,28 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                   {/* Back Face of Turning Leaf */}
                   <div className="book-leaf-face book-leaf-back paper-texture absolute inset-0 border-x border-[var(--desk-border)] p-6 shadow-xl flex flex-col justify-between overflow-hidden">
                     {flipState.direction === 'next' ? (
-                      <div className="flex h-full items-center justify-center p-4">
-                        <div className="aspect-[3/4] h-full max-h-[300px] opacity-90">
-                          <WoodcutPlateArt
-                            imageUrl={
-                              isDesignedPage(flipState.toPage)
-                                ? getDesignedImageUrl(flipState.toPage)
-                                : flipState.toPage.illustration.imageUrl
-                            }
-                            sceneId={
-                              flipState.toPage.illustration.woodcutSvgScene
-                            }
-                            alt=""
-                            fit={
-                              isDesignedPage(flipState.toPage)
-                                ? 'contain'
-                                : 'cover'
-                            }
-                            showFrame={!isDesignedPage(flipState.toPage)}
-                            className="h-full w-full"
-                          />
-                        </div>
-                      </div>
+                      (() => {
+                        const toPlate = resolvePagePlateInfo(flipState.toPage);
+                        return (
+                          <div className="flex h-full items-center justify-center p-4">
+                            <div className="aspect-[3/4] h-full max-h-[300px] opacity-90">
+                              <WoodcutPlateArt
+                                imageUrl={toPlate.imageUrl}
+                                sceneId={toPlate.sceneId}
+                                alt=""
+                                fit={
+                                  isDesignedPage(flipState.toPage)
+                                    ? 'contain'
+                                    : 'cover'
+                                }
+                                showFrame={!isDesignedPage(flipState.toPage)}
+                                priority={true}
+                                className="h-full w-full"
+                              />
+                            </div>
+                          </div>
+                        );
+                      })()
                     ) : (
                       <>
                         <div className="text-[11px] text-[var(--ink-muted)] border-b border-[var(--desk-border)] pb-2">
@@ -1805,6 +1858,7 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                         imageUrl={currentPage.illustration.imageUrl}
                         sceneId={currentPage.illustration.woodcutSvgScene}
                         alt={currentPage.illustration.alt}
+                        priority={true}
                         className="h-full w-full"
                       />
                     </button>

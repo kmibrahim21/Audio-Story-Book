@@ -26,7 +26,10 @@ import {
 import { SoundEffectsEngine } from './audio/SoundEffectsEngine';
 import { useContentProtection } from './hooks/useContentProtection';
 import { BookshelfHomeView } from './components/BookshelfHomeView';
-import { WoodcutPlateArt } from './components/WoodcutPlateArt';
+import {
+  WoodcutPlateArt,
+  preloadWoodcutImage,
+} from './components/WoodcutPlateArt';
 import { subscribeToAuth } from './lib/firebase';
 import {
   hydrateListeningStreakFromFirestore,
@@ -397,6 +400,18 @@ export default function App() {
           .then((porbos) => {
             porbosCacheRef.current.set(targetStory.id, porbos);
             porbosInFlightRef.current.delete(targetStory.id);
+            const firstPages = porbos[0]?.pages?.slice(0, 4) ?? [];
+            firstPages.forEach((pg) => {
+              if (pg.designedImageUrl) preloadWoodcutImage(pg.designedImageUrl);
+              if (pg.illustration?.imageUrl) {
+                preloadWoodcutImage(pg.illustration.imageUrl);
+              }
+              pg.blocks?.forEach((b) => {
+                if (b.type === 'image' && b.imageUrl) {
+                  preloadWoodcutImage(b.imageUrl);
+                }
+              });
+            });
             setFirestoreStories((prev) =>
               prev.map((s) =>
                 s.id === targetStory.id
@@ -799,6 +814,24 @@ export default function App() {
         targetAudioTime !== undefined
           ? targetAudioTime
           : targetPorbo.pages[clampedPage]?.segments[0]?.startTime ?? 0;
+
+      // Immediately warm current + next 3 pages' illustrations before opening the reader
+      for (
+        let i = clampedPage;
+        i < Math.min(targetPorbo.pages.length, clampedPage + 4);
+        i++
+      ) {
+        const pg = targetPorbo.pages[i];
+        if (pg?.designedImageUrl) preloadWoodcutImage(pg.designedImageUrl);
+        if (pg?.illustration?.imageUrl) {
+          preloadWoodcutImage(pg.illustration.imageUrl);
+        }
+        pg?.blocks?.forEach((b) => {
+          if (b.type === 'image' && b.imageUrl) {
+            preloadWoodcutImage(b.imageUrl);
+          }
+        });
+      }
 
       setAutoAdvanceSeconds(null);
       setCompletionModalOpen(false);

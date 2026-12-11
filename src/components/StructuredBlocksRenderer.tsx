@@ -1453,6 +1453,7 @@ export const StructuredBlocksRenderer: React.FC<
                 alt={block.alt || block.caption || 'দৃশ্যচিত্র'}
                 fit="cover"
                 showFrame={false}
+                priority={true}
                 className="h-full w-full"
               />
             </div>
@@ -1610,6 +1611,7 @@ export const StructuredBlocksRenderer: React.FC<
                   alt={pinnedScene.alt}
                   fit="cover"
                   showFrame={false}
+                  priority={true}
                   className="h-full w-full"
                 />
               </button>
@@ -1620,6 +1622,7 @@ export const StructuredBlocksRenderer: React.FC<
                 alt={pinnedScene.alt}
                 fit="cover"
                 showFrame={false}
+                priority={true}
                 className="h-full w-full"
               />
             )}
@@ -1680,6 +1683,7 @@ export const StructuredBlocksRenderer: React.FC<
                 alt={fallbackSceneIllustration.alt || fallbackSceneIllustration.caption || 'দৃশ্যচিত্র'}
                 fit="cover"
                 showFrame={false}
+                priority={true}
                 className="h-full w-full"
               />
             </div>

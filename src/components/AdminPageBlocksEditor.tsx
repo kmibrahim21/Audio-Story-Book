@@ -538,11 +538,11 @@ export const AdminPageBlocksEditor: React.FC<AdminPageBlocksEditorProps> = ({
         </div>
       </div>
 
-      {/* Left-Column Visual Type Selector (Split Magazine Layout) */}
+      {/* Visual Block Selector (Scene Image on Left Book Page; Charts/Graphs Inline with Prose) */}
       <div className="rounded-[4px] border border-purple-400/25 bg-[#1B1218] p-2 space-y-1.5">
         <div className="flex items-center justify-between gap-2 text-[10.5px]">
           <span className="font-semibold text-purple-200">
-            বাম পাশের ভিজ্যুয়াল ধরন (ডেস্কটপে বামে · মোবাইলে উপরে):
+            পৃষ্ঠার ভিজ্যুয়াল ব্লক (বাম পাতায় দৃশ্যচিত্র · চার্ট/গ্রাফ মূল লেখার সাথে):
           </span>
           <span className="text-[10px] text-[#CBB799]">
             সকল লেখা তীক্ষ্ণ টেক্সট/SVG হিসেবে দেখাবে
@@ -2234,6 +2234,9 @@ export const AdminStructuredMobilePreviewModal: React.FC<
             chapterMotif={page.chapterMotif}
             visualType={page.visualType}
             fallbackSourceLine={page.sourceLine}
+            fallbackSceneIllustration={page.illustration}
+            hideFirstImageBlock={false}
+            compactWidth={true}
             onSeekSegment={(segmentId) => {
               const foundIdx = syncedSegments.findIndex(
                 (s) => s.id === segmentId

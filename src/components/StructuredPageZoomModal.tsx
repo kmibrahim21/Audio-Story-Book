@@ -151,7 +151,7 @@ export const StructuredPageZoomModal: React.FC<
         onClick={(e) => e.stopPropagation()}
       >
         <div
-          className={`mx-auto w-full max-w-[880px] overflow-hidden rounded-[6px] border shadow-2xl transition-[zoom] duration-150 ${
+          className={`mx-auto w-full max-w-[780px] overflow-hidden rounded-[6px] border shadow-2xl transition-[zoom] duration-150 ${
             isNight
               ? 'border-white/15 bg-[#17151D]'
               : 'border-[#E2DDE8] bg-white'
@@ -169,12 +169,15 @@ export const StructuredPageZoomModal: React.FC<
             chapterMotif={page.chapterMotif}
             visualType={page.visualType}
             fallbackSourceLine={page.sourceLine}
+            fallbackSceneIllustration={page.illustration}
             fontScale={fontScale}
             theme={theme}
             activeSegmentId={activeSegmentId}
             activeSegmentProgress={activeSegmentProgress}
             isPlaying={isPlaying}
             glossary={glossary}
+            hideFirstImageBlock={false}
+            compactWidth={false}
             onSeekSegment={onSeekSegment}
             onSelectGlossary={onSelectGlossary}
             onSelectCitation={onSelectCitation}

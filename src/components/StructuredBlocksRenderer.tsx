@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type {
   AudioSegment,
+  BookIllustration,
   ChartBlockNode,
   GlossaryTerm,
   PageBlock,
@@ -312,47 +313,6 @@ const FamilyTreeBranch: React.FC<{
   );
 };
 
-function matchesVisualType(
-  block: PageBlock,
-  visualType: PageVisualType | undefined
-): boolean {
-  if (!visualType) return false;
-  switch (visualType) {
-    case 'scene':
-      return block.type === 'image';
-    case 'chart':
-      return block.type === 'chart';
-    case 'graph':
-      return block.type === 'graph';
-    case 'map':
-      return block.type === 'map';
-    case 'mindMap':
-      return block.type === 'mindMap';
-    case 'timeline':
-      return block.type === 'timeline';
-    case 'infographic':
-      return (
-        block.type === 'infographic' ||
-        block.type === 'infoBox' ||
-        block.type === 'cardList'
-      );
-  }
-}
-
-function isVisualBlock(block: PageBlock): boolean {
-  return (
-    block.type === 'chart' ||
-    block.type === 'graph' ||
-    block.type === 'map' ||
-    block.type === 'mindMap' ||
-    block.type === 'timeline' ||
-    block.type === 'infographic' ||
-    block.type === 'infoBox' ||
-    block.type === 'cardList' ||
-    block.type === 'image'
-  );
-}
-
 interface StructuredBlocksRendererProps {
   blocks: PageBlock[];
   segments: AudioSegment[];
@@ -364,17 +324,23 @@ interface StructuredBlocksRendererProps {
   chapterMotif?: string;
   visualType?: PageVisualType;
   fallbackSourceLine?: string;
+  /** Optional scene illustration shown at top on mobile/zoom if no explicit `image` block exists */
+  fallbackSceneIllustration?: BookIllustration;
   fontScale: number;
   theme?: ReaderTheme;
   activeSegmentId: string | null;
   activeSegmentProgress: number;
   isPlaying: boolean;
   glossary: Record<string, GlossaryTerm>;
-  /** Kept for compatibility with callers; magazine layout places primary visual in left panel */
+  /** True on desktop right book page because the scene image sits on the left book page */
   hideFirstImageBlock?: boolean;
-  /** Optional collapsible Dalil drawer rendered cleanly inside the main text column */
+  /** True when rendered inside a single book-page column (~400px) so mind maps stay wide and crisp */
+  compactWidth?: boolean;
+  /** True when parent book page supplies the white curved-paper surface */
+  transparentBg?: boolean;
+  /** Optional collapsible Dalil drawer rendered cleanly inside the reading flow */
   citationsContent?: React.ReactNode;
-  /** Optional End-of-Porbo transition card rendered inside the main text column */
+  /** Optional End-of-Porbo transition card rendered inside the reading flow */
   footerExtraContent?: React.ReactNode;
   onSeekSegment: (segmentId: string) => void;
   onSelectGlossary: (term: GlossaryTerm, rect: DOMRect) => void;
@@ -392,14 +358,17 @@ export const StructuredBlocksRenderer: React.FC<
   pageNumber,
   totalPages,
   chapterMotif,
-  visualType,
   fallbackSourceLine,
+  fallbackSceneIllustration,
   fontScale,
   theme = 'warm',
   activeSegmentId,
   activeSegmentProgress,
   isPlaying,
   glossary,
+  hideFirstImageBlock = false,
+  compactWidth = false,
+  transparentBg = false,
   citationsContent,
   footerExtraContent,
   onSeekSegment,
@@ -436,24 +405,27 @@ export const StructuredBlocksRenderer: React.FC<
     [blocks]
   );
 
-  const primaryVisualBlock = useMemo(() => {
-    const visuals = blocks.filter(isVisualBlock);
-    if (visuals.length === 0) return null;
-    if (visualType) {
-      const preferred = visuals.find((b) => matchesVisualType(b, visualType));
-      if (preferred) return preferred;
-    }
-    return visuals[0];
-  }, [blocks, visualType]);
+  const firstImageBlockId = useMemo(
+    () => blocks.find((b) => b.type === 'image')?.id ?? null,
+    [blocks]
+  );
 
   const bodyBlocks = useMemo(() => {
     return blocks.filter((b) => {
       if (headingBlock && b.id === headingBlock.id) return false;
       if (sourceBlock && b.id === sourceBlock.id) return false;
-      if (primaryVisualBlock && b.id === primaryVisualBlock.id) return false;
+      if (hideFirstImageBlock && firstImageBlockId && b.id === firstImageBlockId) {
+        return false;
+      }
       return true;
     });
-  }, [blocks, headingBlock, sourceBlock, primaryVisualBlock]);
+  }, [blocks, headingBlock, sourceBlock, hideFirstImageBlock, firstImageBlockId]);
+
+  const showFallbackTopScene = Boolean(
+    !hideFirstImageBlock &&
+      !firstImageBlockId &&
+      fallbackSceneIllustration?.imageUrl
+  );
 
   const resolvedSourceText =
     sourceBlock?.text?.trim() || fallbackSourceLine?.trim() || '';
@@ -461,10 +433,7 @@ export const StructuredBlocksRenderer: React.FC<
   const headlineTitle = headingBlock?.title?.trim() || porboTitle?.trim() || '';
   const headlineSubtitle = headingBlock?.subtitle?.trim() || '';
 
-  const renderVisualOrSecondaryBlock = (
-    block: PageBlock,
-    inLeftPanel: boolean
-  ) => {
+  const renderInlineBlock = (block: PageBlock) => {
     const panelCardClass = isNight
       ? 'rounded-[6px] border border-white/12 bg-[#201D28] p-3.5'
       : 'rounded-[6px] border border-[#E6E0EC] bg-[#FAF9FC] p-3.5';
@@ -939,8 +908,8 @@ export const StructuredBlocksRenderer: React.FC<
               </div>
             )}
 
-            {/* When placed inside narrow left visual column, show crisp Hub-Top + Vector Branch Spine so Bangla text stays wide & readable */}
-            {inLeftPanel ? (
+            {/* Inside book-page single column, use crisp Hub-Top + Vector Branch Spine so Bangla text stays wide & readable */}
+            {compactWidth ? (
               <div className="flex flex-col items-center">
                 <div
                   className={`flex min-h-[82px] min-w-[88px] max-w-[210px] flex-col items-center justify-center rounded-full border-2 border-[#F3921F]/65 ${centerPal.ribbonBg} ${centerPal.ribbonText} px-4 py-2.5 text-center shadow-sm`}
@@ -1351,7 +1320,7 @@ export const StructuredBlocksRenderer: React.FC<
             )}
             <div
               className={`grid grid-cols-1 gap-2 ${
-                inLeftPanel ? '' : 'sm:grid-cols-2'
+                compactWidth ? '' : 'sm:grid-cols-2'
               }`}
             >
               {block.cards.map((card, cIdx) => {
@@ -1511,20 +1480,23 @@ export const StructuredBlocksRenderer: React.FC<
     }
   };
 
-  const hasSplitColumns = Boolean(primaryVisualBlock);
   const purpleHex = isNight ? '#582972' : '#6D328A';
   const orangeHex = isNight ? '#D98218' : '#F3921F';
 
   return (
     <article
-      className={`flex flex-col overflow-hidden rounded-[4px] ${
-        isNight
-          ? 'bg-[#17151D] text-[#EFEAF4]'
-          : 'bg-white text-[#1E1B24]'
+      className={`flex min-h-full flex-col overflow-hidden ${
+        transparentBg
+          ? isNight
+            ? 'bg-transparent text-[#EFEAF4]'
+            : 'bg-transparent text-[#1E1B24]'
+          : isNight
+            ? 'bg-[#17151D] text-[#EFEAF4]'
+            : 'bg-white text-[#1E1B24]'
       }`}
     >
-      {/* 1. TOP MAGAZINES HEADLINE BANNER: Purple Banner + Right-Corner Orange Diagonal Cut */}
-      <header className="relative w-full overflow-hidden">
+      {/* 1. TOP MAGAZINE HEADLINE BANNER: Purple Banner + Right-Corner Orange Diagonal Cut */}
+      <header className="relative w-full shrink-0 overflow-hidden">
         {/* Crisp Vector Geometry Backdrop (Sharp at any zoom) */}
         <svg
           aria-hidden="true"
@@ -1533,19 +1505,19 @@ export const StructuredBlocksRenderer: React.FC<
           className="absolute inset-0 h-full w-full pointer-events-none select-none"
         >
           {/* Main Purple Diagonal Banner */}
-          <polygon points="0,0 912,0 856,100 0,100" fill={purpleHex} />
+          <polygon points="0,0 905,0 848,100 0,100" fill={purpleHex} />
           {/* Top-Right Orange Diagonal Cut Shape */}
-          <polygon points="928,0 1000,0 1000,32 952,72 888,72" fill={orangeHex} />
+          <polygon points="922,0 1000,0 1000,34 948,74 880,74" fill={orangeHex} />
         </svg>
 
-        <div className="relative z-10 pr-24 sm:pr-32 pl-4 sm:pl-6 py-3 sm:py-3.5">
+        <div className="relative z-10 pr-20 sm:pr-24 pl-4 sm:pl-5 py-2.5 sm:py-3">
           {chapterMotif && (
             <p className="font-ui mb-0.5 text-[10.5px] font-semibold tracking-wide text-amber-200">
               {chapterMotif}
             </p>
           )}
           <h2
-            className="font-ui text-[17px] sm:text-[19px] md:text-[21px] font-bold leading-snug text-white"
+            className="font-ui text-[16px] sm:text-[18px] font-bold leading-snug text-white"
             style={{ textWrap: 'balance' }}
           >
             {headlineTitle || 'অধ্যায় ও বিশ্লেষণ'}
@@ -1553,8 +1525,8 @@ export const StructuredBlocksRenderer: React.FC<
         </div>
       </header>
 
-      {/* 2. CLEAN WHITE EDITORIAL BODY */}
-      <div className="flex-1 px-4 sm:px-6 pt-3 pb-3.5 space-y-3">
+      {/* 2. CLEAN EDITORIAL BODY: Natural Single-Column Reading Flow (Prose + Inline Visual Blocks) */}
+      <div className="flex-1 px-4 sm:px-5 pt-3 pb-3.5 space-y-3.5">
         {/* Optional Subtitle / Lead Quote under Headline */}
         {headlineSubtitle && (
           <div
@@ -1572,28 +1544,45 @@ export const StructuredBlocksRenderer: React.FC<
           </div>
         )}
 
-        {/* 3. RESPONSIVE SPLIT BODY: Mobile = Visual Top / Text Bottom | Desktop = Visual Left / Main Text Right */}
-        {hasSplitColumns ? (
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 items-start">
-            {/* Left Visual Panel (Top on mobile, Left on desktop) */}
-            <div className="md:col-span-5 min-w-0 space-y-3">
-              {renderVisualOrSecondaryBlock(primaryVisualBlock!, true)}
+        {/* Mobile / Zoom Fallback Scene Image when no explicit `image` block exists */}
+        {showFallbackTopScene && fallbackSceneIllustration && (
+          <figure
+            onContextMenu={(e) => e.preventDefault()}
+            onDragStart={(e) => e.preventDefault()}
+            className={
+              isNight
+                ? 'rounded-[6px] border border-white/12 bg-[#201D28] p-2.5'
+                : 'rounded-[6px] border border-[#E6E0EC] bg-[#FAF9FC] p-2.5'
+            }
+          >
+            <div className="mx-auto aspect-[4/3] max-h-[240px] w-full overflow-hidden rounded-[4px] border border-black/10">
+              <WoodcutPlateArt
+                imageUrl={fallbackSceneIllustration.imageUrl}
+                sceneId={fallbackSceneIllustration.woodcutSvgScene}
+                alt={fallbackSceneIllustration.alt || fallbackSceneIllustration.caption || 'দৃশ্যচিত্র'}
+                fit="cover"
+                showFrame={false}
+                className="h-full w-full"
+              />
             </div>
-
-            {/* Right Main Text Column (Paragraph highlighting + secondary blocks + Dalil) */}
-            <div className="md:col-span-7 min-w-0 space-y-3">
-              {bodyBlocks.map((b) => renderVisualOrSecondaryBlock(b, false))}
-              {citationsContent}
-              {footerExtraContent}
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-3 max-w-prose">
-            {bodyBlocks.map((b) => renderVisualOrSecondaryBlock(b, false))}
-            {citationsContent}
-            {footerExtraContent}
-          </div>
+            {fallbackSceneIllustration.caption && (
+              <figcaption
+                className={`font-literary mt-2 text-center text-[11.5px] leading-snug ${
+                  isNight ? 'text-[#C2B8D0]' : 'text-[#5C5366]'
+                }`}
+              >
+                {fallbackSceneIllustration.caption}
+              </figcaption>
+            )}
+          </figure>
         )}
+
+        {/* 3. INLINE PROSE + VISUAL BLOCKS (Charts, Graphs, Maps, Mind Maps, Timelines, Infographics flow naturally with text) */}
+        <div className="space-y-3.5">
+          {bodyBlocks.map((b) => renderInlineBlock(b))}
+          {citationsContent}
+          {footerExtraContent}
+        </div>
 
         {/* 4. SOURCE / REFERENCE LINE (Small Font, Never Read in Audio) */}
         {resolvedSourceText && (
@@ -1610,7 +1599,7 @@ export const StructuredBlocksRenderer: React.FC<
       </div>
 
       {/* 5. BOTTOM DIAGONAL PURPLE + ORANGE MAGAZINE FOOTER BAND */}
-      <footer className="relative mt-auto h-7 sm:h-8 w-full overflow-hidden select-none">
+      <footer className="relative mt-auto h-7 shrink-0 w-full overflow-hidden select-none">
         <svg
           aria-hidden="true"
           viewBox="0 0 1000 100"
@@ -1618,12 +1607,12 @@ export const StructuredBlocksRenderer: React.FC<
           className="absolute inset-0 h-full w-full pointer-events-none"
         >
           {/* Left Purple Wedge */}
-          <polygon points="0,38 118,38 88,100 0,100" fill={purpleHex} />
+          <polygon points="0,38 140,38 104,100 0,100" fill={purpleHex} />
           {/* Main Orange Diagonal Band */}
-          <polygon points="134,16 1000,16 1000,100 96,100" fill={orangeHex} />
+          <polygon points="158,16 1000,16 1000,100 116,100" fill={orangeHex} />
         </svg>
 
-        <div className="relative z-10 flex h-full items-end justify-end px-4 sm:px-6 pb-1.5 text-[10.5px] font-ui font-semibold text-white tabular-nums">
+        <div className="relative z-10 flex h-full items-end justify-end px-4 sm:px-5 pb-1 text-[10.5px] font-ui font-semibold text-white tabular-nums">
           {(porboNumber !== undefined || pageNumber !== undefined) && (
             <span className="drop-shadow-[0_1px_1px_rgba(0,0,0,0.22)]">
               {porboNumber !== undefined

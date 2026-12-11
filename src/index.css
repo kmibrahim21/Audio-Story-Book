@@ -351,6 +351,55 @@ body {
     );
 }
 
+/* Crisp white magazine-book page curvature (preserves open-book arch & spine depth) */
+.book-page-left-editorial {
+  background-color: #ffffff;
+  background-image: linear-gradient(
+    to right,
+    rgba(30, 22, 40, 0.045) 0%,
+    rgba(255, 255, 255, 0) 14%,
+    rgba(255, 255, 255, 0) 76%,
+    rgba(24, 18, 34, 0.05) 92%,
+    rgba(20, 14, 28, 0.16) 100%
+  );
+}
+
+.book-page-right-editorial {
+  background-color: #ffffff;
+  background-image: linear-gradient(
+    to left,
+    rgba(30, 22, 40, 0.045) 0%,
+    rgba(255, 255, 255, 0) 14%,
+    rgba(255, 255, 255, 0) 76%,
+    rgba(24, 18, 34, 0.05) 92%,
+    rgba(20, 14, 28, 0.16) 100%
+  );
+}
+
+[data-reader-theme="night"] .book-page-left-editorial {
+  background-color: #17151d;
+  background-image: linear-gradient(
+    to right,
+    rgba(0, 0, 0, 0.22) 0%,
+    rgba(255, 255, 255, 0.02) 18%,
+    rgba(255, 255, 255, 0.015) 68%,
+    rgba(0, 0, 0, 0.16) 90%,
+    rgba(0, 0, 0, 0.52) 100%
+  );
+}
+
+[data-reader-theme="night"] .book-page-right-editorial {
+  background-color: #17151d;
+  background-image: linear-gradient(
+    to left,
+    rgba(0, 0, 0, 0.22) 0%,
+    rgba(255, 255, 255, 0.02) 18%,
+    rgba(255, 255, 255, 0.015) 68%,
+    rgba(0, 0, 0, 0.16) 90%,
+    rgba(0, 0, 0, 0.52) 100%
+  );
+}
+
 /* Realistic book spine gutter shadows */
 .gutter-shadow-left {
   background: linear-gradient(

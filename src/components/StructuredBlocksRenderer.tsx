@@ -338,6 +338,14 @@ interface StructuredBlocksRendererProps {
   compactWidth?: boolean;
   /** True when parent book page supplies the white curved-paper surface */
   transparentBg?: boolean;
+  /** Lock top headline banner and bottom magazine footer in place while only inner content scrolls */
+  fixedFrame?: boolean;
+  /** Pin the first scene image above the inner scroll area (used on mobile so image stays fixed) */
+  pinFirstSceneAboveScroll?: boolean;
+  /** Ref attached to the inner scrollable text/blocks container when fixedFrame is enabled */
+  bodyScrollRef?: React.RefObject<HTMLDivElement | null>;
+  /** Optional click handler to zoom the pinned mobile scene image */
+  onOpenSceneLightbox?: () => void;
   /** Optional collapsible Dalil drawer rendered cleanly inside the reading flow */
   citationsContent?: React.ReactNode;
   /** Optional End-of-Porbo transition card rendered inside the reading flow */
@@ -369,6 +377,10 @@ export const StructuredBlocksRenderer: React.FC<
   hideFirstImageBlock = false,
   compactWidth = false,
   transparentBg = false,
+  fixedFrame = false,
+  pinFirstSceneAboveScroll = false,
+  bodyScrollRef,
+  onOpenSceneLightbox,
   citationsContent,
   footerExtraContent,
   onSeekSegment,
@@ -405,24 +417,70 @@ export const StructuredBlocksRenderer: React.FC<
     [blocks]
   );
 
-  const firstImageBlockId = useMemo(
-    () => blocks.find((b) => b.type === 'image')?.id ?? null,
+  const firstImageBlock = useMemo(
+    () =>
+      blocks.find(
+        (b): b is Extract<PageBlock, { type: 'image' }> => b.type === 'image'
+      ) ?? null,
     [blocks]
   );
+  const firstImageBlockId = firstImageBlock?.id ?? null;
+
+  const pinnedScene = useMemo(() => {
+    if (!pinFirstSceneAboveScroll || hideFirstImageBlock) return null;
+    if (firstImageBlock) {
+      return {
+        imageUrl: firstImageBlock.imageUrl,
+        sceneId: firstImageBlock.woodcutSvgScene,
+        alt: firstImageBlock.alt || firstImageBlock.caption || 'দৃশ্যচিত্র',
+        caption: firstImageBlock.caption,
+      };
+    }
+    if (fallbackSceneIllustration?.imageUrl) {
+      return {
+        imageUrl: fallbackSceneIllustration.imageUrl,
+        sceneId: fallbackSceneIllustration.woodcutSvgScene,
+        alt:
+          fallbackSceneIllustration.alt ||
+          fallbackSceneIllustration.caption ||
+          'দৃশ্যচিত্র',
+        caption: fallbackSceneIllustration.caption,
+      };
+    }
+    return null;
+  }, [
+    pinFirstSceneAboveScroll,
+    hideFirstImageBlock,
+    firstImageBlock,
+    fallbackSceneIllustration,
+  ]);
 
   const bodyBlocks = useMemo(() => {
     return blocks.filter((b) => {
       if (headingBlock && b.id === headingBlock.id) return false;
       if (sourceBlock && b.id === sourceBlock.id) return false;
-      if (hideFirstImageBlock && firstImageBlockId && b.id === firstImageBlockId) {
+      if (
+        (hideFirstImageBlock || Boolean(pinnedScene && firstImageBlock)) &&
+        firstImageBlockId &&
+        b.id === firstImageBlockId
+      ) {
         return false;
       }
       return true;
     });
-  }, [blocks, headingBlock, sourceBlock, hideFirstImageBlock, firstImageBlockId]);
+  }, [
+    blocks,
+    headingBlock,
+    sourceBlock,
+    hideFirstImageBlock,
+    pinnedScene,
+    firstImageBlock,
+    firstImageBlockId,
+  ]);
 
   const showFallbackTopScene = Boolean(
     !hideFirstImageBlock &&
+      !pinnedScene &&
       !firstImageBlockId &&
       fallbackSceneIllustration?.imageUrl
   );
@@ -1485,7 +1543,9 @@ export const StructuredBlocksRenderer: React.FC<
 
   return (
     <article
-      className={`flex min-h-full flex-col overflow-hidden ${
+      className={`flex flex-col overflow-hidden ${
+        fixedFrame ? 'h-full min-h-0' : 'min-h-full'
+      } ${
         transparentBg
           ? isNight
             ? 'bg-transparent text-[#EFEAF4]'
@@ -1495,7 +1555,7 @@ export const StructuredBlocksRenderer: React.FC<
             : 'bg-white text-[#1E1B24]'
       }`}
     >
-      {/* 1. TOP MAGAZINE HEADLINE BANNER: Purple Banner + Right-Corner Orange Diagonal Cut */}
+      {/* 1. TOP MAGAZINE HEADLINE BANNER: Purple Banner + Right-Corner Orange Diagonal Cut (Static/Fixed) */}
       <header className="relative w-full shrink-0 overflow-hidden">
         {/* Crisp Vector Geometry Backdrop (Sharp at any zoom) */}
         <svg
@@ -1525,8 +1585,66 @@ export const StructuredBlocksRenderer: React.FC<
         </div>
       </header>
 
-      {/* 2. CLEAN EDITORIAL BODY: Natural Single-Column Reading Flow (Prose + Inline Visual Blocks) */}
-      <div className="flex-1 px-4 sm:px-5 pt-3 pb-3.5 space-y-3.5">
+      {/* Optional Fixed Mobile Scene Image (Non-Scrolling Above Prose Area) */}
+      {pinnedScene && (
+        <figure
+          onContextMenu={(e) => e.preventDefault()}
+          onDragStart={(e) => e.preventDefault()}
+          className={`shrink-0 border-b px-3.5 py-2 select-none ${
+            isNight
+              ? 'border-white/10 bg-[#1B1823]'
+              : 'border-[#EAE4F0] bg-[#FAF9FC]'
+          }`}
+        >
+          <div className="relative mx-auto h-[108px] sm:h-[128px] w-full overflow-hidden rounded-[4px] border border-black/10">
+            {onOpenSceneLightbox ? (
+              <button
+                type="button"
+                onClick={onOpenSceneLightbox}
+                aria-label="দৃশ্যচিত্রটি বড় করে দেখুন"
+                className="block h-full w-full cursor-zoom-in"
+              >
+                <WoodcutPlateArt
+                  imageUrl={pinnedScene.imageUrl}
+                  sceneId={pinnedScene.sceneId ?? 'palm_manuscript'}
+                  alt={pinnedScene.alt}
+                  fit="cover"
+                  showFrame={false}
+                  className="h-full w-full"
+                />
+              </button>
+            ) : (
+              <WoodcutPlateArt
+                imageUrl={pinnedScene.imageUrl}
+                sceneId={pinnedScene.sceneId ?? 'palm_manuscript'}
+                alt={pinnedScene.alt}
+                fit="cover"
+                showFrame={false}
+                className="h-full w-full"
+              />
+            )}
+          </div>
+          {pinnedScene.caption && (
+            <figcaption
+              className={`font-literary mt-1 text-center text-[11px] leading-snug truncate ${
+                isNight ? 'text-[#C2B8D0]' : 'text-[#5C5366]'
+              }`}
+            >
+              {pinnedScene.caption}
+            </figcaption>
+          )}
+        </figure>
+      )}
+
+      {/* 2. CLEAN EDITORIAL BODY: Only This Inner Section Scrolls When fixedFrame Is Enabled */}
+      <div
+        ref={fixedFrame ? bodyScrollRef : undefined}
+        className={`px-4 sm:px-5 pt-3 space-y-3.5 ${
+          fixedFrame
+            ? 'book-page-scroll min-h-0 flex-1 overflow-y-auto pb-5'
+            : 'flex-1 pb-3.5'
+        }`}
+      >
         {/* Optional Subtitle / Lead Quote under Headline */}
         {headlineSubtitle && (
           <div
@@ -1544,7 +1662,7 @@ export const StructuredBlocksRenderer: React.FC<
           </div>
         )}
 
-        {/* Mobile / Zoom Fallback Scene Image when no explicit `image` block exists */}
+        {/* Fallback Scene Image when not pinned above scroll */}
         {showFallbackTopScene && fallbackSceneIllustration && (
           <figure
             onContextMenu={(e) => e.preventDefault()}
@@ -1598,7 +1716,7 @@ export const StructuredBlocksRenderer: React.FC<
         )}
       </div>
 
-      {/* 5. BOTTOM DIAGONAL PURPLE + ORANGE MAGAZINE FOOTER BAND */}
+      {/* 5. BOTTOM DIAGONAL PURPLE + ORANGE MAGAZINE FOOTER BAND (Static/Fixed) */}
       <footer className="relative mt-auto h-7 shrink-0 w-full overflow-hidden select-none">
         <svg
           aria-hidden="true"

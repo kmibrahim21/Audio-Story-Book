@@ -189,21 +189,49 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
   const [flipState, setFlipState] = useState<FlipAnimationState | null>(null);
   const flipTimerRef = useRef<number | null>(null);
   const rightPageScrollRef = useRef<HTMLDivElement | null>(null);
+  const mobileScrollRef = useRef<HTMLDivElement | null>(null);
   const prevPageRef = useRef<{ porboId: string; pageIndex: number }>({
     porboId: porbo.id,
     pageIndex,
   });
 
-  // Gently keep active spoken sentence visible if right page scrolls at large font scales
+  // Gently keep active spoken sentence visible inside ONLY the active page's inner scroll area
   useEffect(() => {
-    const container = rightPageScrollRef.current;
-    if (!container || !activeSegmentId) return;
-    const activeEl = container.querySelector<HTMLElement>(
-      '[data-active-segment="true"]'
-    );
-    if (activeEl) {
-      activeEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    }
+    if (!activeSegmentId) return;
+    const scrollIntoScrollArea = (container: HTMLElement | null) => {
+      if (!container || container.clientHeight === 0) return;
+      const activeEl = container.querySelector<HTMLElement>(
+        '[data-active-segment="true"]'
+      );
+      if (!activeEl) return;
+      const containerRect = container.getBoundingClientRect();
+      const elRect = activeEl.getBoundingClientRect();
+      const topMargin = 14;
+      const bottomMargin = 22;
+      if (elRect.top < containerRect.top + topMargin) {
+        const nextTop = Math.max(
+          0,
+          container.scrollTop + (elRect.top - (containerRect.top + topMargin))
+        );
+        if (typeof container.scrollTo === 'function') {
+          container.scrollTo({ top: nextTop, behavior: 'smooth' });
+        } else {
+          container.scrollTop = nextTop;
+        }
+      } else if (elRect.bottom > containerRect.bottom - bottomMargin) {
+        const nextTop =
+          container.scrollTop +
+          (elRect.bottom - (containerRect.bottom - bottomMargin));
+        if (typeof container.scrollTo === 'function') {
+          container.scrollTo({ top: nextTop, behavior: 'smooth' });
+        } else {
+          container.scrollTop = nextTop;
+        }
+      }
+    };
+
+    scrollIntoScrollArea(rightPageScrollRef.current);
+    scrollIntoScrollArea(mobileScrollRef.current);
   }, [activeSegmentId, pageIndex]);
 
   const [activeCitation, setActiveCitation] = useState<SegmentCitation | null>(
@@ -213,10 +241,13 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
   const [zoomedStructuredPage, setZoomedStructuredPage] =
     useState<BookPage | null>(null);
 
-  // Reset right-page scroll position and collapsible footnote drawer when changing pages
+  // Reset inner scroll positions and collapsible footnote drawer when changing pages
   useEffect(() => {
     if (rightPageScrollRef.current) {
       rightPageScrollRef.current.scrollTop = 0;
+    }
+    if (mobileScrollRef.current) {
+      mobileScrollRef.current.scrollTop = 0;
     }
     setPageDalilExpanded(false);
     setActiveCitation(null);
@@ -1140,11 +1171,8 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                     </div>
                   </div>
 
-                  {/* Scrollable Magazine Body (Purple Banner, Inline Visuals + Prose, Orange/Purple Footer) */}
-                  <div
-                    ref={rightPageScrollRef}
-                    className="book-page-scroll relative z-10 min-h-0 flex-1 overflow-y-auto"
-                  >
+                  {/* Fixed-Frame Magazine Body (Static Purple Headline & Orange/Purple Footer, Scrollable Inner Text) */}
+                  <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden">
                     <StructuredBlocksRenderer
                       blocks={displayedRightPage.blocks}
                       segments={displayedRightPage.segments}
@@ -1165,6 +1193,8 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                       hideFirstImageBlock={true}
                       compactWidth={true}
                       transparentBg={true}
+                      fixedFrame={true}
+                      bodyScrollRef={rightPageScrollRef}
                       citationsContent={renderPageDalilSection(
                         displayedRightPageCitations
                       )}
@@ -1474,7 +1504,11 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
           <div
             className={
               isMobileStructured
-                ? `relative rounded-[3px] overflow-hidden ${
+                ? `relative flex flex-col rounded-[3px] overflow-hidden ${
+                    hasJourneyStrip
+                      ? 'h-[clamp(390px,calc(100dvh-235px),590px)]'
+                      : 'h-[clamp(410px,calc(100dvh-210px),620px)]'
+                  } ${
                     theme === 'night'
                       ? 'bg-[#17151D] text-[#EFEAF4]'
                       : 'bg-white text-[#1E1B24]'
@@ -1488,7 +1522,7 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
           >
             {/* Mobile Running Header */}
             <div
-              className={`flex items-center justify-between gap-2 pb-2.5 border-b ${
+              className={`shrink-0 flex items-center justify-between gap-2 pb-2.5 border-b ${
                 isMobileStructured
                   ? `px-3.5 pt-2.5 ${
                       theme === 'night'
@@ -1645,7 +1679,7 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                 );
               })()
             ) : isMobileStructured && currentPage.blocks ? (
-              <div>
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 <StructuredBlocksRenderer
                   blocks={currentPage.blocks}
                   segments={currentPage.segments}
@@ -1666,7 +1700,88 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                   glossary={story.glossary}
                   hideFirstImageBlock={false}
                   compactWidth={true}
+                  transparentBg={true}
+                  fixedFrame={true}
+                  pinFirstSceneAboveScroll={true}
+                  bodyScrollRef={mobileScrollRef}
+                  onOpenSceneLightbox={() => {
+                    const firstImg = getFirstImageBlock(currentPage);
+                    if (firstImg) {
+                      onOpenLightbox({
+                        ...currentPage,
+                        illustration: {
+                          ...currentPage.illustration,
+                          imageUrl: firstImg.imageUrl,
+                          woodcutSvgScene:
+                            firstImg.woodcutSvgScene ??
+                            currentPage.illustration.woodcutSvgScene,
+                          caption:
+                            firstImg.caption ??
+                            currentPage.illustration.caption,
+                          alt:
+                            firstImg.alt ||
+                            firstImg.caption ||
+                            currentPage.illustration.alt,
+                        },
+                      });
+                    } else {
+                      onOpenLightbox(currentPage);
+                    }
+                  }}
                   citationsContent={renderPageDalilSection(currentPageCitations)}
+                  footerExtraContent={
+                    isLastPage ? (
+                      <div className="mt-2 rounded-[4px] border border-[var(--desk-border)] bg-[var(--paper-alt)] p-3.5 text-[var(--ink-primary)]">
+                        <p className="text-xs font-medium text-[var(--accent)]">
+                          পর্ব {toBengaliDigits(porbo.number)} সমাপ্ত
+                        </p>
+                        <p className="font-literary mt-1 text-sm font-semibold text-[var(--ink-primary)]">
+                          {nextPorbo
+                            ? `পরবর্তী: পর্ব ${toBengaliDigits(nextPorbo.number)} — ${nextPorbo.title}`
+                            : 'সম্পূর্ণ উপাখ্যানটি সমাপ্ত হয়েছে।'}
+                        </p>
+                        <div className="mt-3 flex flex-wrap items-center gap-2">
+                          {onCompletePorbo && (
+                            <button
+                              type="button"
+                              onClick={onCompletePorbo}
+                              className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--accent)]/45 bg-[var(--accent-soft)] px-3.5 py-2 text-xs font-semibold text-[var(--accent)]"
+                            >
+                              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>পর্ব সম্পন্ন</span>
+                            </button>
+                          )}
+                          {nextPorbo ? (
+                            <button
+                              type="button"
+                              onClick={onNextPorbo}
+                              className="inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-fg)]"
+                            >
+                              <span>পরবর্তী পর্ব পড়ুন</span>
+                              <ArrowRight className="h-3.5 w-3.5" />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={onBackToShelf}
+                              className="inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-fg)]"
+                            >
+                              <span>গ্রন্থাগারে ফিরুন</span>
+                            </button>
+                          )}
+                          {autoAdvanceSeconds !== null && nextPorbo && (
+                            <button
+                              type="button"
+                              onClick={onCancelAutoAdvance}
+                              className="text-xs text-[var(--ink-secondary)] underline"
+                            >
+                              {toBengaliDigits(autoAdvanceSeconds)} সে. (বাতিল)
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ) : undefined
+                  }
                   onSeekSegment={onSeekSegment}
                   onSelectGlossary={onSelectGlossary}
                   onSelectCitation={handleOpenCitation}
@@ -1745,9 +1860,19 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
               </>
             )}
 
-            {/* End of Porbo Card & Mobile Page Controls */}
-            <div className={isMobileStructured ? 'px-3.5 pb-3.5' : ''}>
-              {isLastPage && (
+            {/* End of Porbo Card (Non-Structured Mobile) & Static Mobile Page Controls */}
+            <div
+              className={
+                isMobileStructured
+                  ? `shrink-0 border-t px-3.5 py-2 ${
+                      theme === 'night'
+                        ? 'border-white/10 bg-[#1C1924]'
+                        : 'border-[#EAE4F0] bg-[#FAF9FC]'
+                    }`
+                  : ''
+              }
+            >
+              {!isMobileStructured && isLastPage && (
                 <div className="mt-5 rounded-[4px] border border-[var(--desk-border)] bg-[var(--paper-alt)] p-3.5 text-[var(--ink-primary)]">
                   <p className="text-xs font-medium text-[var(--accent)]">
                     পর্ব {toBengaliDigits(porbo.number)} সমাপ্ত
@@ -1800,12 +1925,20 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
               )}
 
               {/* Mobile Page Controls */}
-              <div className="mt-5 flex items-center justify-between gap-2 border-t border-[var(--desk-border)] pt-3">
+              <div
+                className={`flex items-center justify-between gap-2 ${
+                  isMobileStructured
+                    ? ''
+                    : 'mt-5 border-t border-[var(--desk-border)] pt-3'
+                }`}
+              >
                 <button
                   type="button"
                   onClick={turnPrev}
                   disabled={isFirstPage}
-                  className="inline-flex h-11 items-center gap-1 rounded-[4px] border border-[var(--desk-border)] bg-[var(--paper-alt)] px-3 text-xs font-medium text-[var(--ink-primary)] disabled:opacity-35"
+                  className={`inline-flex items-center gap-1 rounded-[4px] border border-[var(--desk-border)] bg-[var(--paper-alt)] px-3 text-xs font-medium text-[var(--ink-primary)] disabled:opacity-35 ${
+                    isMobileStructured ? 'h-9' : 'h-11'
+                  }`}
                 >
                   <ChevronLeft className="h-4 w-4" />
                   <span>আগের</span>
@@ -1828,7 +1961,9 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                   type="button"
                   onClick={turnNext}
                   disabled={isLastPage}
-                  className="inline-flex h-11 items-center gap-1 rounded-[4px] border border-[var(--desk-border)] bg-[var(--paper-alt)] px-3 text-xs font-medium text-[var(--ink-primary)] disabled:opacity-35"
+                  className={`inline-flex items-center gap-1 rounded-[4px] border border-[var(--desk-border)] bg-[var(--paper-alt)] px-3 text-xs font-medium text-[var(--ink-primary)] disabled:opacity-35 ${
+                    isMobileStructured ? 'h-9' : 'h-11'
+                  }`}
                 >
                   <span>পরের</span>
                   <ChevronRight className="h-4 w-4" />

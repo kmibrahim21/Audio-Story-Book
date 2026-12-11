@@ -39,7 +39,7 @@ export const IllustrationLightbox: React.FC<IllustrationLightboxProps> = ({
     page?.pageType === 'designed' &&
       (page.designedImageUrl?.trim() || page.illustration.imageUrl?.trim())
   );
-  const maxZoom = isDesigned ? 3 : 2.5;
+  const maxZoom = 3;
 
   useEffect(() => {
     if (!page) return;
@@ -226,12 +226,19 @@ export const IllustrationLightbox: React.FC<IllustrationLightboxProps> = ({
               ? 'ড্র্যাগ করে সরান, স্বাভাবিক আকারে ফিরতে ট্যাপ/ক্লিক করুন'
               : 'বড় করতে ট্যাপ/ক্লিক করুন'
           }
-          style={{
-            width: isDesigned
-              ? `calc(min(94vw, 76dvh * 0.75) * ${zoom})`
-              : `calc(min(88vw, 64dvh * 0.75, 480px) * ${zoom})`,
-          }}
-          className={`m-auto aspect-[3/4] shrink-0 overflow-hidden rounded-[3px] shadow-2xl transition-[width] duration-200 ease-out ${
+          style={
+            isDesigned
+              ? {
+                  width: `calc(min(94vw, 76dvh * 0.75) * ${zoom})`,
+                }
+              : {
+                  width: `calc(min(94vw, 880px) * ${zoom})`,
+                  height: `calc(76dvh * ${zoom})`,
+                }
+          }
+          className={`m-auto ${
+            isDesigned ? 'aspect-[3/4] shadow-2xl' : ''
+          } shrink-0 overflow-hidden rounded-[3px] transition-[width,height] duration-200 ease-out ${
             zoom > 1
               ? isDraggingPan
                 ? 'cursor-grabbing'
@@ -252,7 +259,7 @@ export const IllustrationLightbox: React.FC<IllustrationLightboxProps> = ({
               imageUrl={activeImageUrl}
               sceneId={page.illustration.woodcutSvgScene}
               alt={page.illustration.alt}
-              fit="cover"
+              fit="contain"
               showFrame={false}
               priority
               className="h-full w-full"

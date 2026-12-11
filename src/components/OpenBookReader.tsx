@@ -1046,12 +1046,13 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                       >
                         <div className="group relative flex min-h-0 flex-1 w-full items-center justify-center">
                           <div
-                            className={`relative h-full max-h-[340px] aspect-[3/4] max-w-full rounded-[2px] border p-1.5 select-none ${
-                              isLeftEditorial
-                                ? theme === 'night'
-                                  ? 'border-white/15 bg-[#201C28] shadow-[0_2px_10px_rgba(0,0,0,0.35)]'
-                                  : 'border-[#E2D9EC] bg-[#FAF8FC] shadow-[inset_0_1px_2px_rgba(109,50,138,0.06),0_2px_8px_rgba(24,16,36,0.08)]'
-                                : 'border-[var(--desk-border)] bg-[var(--paper-alt)] shadow-[inset_0_1px_3px_rgba(32,20,10,0.12),0_1px_2px_rgba(255,255,255,0.45)]'
+                            style={
+                              leftStyleTheme
+                                ? { backgroundColor: leftStyleTheme.pageBgHex }
+                                : undefined
+                            }
+                            className={`relative h-full w-full overflow-hidden rounded-[2px] select-none ${
+                              leftStyleTheme ? '' : 'bg-[var(--paper-bg)]'
                             }`}
                           >
                             <button
@@ -1064,6 +1065,8 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                                 imageUrl={plateImageUrl}
                                 sceneId={plateSceneId}
                                 alt={plateAlt}
+                                fit="contain"
+                                showFrame={false}
                                 priority={true}
                                 className="h-full w-full"
                               />
@@ -1072,7 +1075,7 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                               type="button"
                               onClick={openLeftSceneLightbox}
                               aria-label="বড় করে দেখুন"
-                              className="absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-[3px] bg-[#161310]/80 px-2 py-1 text-[10.5px] font-medium text-[#FAF6EE] opacity-80 transition-opacity group-hover:opacity-100 cursor-pointer"
+                              className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-[3px] bg-[#161310]/80 px-2 py-1 text-[10.5px] font-medium text-[#FAF6EE] opacity-85 transition-opacity group-hover:opacity-100 cursor-pointer"
                             >
                               <Maximize2
                                 className="h-3 w-3"
@@ -1470,17 +1473,13 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                         const fromPlate = resolvePagePlateInfo(flipState.fromPage);
                         return (
                           <div className="flex h-full items-center justify-center p-4">
-                            <div className="aspect-[3/4] h-full max-h-[300px] opacity-90">
+                            <div className="h-full max-h-[340px] w-full opacity-90">
                               <WoodcutPlateArt
                                 imageUrl={fromPlate.imageUrl}
                                 sceneId={fromPlate.sceneId}
                                 alt=""
-                                fit={
-                                  isDesignedPage(flipState.fromPage)
-                                    ? 'contain'
-                                    : 'cover'
-                                }
-                                showFrame={!isDesignedPage(flipState.fromPage)}
+                                fit="contain"
+                                showFrame={false}
                                 priority={true}
                                 className="h-full w-full"
                               />
@@ -1505,17 +1504,13 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                         const toPlate = resolvePagePlateInfo(flipState.toPage);
                         return (
                           <div className="flex h-full items-center justify-center p-4">
-                            <div className="aspect-[3/4] h-full max-h-[300px] opacity-90">
+                            <div className="h-full max-h-[340px] w-full opacity-90">
                               <WoodcutPlateArt
                                 imageUrl={toPlate.imageUrl}
                                 sceneId={toPlate.sceneId}
                                 alt=""
-                                fit={
-                                  isDesignedPage(flipState.toPage)
-                                    ? 'contain'
-                                    : 'cover'
-                                }
-                                showFrame={!isDesignedPage(flipState.toPage)}
+                                fit="contain"
+                                showFrame={false}
                                 priority={true}
                                 className="h-full w-full"
                               />
@@ -1873,7 +1868,7 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                   onDragStart={(e) => e.preventDefault()}
                   className="mt-3.5 select-none"
                 >
-                  <div className="relative mx-auto aspect-[4/3] w-full overflow-hidden rounded-[2px] select-none">
+                  <div className="relative mx-auto h-[240px] sm:h-[300px] w-full overflow-hidden rounded-[2px] bg-[var(--paper-bg)] select-none">
                     <button
                       type="button"
                       onClick={() => onOpenLightbox(currentPage)}
@@ -1884,6 +1879,8 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                         imageUrl={currentPage.illustration.imageUrl}
                         sceneId={currentPage.illustration.woodcutSvgScene}
                         alt={currentPage.illustration.alt}
+                        fit="contain"
+                        showFrame={false}
                         priority={true}
                         className="h-full w-full"
                       />

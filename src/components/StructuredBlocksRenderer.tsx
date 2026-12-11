@@ -11,6 +11,7 @@ import {
   Layers,
   ListChecks,
   MapPin,
+  Maximize2,
   Quote,
   Scale,
   Sparkles,
@@ -2109,12 +2110,15 @@ export const StructuredBlocksRenderer: React.FC<
             onDragStart={(e) => e.preventDefault()}
             className={panelCardClass}
           >
-            <div className="mx-auto aspect-[4/3] max-h-[250px] w-full overflow-hidden rounded-[4px] border border-black/10">
+            <div
+              style={{ backgroundColor: styleTheme.pageBgHex }}
+              className="mx-auto h-[220px] sm:h-[260px] w-full overflow-hidden rounded-[4px]"
+            >
               <WoodcutPlateArt
                 imageUrl={block.imageUrl}
                 sceneId={block.woodcutSvgScene ?? 'palm_manuscript'}
                 alt={block.alt || block.caption || 'দৃশ্যচিত্র'}
-                fit="cover"
+                fit="contain"
                 showFrame={false}
                 priority={true}
                 className="h-full w-full"
@@ -2289,32 +2293,47 @@ export const StructuredBlocksRenderer: React.FC<
         <figure
           onContextMenu={(e) => e.preventDefault()}
           onDragStart={(e) => e.preventDefault()}
+          style={{ backgroundColor: styleTheme.pageBgHex }}
           className={`shrink-0 border-b px-3.5 py-2 select-none ${styleTheme.pinnedSceneBgClass}`}
         >
-          <div className="relative mx-auto h-[108px] sm:h-[128px] w-full overflow-hidden rounded-[4px] border border-black/10">
+          <div
+            style={{ backgroundColor: styleTheme.pageBgHex }}
+            className="relative mx-auto h-[144px] sm:h-[168px] w-full overflow-hidden rounded-[4px]"
+          >
             {onOpenSceneLightbox ? (
-              <button
-                type="button"
-                onClick={onOpenSceneLightbox}
-                aria-label="দৃশ্যচিত্রটি বড় করে দেখুন"
-                className="block h-full w-full cursor-zoom-in"
-              >
-                <WoodcutPlateArt
-                  imageUrl={pinnedScene.imageUrl}
-                  sceneId={pinnedScene.sceneId ?? 'palm_manuscript'}
-                  alt={pinnedScene.alt}
-                  fit="cover"
-                  showFrame={false}
-                  priority={true}
-                  className="h-full w-full"
-                />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={onOpenSceneLightbox}
+                  aria-label="দৃশ্যচিত্রটি বড় করে দেখুন"
+                  className="block h-full w-full cursor-zoom-in"
+                >
+                  <WoodcutPlateArt
+                    imageUrl={pinnedScene.imageUrl}
+                    sceneId={pinnedScene.sceneId ?? 'palm_manuscript'}
+                    alt={pinnedScene.alt}
+                    fit="contain"
+                    showFrame={false}
+                    priority={true}
+                    className="h-full w-full"
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenSceneLightbox}
+                  aria-label="বড় করে দেখুন"
+                  className="absolute right-1.5 bottom-1.5 inline-flex items-center gap-1 rounded-[3px] bg-[#161310]/80 px-2 py-0.5 text-[10.5px] font-medium text-[#FAF6EE] cursor-pointer"
+                >
+                  <Maximize2 className="h-3 w-3" aria-hidden="true" />
+                  <span>জুম</span>
+                </button>
+              </>
             ) : (
               <WoodcutPlateArt
                 imageUrl={pinnedScene.imageUrl}
                 sceneId={pinnedScene.sceneId ?? 'palm_manuscript'}
                 alt={pinnedScene.alt}
-                fit="cover"
+                fit="contain"
                 showFrame={false}
                 priority={true}
                 className="h-full w-full"
@@ -2358,7 +2377,10 @@ export const StructuredBlocksRenderer: React.FC<
             onDragStart={(e) => e.preventDefault()}
             className={styleTheme.panelCardClass}
           >
-            <div className="mx-auto aspect-[4/3] max-h-[240px] w-full overflow-hidden rounded-[4px] border border-black/10">
+            <div
+              style={{ backgroundColor: styleTheme.pageBgHex }}
+              className="mx-auto h-[220px] sm:h-[260px] w-full overflow-hidden rounded-[4px]"
+            >
               <WoodcutPlateArt
                 imageUrl={fallbackSceneIllustration.imageUrl}
                 sceneId={fallbackSceneIllustration.woodcutSvgScene}
@@ -2367,7 +2389,7 @@ export const StructuredBlocksRenderer: React.FC<
                   fallbackSceneIllustration.caption ||
                   'দৃশ্যচিত্র'
                 }
-                fit="cover"
+                fit="contain"
                 showFrame={false}
                 priority={true}
                 className="h-full w-full"

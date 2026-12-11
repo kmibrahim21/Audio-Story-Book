@@ -154,7 +154,9 @@ export const WoodcutPlateArt: React.FC<WoodcutPlateArtProps> = ({
         className={`relative overflow-hidden select-none ${
           showFrame
             ? 'border border-[var(--desk-border)] bg-[var(--paper-alt)]'
-            : 'bg-black/[0.03]'
+            : fit === 'contain'
+              ? 'bg-transparent'
+              : 'bg-black/[0.03]'
         } ${className}`}
       >
         {/* Subtle paper-toned skeleton while image is downloading (never shows fallback SVG) */}
@@ -202,13 +204,17 @@ export const WoodcutPlateArt: React.FC<WoodcutPlateArtProps> = ({
       onContextMenu={(e) => e.preventDefault()}
       onDragStart={(e) => e.preventDefault()}
       className={`relative overflow-hidden select-none ${
-        showFrame ? 'border border-[var(--desk-border)] bg-[#F5EFE2]' : ''
+        showFrame
+          ? 'border border-[var(--desk-border)] bg-[#F5EFE2]'
+          : fit === 'contain'
+            ? 'bg-transparent'
+            : ''
       } ${className}`}
       role="img"
       aria-label={alt}
       style={{ filter: 'var(--plate-filter)' }}
     >
-      <WoodcutSvgScene sceneId={sceneId} />
+      <WoodcutSvgScene sceneId={sceneId} fit={fit} />
     </div>
   );
 };
@@ -289,7 +295,10 @@ function getPaletteForScene(sceneId: WoodcutSceneId): ScenePalette {
   }
 }
 
-const WoodcutSvgScene: React.FC<{ sceneId: WoodcutSceneId }> = ({ sceneId }) => {
+const WoodcutSvgScene: React.FC<{
+  sceneId: WoodcutSceneId;
+  fit?: 'cover' | 'contain';
+}> = ({ sceneId, fit = 'cover' }) => {
   const p = getPaletteForScene(sceneId);
   const uid = `wc-${sceneId}`;
 
@@ -297,7 +306,7 @@ const WoodcutSvgScene: React.FC<{ sceneId: WoodcutSceneId }> = ({ sceneId }) => 
     <svg
       viewBox="0 0 360 480"
       className="h-full w-full block"
-      preserveAspectRatio="xMidYMid slice"
+      preserveAspectRatio={fit === 'contain' ? 'xMidYMid meet' : 'xMidYMid slice'}
       xmlns="http://www.w3.org/2000/svg"
     >
       <defs>

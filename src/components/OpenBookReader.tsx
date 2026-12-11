@@ -25,6 +25,7 @@ import type {
   Story,
 } from '../types/story';
 import { toBengaliDigits } from '../utils/bengali';
+import { getStructuredPageTheme } from '../utils/structuredPageStyles';
 import { DesignedPageCanvas } from './DesignedPageCanvas';
 import { WoodcutPlateArt, preloadWoodcutImage } from './WoodcutPlateArt';
 import { InteractiveProse } from './InteractiveProse';
@@ -819,6 +820,9 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                 const isLeftEditorial =
                   isStructuredPage(displayedLeftPage) &&
                   !isDesignedPage(displayedLeftPage);
+                const leftStyleTheme = isLeftEditorial
+                  ? getStructuredPageTheme(displayedLeftPage.designStyle, theme)
+                  : null;
                 const leftImageBlock = isStructuredPage(displayedLeftPage)
                   ? getFirstImageBlock(displayedLeftPage)
                   : null;
@@ -856,13 +860,14 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
 
                 return (
                   <div
+                    style={
+                      leftStyleTheme
+                        ? { backgroundColor: leftStyleTheme.pageBgHex }
+                        : undefined
+                    }
                     className={`relative flex min-h-0 flex-col justify-between border-r ${
-                      isLeftEditorial
-                        ? `book-page-left-editorial px-5 pt-4 pb-5 lg:px-7 lg:pt-5 lg:pb-6 ${
-                            theme === 'night'
-                              ? 'border-white/10 text-[#EFEAF4]'
-                              : 'border-[#E6E0EE] text-[#1E1B24]'
-                          }`
+                      leftStyleTheme
+                        ? `book-page-left-editorial px-5 pt-4 pb-5 lg:px-7 lg:pt-5 lg:pb-6 ${leftStyleTheme.leftPageBorderClass}`
                         : `paper-texture book-page-left border-[var(--desk-border)] ${
                             isDesignedPage(displayedLeftPage)
                               ? 'px-3.5 py-3 lg:px-4 lg:py-3.5'
@@ -870,22 +875,43 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                           }`
                     }`}
                   >
+                    {/* Subtle Islamic Geometric Corner Flourish for Emerald-Gold Left Page */}
+                    {leftStyleTheme?.hasIslamicGeometry && (
+                      <svg
+                        aria-hidden="true"
+                        viewBox="0 0 64 64"
+                        className="pointer-events-none absolute top-2 left-2 z-0 h-11 w-11 opacity-25 select-none"
+                      >
+                        <g
+                          fill="none"
+                          stroke={leftStyleTheme.ornamentHex}
+                          strokeWidth="1.2"
+                        >
+                          <rect x="18" y="18" width="28" height="28" />
+                          <rect
+                            x="18"
+                            y="18"
+                            width="28"
+                            height="28"
+                            transform="rotate(45 32 32)"
+                          />
+                          <circle cx="32" cy="32" r="6" />
+                        </g>
+                      </svg>
+                    )}
+
                     {/* Running Header + Bookmark Control */}
                     <div
                       className={`relative z-10 shrink-0 flex items-center justify-between gap-2 pb-1.5 border-b ${
-                        isLeftEditorial
-                          ? theme === 'night'
-                            ? 'border-white/10'
-                            : 'border-[#EAE4F0]'
+                        leftStyleTheme
+                          ? leftStyleTheme.leftHeaderBorderClass
                           : 'border-[var(--desk-border)]'
                       }`}
                     >
                       <span
                         className={`font-literary text-[11px] tracking-wide truncate ${
-                          isLeftEditorial
-                            ? theme === 'night'
-                              ? 'text-[#B9AFC7]'
-                              : 'text-[#665C74]'
+                          leftStyleTheme
+                            ? leftStyleTheme.leftMutedClass
                             : 'text-[var(--ink-muted)]'
                         }`}
                       >
@@ -912,15 +938,11 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                           }
                           className={`inline-flex items-center gap-1 rounded-[3px] px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                             isBookmarked
-                              ? isLeftEditorial
-                                ? theme === 'night'
-                                  ? 'text-[#D8B4FE] bg-[#6D328A]/25'
-                                  : 'text-[#6D328A] bg-[#6D328A]/10'
+                              ? leftStyleTheme
+                                ? leftStyleTheme.leftBookmarkActiveClass
                                 : 'text-[var(--accent)] bg-[var(--accent-soft)]'
-                              : isLeftEditorial
-                                ? theme === 'night'
-                                  ? 'text-[#B9AFC7] hover:text-white'
-                                  : 'text-[#665C74] hover:text-[#1E1B24]'
+                              : leftStyleTheme
+                                ? `${leftStyleTheme.leftMutedClass} hover:opacity-100`
                                 : 'text-[var(--ink-muted)] hover:text-[var(--ink-primary)]'
                           }`}
                         >
@@ -1124,10 +1146,8 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                             setZoomedStructuredPage(displayedRightPage)
                           }
                           className={`inline-flex items-center gap-1 text-[11px] font-medium hover:underline cursor-pointer ${
-                            isLeftEditorial
-                              ? theme === 'night'
-                                ? 'text-[#D8B4FE]'
-                                : 'text-[#6D328A]'
+                            leftStyleTheme
+                              ? leftStyleTheme.leftZoomLinkClass
                               : 'text-[var(--accent)]'
                           }`}
                         >
@@ -1139,16 +1159,22 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                       )}
                     </div>
 
-                    {/* Subtle Matching Magazine Accent Foot-Edge on Editorial Left Page */}
-                    {isLeftEditorial && (
+                    {/* Subtle Matching Themed Foot-Edge on Editorial Left Page */}
+                    {leftStyleTheme && (
                       <div
                         aria-hidden="true"
                         className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-[5px] overflow-hidden"
                       >
-                        <div className="absolute inset-0 bg-[#6D328A]" />
                         <div
-                          className="absolute inset-y-0 right-0 w-[68%] bg-[#F3921F]"
+                          className="absolute inset-0"
                           style={{
+                            backgroundColor: leftStyleTheme.bannerPrimaryHex,
+                          }}
+                        />
+                        <div
+                          className="absolute inset-y-0 right-0 w-[68%]"
+                          style={{
+                            backgroundColor: leftStyleTheme.bannerAccentHex,
                             clipPath: 'polygon(14px 0, 100% 0, 100% 100%, 0 100%)',
                           }}
                         />
@@ -1180,93 +1206,89 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                 );
               })()}
 
-              {/* RIGHT PAGE: Structured Magazine Page (Inside Open Book) OR Classic Archival Prose */}
+              {/* RIGHT PAGE: Structured Styled Page (Inside Open Book) OR Classic Archival Prose */}
               {isStructuredPage(displayedRightPage) &&
               displayedRightPage.blocks ? (
-                <div
-                  className={`book-page-right-editorial relative flex min-h-0 flex-col overflow-hidden ${
-                    theme === 'night' ? 'text-[#EFEAF4]' : 'text-[#1E1B24]'
-                  }`}
-                >
-                  {/* Compact Editorial Utility Bar */}
-                  <div
-                    className={`relative z-10 shrink-0 flex items-center justify-between gap-2 px-4 py-1.5 border-b text-[11px] ${
-                      theme === 'night'
-                        ? 'border-white/10 bg-[#1C1924]/90 text-[#C6BED4]'
-                        : 'border-[#EAE4F0] bg-[#FAF9FC]/90 text-[#5C5366]'
-                    }`}
-                  >
-                    <span
-                      className={`font-literary font-medium truncate ${
-                        theme === 'night' ? 'text-[#D8B4FE]' : 'text-[#6D328A]'
-                      }`}
+                (() => {
+                  const rightStyleTheme = getStructuredPageTheme(
+                    displayedRightPage.designStyle,
+                    theme
+                  );
+                  return (
+                    <div
+                      style={{ backgroundColor: rightStyleTheme.pageBgHex }}
+                      className={`book-page-right-editorial relative flex min-h-0 flex-col overflow-hidden ${rightStyleTheme.bodyTextClass}`}
                     >
-                      পর্ব {toBengaliDigits(porbo.number)} · {porbo.title}
-                    </span>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setZoomedStructuredPage(displayedRightPage)
-                        }
-                        className={`inline-flex items-center gap-1 rounded-[3px] border px-2 py-0.5 text-[10.5px] font-semibold transition-colors cursor-pointer ${
-                          theme === 'night'
-                            ? 'border-purple-400/35 bg-purple-950/40 text-purple-200 hover:border-purple-300'
-                            : 'border-[#6D328A]/30 bg-white text-[#6D328A] hover:border-[#6D328A]'
-                        }`}
+                      {/* Compact Editorial Utility Bar */}
+                      <div
+                        className={`relative z-10 shrink-0 flex items-center justify-between gap-2 px-4 py-1.5 border-b text-[11px] ${rightStyleTheme.utilityBarClass}`}
                       >
-                        <Maximize2 className="h-3 w-3" aria-hidden="true" />
-                        <span>বড় জুম</span>
-                      </button>
-                      <span className="hidden lg:inline text-[10.5px] opacity-75 whitespace-nowrap">
-                        বাক্যে ক্লিক করে শুনুন
-                      </span>
-                    </div>
-                  </div>
+                        <span
+                          className={`font-literary font-medium truncate ${rightStyleTheme.utilityTitleClass}`}
+                        >
+                          পর্ব {toBengaliDigits(porbo.number)} · {porbo.title}
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setZoomedStructuredPage(displayedRightPage)
+                            }
+                            className={`inline-flex items-center gap-1 rounded-[3px] border px-2 py-0.5 text-[10.5px] font-semibold transition-colors cursor-pointer ${rightStyleTheme.zoomBtnClass}`}
+                          >
+                            <Maximize2 className="h-3 w-3" aria-hidden="true" />
+                            <span>বড় জুম</span>
+                          </button>
+                          <span className="hidden lg:inline text-[10.5px] opacity-75 whitespace-nowrap">
+                            বাক্যে ক্লিক করে শুনুন
+                          </span>
+                        </div>
+                      </div>
 
-                  {/* Fixed-Frame Magazine Body (Static Purple Headline & Orange/Purple Footer, Scrollable Inner Text) */}
-                  <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden">
-                    <StructuredBlocksRenderer
-                      blocks={displayedRightPage.blocks}
-                      segments={displayedRightPage.segments}
-                      isPorboOpener={displayedRightPage.isPorboOpener}
-                      porboTitle={porbo.title}
-                      porboNumber={porbo.number}
-                      pageNumber={displayedRightPage.pageNumber}
-                      totalPages={totalPages}
-                      chapterMotif={displayedRightPage.chapterMotif}
-                      visualType={displayedRightPage.visualType}
-                      fallbackSourceLine={displayedRightPage.sourceLine}
-                      fontScale={fontScale}
-                      theme={theme}
-                      activeSegmentId={activeSegmentId}
-                      activeSegmentProgress={activeSegmentProgress}
-                      isPlaying={isPlaying}
-                      glossary={story.glossary}
-                      hideFirstImageBlock={true}
-                      compactWidth={true}
-                      transparentBg={true}
-                      fixedFrame={true}
-                      bodyScrollRef={rightPageScrollRef}
-                      citationsContent={renderPageDalilSection(
-                        displayedRightPageCitations
-                      )}
-                      footerExtraContent={
-                        displayedRightPage.pageNumber === totalPages
-                          ? renderDesktopEndOfPorboCard()
-                          : undefined
-                      }
-                      onSeekSegment={onSeekSegment}
-                      onSelectGlossary={onSelectGlossary}
-                      onSelectCitation={handleOpenCitation}
-                    />
-                  </div>
+                      {/* Fixed-Frame Styled Editorial Body (Static Headline & Footer, Scrollable Inner Text) */}
+                      <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden">
+                        <StructuredBlocksRenderer
+                          blocks={displayedRightPage.blocks}
+                          segments={displayedRightPage.segments}
+                          isPorboOpener={displayedRightPage.isPorboOpener}
+                          porboTitle={porbo.title}
+                          porboNumber={porbo.number}
+                          pageNumber={displayedRightPage.pageNumber}
+                          totalPages={totalPages}
+                          chapterMotif={displayedRightPage.chapterMotif}
+                          designStyle={displayedRightPage.designStyle}
+                          visualType={displayedRightPage.visualType}
+                          fallbackSourceLine={displayedRightPage.sourceLine}
+                          fontScale={fontScale}
+                          theme={theme}
+                          activeSegmentId={activeSegmentId}
+                          activeSegmentProgress={activeSegmentProgress}
+                          isPlaying={isPlaying}
+                          glossary={story.glossary}
+                          hideFirstImageBlock={true}
+                          compactWidth={true}
+                          transparentBg={true}
+                          fixedFrame={true}
+                          bodyScrollRef={rightPageScrollRef}
+                          citationsContent={renderPageDalilSection(
+                            displayedRightPageCitations
+                          )}
+                          footerExtraContent={
+                            displayedRightPage.pageNumber === totalPages
+                              ? renderDesktopEndOfPorboCard()
+                              : undefined
+                          }
+                          onSeekSegment={onSeekSegment}
+                          onSelectGlossary={onSelectGlossary}
+                          onSelectCitation={handleOpenCitation}
+                        />
+                      </div>
 
-                  {/* Soft Inner Gutter Shadow along Left Spine Edge */}
-                  <div
-                    aria-hidden="true"
-                    className="gutter-shadow-right pointer-events-none absolute inset-y-0 left-0 z-20 w-12"
-                  />
+                      {/* Soft Inner Gutter Shadow along Left Spine Edge */}
+                      <div
+                        aria-hidden="true"
+                        className="gutter-shadow-right pointer-events-none absolute inset-y-0 left-0 z-20 w-12"
+                      />
 
                   {/* Right Outer Corner Drag/Click Hotzone */}
                   {!isLastPage && (
@@ -1284,6 +1306,8 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                     </div>
                   )}
                 </div>
+                  );
+                })()
               ) : (
                 <div className="paper-texture book-page-right relative flex min-h-0 flex-col justify-between px-5 py-4 lg:px-7 lg:py-5">
                   {/* Running Header */}
@@ -1561,27 +1585,29 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                     hasJourneyStrip
                       ? 'h-[clamp(390px,calc(100dvh-235px),590px)]'
                       : 'h-[clamp(410px,calc(100dvh-210px),620px)]'
-                  } ${
-                    theme === 'night'
-                      ? 'bg-[#17151D] text-[#EFEAF4]'
-                      : 'bg-white text-[#1E1B24]'
-                  }`
+                  } ${getStructuredPageTheme(currentPage.designStyle, theme).bodyTextClass}`
                 : `paper-texture relative rounded-[3px] overflow-hidden ${
                     isDesignedPage(currentPage)
                       ? 'px-2.5 py-3 sm:px-4 sm:py-4'
                       : 'p-4 sm:p-5'
                   }`
             }
+            style={
+              isMobileStructured
+                ? {
+                    backgroundColor: getStructuredPageTheme(
+                      currentPage.designStyle,
+                      theme
+                    ).pageBgHex,
+                  }
+                : undefined
+            }
           >
             {/* Mobile Running Header */}
             <div
               className={`shrink-0 flex items-center justify-between gap-2 pb-2.5 border-b ${
                 isMobileStructured
-                  ? `px-3.5 pt-2.5 ${
-                      theme === 'night'
-                        ? 'border-white/10 bg-[#1C1924]'
-                        : 'border-[#EAE4F0] bg-[#FAF9FC]'
-                    }`
+                  ? `px-3.5 pt-2.5 ${getStructuredPageTheme(currentPage.designStyle, theme).utilityBarClass}`
                   : 'border-[var(--desk-border)]'
               }`}
             >
@@ -1589,9 +1615,8 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                 <span
                   className={`text-xs font-medium truncate ${
                     isMobileStructured
-                      ? theme === 'night'
-                        ? 'text-[#D8B4FE]'
-                        : 'text-[#6D328A]'
+                      ? getStructuredPageTheme(currentPage.designStyle, theme)
+                          .utilityTitleClass
                       : 'text-[var(--accent)]'
                   }`}
                 >
@@ -1742,6 +1767,7 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                   pageNumber={currentPage.pageNumber}
                   totalPages={totalPages}
                   chapterMotif={currentPage.chapterMotif}
+                  designStyle={currentPage.designStyle}
                   visualType={currentPage.visualType}
                   fallbackSourceLine={currentPage.sourceLine}
                   fallbackSceneIllustration={currentPage.illustration}

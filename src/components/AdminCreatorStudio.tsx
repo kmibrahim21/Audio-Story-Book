@@ -126,6 +126,7 @@ import {
   type BookPageType,
   type KnowledgeDomain,
   type PageBlock,
+  type PageDesignStyle,
   type PageVisualType,
   type PorboQuizQuestion,
   type SegmentCitation,
@@ -373,6 +374,9 @@ export function AdminCreatorStudio({
   const [builderPageTypes, setBuilderPageTypes] = useState<
     Record<number, BookPageType>
   >({});
+  const [builderPageDesignStyles, setBuilderPageDesignStyles] = useState<
+    Record<number, PageDesignStyle>
+  >({});
   const [builderPageVisualTypes, setBuilderPageVisualTypes] = useState<
     Record<number, PageVisualType>
   >({});
@@ -548,6 +552,10 @@ export function AdminCreatorStudio({
         resolvedPageType === 'structured'
           ? (builderPageBlocks[idx] ?? pg.blocks ?? [])
           : undefined;
+      const resolvedDesignStyle: PageDesignStyle | undefined =
+        resolvedPageType === 'structured'
+          ? (builderPageDesignStyles[idx] ?? pg.designStyle)
+          : undefined;
       const resolvedVisualType: PageVisualType | undefined =
         resolvedPageType === 'structured'
           ? (builderPageVisualTypes[idx] ?? pg.visualType)
@@ -603,6 +611,7 @@ export function AdminCreatorStudio({
       });
       const {
         pageType: _dropPageType,
+        designStyle: _dropDesignStyle,
         visualType: _dropVisualType,
         designedImageUrl: _dropDesignedUrl,
         sourceLine: _dropSourceLine,
@@ -622,6 +631,9 @@ export function AdminCreatorStudio({
           : resolvedPageType === 'structured'
             ? {
                 pageType: 'structured' as const,
+                ...(resolvedDesignStyle
+                  ? { designStyle: resolvedDesignStyle }
+                  : {}),
                 ...(resolvedVisualType ? { visualType: resolvedVisualType } : {}),
                 blocks: resolvedBlocks ?? [],
               }
@@ -641,6 +653,7 @@ export function AdminCreatorStudio({
     builderPorboNumber,
     builderPageImages,
     builderPageTypes,
+    builderPageDesignStyles,
     builderPageVisualTypes,
     builderPageBlocks,
     builderDesignedImages,
@@ -1504,6 +1517,7 @@ export function AdminCreatorStudio({
     setBuilderHadInitialReflection({ takeaway: false, quiz: false });
     setBuilderPageImages({});
     setBuilderPageTypes({});
+    setBuilderPageDesignStyles({});
     setBuilderPageVisualTypes({});
     setBuilderPageBlocks({});
     setBuilderDesignedImages({});
@@ -1546,6 +1560,7 @@ export function AdminCreatorStudio({
     });
     const imgMap: Record<number, string> = {};
     const typeMap: Record<number, BookPageType> = {};
+    const styleMap: Record<number, PageDesignStyle> = {};
     const visualMap: Record<number, PageVisualType> = {};
     const blocksMap: Record<number, PageBlock[]> = {};
     const designedMap: Record<number, string> = {};
@@ -1571,6 +1586,9 @@ export function AdminCreatorStudio({
       ) {
         typeMap[idx] = 'structured';
         blocksMap[idx] = pg.blocks ? [...pg.blocks] : [];
+        if (pg.designStyle) {
+          styleMap[idx] = pg.designStyle;
+        }
         if (pg.visualType) {
           visualMap[idx] = pg.visualType;
         }
@@ -1586,6 +1604,7 @@ export function AdminCreatorStudio({
     });
     setBuilderPageImages(imgMap);
     setBuilderPageTypes(typeMap);
+    setBuilderPageDesignStyles(styleMap);
     setBuilderPageVisualTypes(visualMap);
     setBuilderPageBlocks(blocksMap);
     setBuilderDesignedImages(designedMap);
@@ -1732,6 +1751,7 @@ export function AdminCreatorStudio({
 
     const imgMap: Record<number, string> = {};
     const typeMap: Record<number, BookPageType> = {};
+    const styleMap: Record<number, PageDesignStyle> = {};
     const visualMap: Record<number, PageVisualType> = {};
     const blocksMap: Record<number, PageBlock[]> = {};
     const designedMap: Record<number, string> = {};
@@ -1757,6 +1777,9 @@ export function AdminCreatorStudio({
       ) {
         typeMap[pIdx] = 'structured';
         blocksMap[pIdx] = pg.blocks ? [...pg.blocks] : [];
+        if (pg.designStyle) {
+          styleMap[pIdx] = pg.designStyle;
+        }
         if (pg.visualType) {
           visualMap[pIdx] = pg.visualType;
         }
@@ -1772,6 +1795,7 @@ export function AdminCreatorStudio({
     });
     setBuilderPageImages(imgMap);
     setBuilderPageTypes(typeMap);
+    setBuilderPageDesignStyles(styleMap);
     setBuilderPageVisualTypes(visualMap);
     setBuilderPageBlocks(blocksMap);
     setBuilderDesignedImages(designedMap);
@@ -1968,6 +1992,13 @@ export function AdminCreatorStudio({
   const handleChangePageBlocks = useCallback(
     (pageIdx: number, nextBlocks: PageBlock[]) => {
       setBuilderPageBlocks((prev) => ({ ...prev, [pageIdx]: nextBlocks }));
+    },
+    []
+  );
+
+  const handleChangePageDesignStyle = useCallback(
+    (pageIdx: number, nextStyle: PageDesignStyle) => {
+      setBuilderPageDesignStyles((prev) => ({ ...prev, [pageIdx]: nextStyle }));
     },
     []
   );
@@ -4301,9 +4332,11 @@ export function AdminCreatorStudio({
                             page={pg}
                             pageIdx={idx}
                             blocks={pg.blocks ?? []}
+                            designStyle={pg.designStyle}
                             visualType={pg.visualType}
                             uploadingBlockId={builderBlockImgUploading}
                             onChangeBlocks={handleChangePageBlocks}
+                            onChangeDesignStyle={handleChangePageDesignStyle}
                             onChangeVisualType={handleChangePageVisualType}
                             onUploadBlockImage={(pIdx, bId, file) =>
                               void handleBuilderBlockImageUpload(pIdx, bId, file)

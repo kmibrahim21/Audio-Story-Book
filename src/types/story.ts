@@ -147,6 +147,12 @@ export interface BookIllustration {
 
 export type BookPageType = 'normal' | 'designed' | 'structured';
 
+export type PageDesignStyle =
+  | 'emerald-gold'
+  | 'minimal-beige'
+  | 'historical'
+  | 'modern-islamic';
+
 export type PageVisualType =
   | 'scene'
   | 'chart'
@@ -154,7 +160,10 @@ export type PageVisualType =
   | 'map'
   | 'mindMap'
   | 'timeline'
-  | 'infographic';
+  | 'infographic'
+  | 'flowchart'
+  | 'comparison'
+  | 'routine';
 
 export type PageBlockTone =
   | 'amber'
@@ -206,6 +215,14 @@ export interface GraphBlockBar {
   tone?: PageBlockTone;
 }
 
+export type MapLegendSymbol = 'route' | 'city' | 'battle' | 'fortress' | 'dot';
+
+export interface MapBlockLegendItem {
+  label: string;
+  color?: string;
+  symbol?: MapLegendSymbol;
+}
+
 export interface MapBlockStop {
   id?: string;
   name: string;
@@ -216,6 +233,7 @@ export interface MapBlockStop {
   /** Optional 0–100 vertical position on vector map canvas */
   y?: number;
   badge?: string;
+  symbol?: MapLegendSymbol;
   tone?: PageBlockTone;
 }
 
@@ -224,6 +242,30 @@ export interface InfographicBlockItem {
   stepLabel?: string;
   title: string;
   detail?: string;
+  icon?: string;
+  tone?: PageBlockTone;
+}
+
+export interface FlowchartBlockStep {
+  id?: string;
+  stepLabel?: string;
+  title: string;
+  detail?: string;
+  tone?: PageBlockTone;
+}
+
+export interface ComparisonBlockRow {
+  id?: string;
+  aspect: string;
+  leftValue: string;
+  rightValue: string;
+}
+
+export interface RoutineBlockItem {
+  id?: string;
+  timeLabel: string;
+  activity: string;
+  note?: string;
   icon?: string;
   tone?: PageBlockTone;
 }
@@ -247,6 +289,7 @@ export type PageBlock =
       id: string;
       type: 'infoBox';
       title: string;
+      description?: string;
       icon?: string;
       tone?: PageBlockTone;
       items: string[];
@@ -255,6 +298,7 @@ export type PageBlock =
       id: string;
       type: 'chart';
       title?: string;
+      description?: string;
       tone?: PageBlockTone;
       rootLabel?: string;
       nodes: ChartBlockNode[];
@@ -264,6 +308,7 @@ export type PageBlock =
       type: 'graph';
       title?: string;
       subtitle?: string;
+      description?: string;
       unit?: string;
       tone?: PageBlockTone;
       bars: GraphBlockBar[];
@@ -272,9 +317,11 @@ export type PageBlock =
       id: string;
       type: 'map';
       title?: string;
+      description?: string;
       regionLabel?: string;
       routeLabel?: string;
       tone?: PageBlockTone;
+      legend?: MapBlockLegendItem[];
       stops: MapBlockStop[];
     }
   | {
@@ -282,6 +329,9 @@ export type PageBlock =
       type: 'infographic';
       title?: string;
       subtitle?: string;
+      description?: string;
+      layout?: 'diamond' | 'steps';
+      centerLabel?: string;
       tone?: PageBlockTone;
       items: InfographicBlockItem[];
     }
@@ -289,6 +339,7 @@ export type PageBlock =
       id: string;
       type: 'mindMap';
       title?: string;
+      description?: string;
       centerLabel: string;
       centerSublabel?: string;
       tone?: PageBlockTone;
@@ -298,13 +349,42 @@ export type PageBlock =
       id: string;
       type: 'timeline';
       title?: string;
+      description?: string;
+      layout?: 'vertical' | 'circular';
       tone?: PageBlockTone;
       events: TimelineBlockEvent[];
     }
   | {
       id: string;
+      type: 'flowchart';
+      title?: string;
+      description?: string;
+      tone?: PageBlockTone;
+      steps: FlowchartBlockStep[];
+    }
+  | {
+      id: string;
+      type: 'comparison';
+      title?: string;
+      description?: string;
+      leftTitle: string;
+      rightTitle: string;
+      tone?: PageBlockTone;
+      rows: ComparisonBlockRow[];
+    }
+  | {
+      id: string;
+      type: 'routine';
+      title?: string;
+      description?: string;
+      tone?: PageBlockTone;
+      items: RoutineBlockItem[];
+    }
+  | {
+      id: string;
       type: 'cardList';
       title?: string;
+      description?: string;
       tone?: PageBlockTone;
       cards: CardListBlockItem[];
     }
@@ -341,7 +421,9 @@ export interface BookPage {
   audioUrl?: string;
   /** Presentation mode: 'normal', 'designed' (3:4 infographic image), or 'structured' (crisp magazine vector/HTML blocks) */
   pageType?: BookPageType;
-  /** Selected visual mode for structured magazine left-column panel */
+  /** Per-page structured editorial design style (emerald-gold, minimal-beige, historical, modern-islamic) */
+  designStyle?: PageDesignStyle;
+  /** Selected visual mode for structured page */
   visualType?: PageVisualType;
   /** Full-page 3:4 image URL when pageType === 'designed' */
   designedImageUrl?: string;

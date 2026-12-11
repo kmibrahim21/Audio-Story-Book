@@ -7,6 +7,7 @@ import type {
   SegmentCitation,
 } from '../types/story';
 import { toBengaliDigits } from '../utils/bengali';
+import { getStructuredPageTheme } from '../utils/structuredPageStyles';
 import { StructuredBlocksRenderer } from './StructuredBlocksRenderer';
 
 interface StructuredPageZoomModalProps {
@@ -67,7 +68,7 @@ export const StructuredPageZoomModal: React.FC<
 
   if (!page || !page.blocks || page.blocks.length === 0) return null;
 
-  const isNight = theme === 'night';
+  const styleTheme = getStructuredPageTheme(page.designStyle, theme);
 
   return (
     <div
@@ -151,12 +152,8 @@ export const StructuredPageZoomModal: React.FC<
         onClick={(e) => e.stopPropagation()}
       >
         <div
-          className={`mx-auto w-full max-w-[780px] overflow-hidden rounded-[6px] border shadow-2xl transition-[zoom] duration-150 ${
-            isNight
-              ? 'border-white/15 bg-[#17151D]'
-              : 'border-[#E2DDE8] bg-white'
-          }`}
-          style={{ zoom }}
+          className={`mx-auto w-full max-w-[780px] overflow-hidden rounded-[6px] border shadow-2xl transition-[zoom] duration-150 ${styleTheme.dividerClass}`}
+          style={{ zoom, backgroundColor: styleTheme.pageBgHex }}
         >
           <StructuredBlocksRenderer
             blocks={page.blocks}
@@ -167,6 +164,7 @@ export const StructuredPageZoomModal: React.FC<
             pageNumber={page.pageNumber}
             totalPages={totalPages}
             chapterMotif={page.chapterMotif}
+            designStyle={page.designStyle}
             visualType={page.visualType}
             fallbackSourceLine={page.sourceLine}
             fallbackSceneIllustration={page.illustration}

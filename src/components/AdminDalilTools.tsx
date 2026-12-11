@@ -354,6 +354,7 @@ const SAMPLE_STRUCTURED_PAGE_JSON = JSON.stringify(
       {
         pageNumber: 1,
         pageType: 'structured',
+        designStyle: 'emerald-gold',
         visualType: 'chart',
         blocks: [
           {

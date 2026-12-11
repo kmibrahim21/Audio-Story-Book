@@ -20,18 +20,24 @@ import {
   type BookPageType,
   type CardListBlockItem,
   type ChartBlockNode,
+  type ComparisonBlockRow,
+  type FlowchartBlockStep,
   type GraphBlockBar,
   type InfographicBlockItem,
   type KnowledgeDomain,
+  type MapBlockLegendItem,
   type MapBlockStop,
+  type MapLegendSymbol,
   type MindMapBranch,
   type MujizaSubcategory,
   type PageBlock,
   type PageBlockTone,
+  type PageDesignStyle,
   type PageVisualType,
   type Porbo,
   type PorboDeeVoxSettings,
   type PorboQuizQuestion,
+  type RoutineBlockItem,
   type SahabaSubcategory,
   type SegmentCitation,
   type SegmentCitationType,
@@ -53,12 +59,15 @@ import {
 } from '../data/storyData';
 import { toBengaliDigits } from '../utils/bengali';
 import { resolveSentenceProsody } from '../utils/storyProsody';
+import { normalizePageDesignStyle } from '../utils/structuredPageStyles';
 import {
   db,
   handleFirestoreError,
   isFirebaseConfigured,
   OperationType,
 } from './firebase';
+
+export { normalizePageDesignStyle };
 
 const ALLOWED_CATEGORIES: StoryCategory[] = [
   'অ্যাডভেঞ্চার',
@@ -265,6 +274,7 @@ interface RawFirestorePage {
   chapterMotif?: string;
   sceneLocation?: string;
   pageType?: BookPageType | string;
+  designStyle?: PageDesignStyle | string;
   visualType?: PageVisualType | string;
   designedImageUrl?: string;
   blocks?: unknown[];
@@ -286,7 +296,24 @@ const VALID_VISUAL_TYPES = new Set<PageVisualType>([
   'mindMap',
   'timeline',
   'infographic',
+  'flowchart',
+  'comparison',
+  'routine',
 ]);
+
+const VALID_MAP_SYMBOLS = new Set<MapLegendSymbol>([
+  'route',
+  'city',
+  'battle',
+  'fortress',
+  'dot',
+]);
+
+function normalizeMapSymbol(raw: unknown): MapLegendSymbol | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw.trim().toLowerCase() as MapLegendSymbol;
+  return VALID_MAP_SYMBOLS.has(cleaned) ? cleaned : undefined;
+}
 
 export function normalizePageVisualType(
   raw: unknown
@@ -294,8 +321,15 @@ export function normalizePageVisualType(
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
   const lower = trimmed.toLowerCase();
-  if (lower === 'mindmap' || lower === 'mind_map') return 'mindMap';
+  if (lower === 'mindmap' || lower === 'mind_map' || lower === 'relationship') {
+    return 'mindMap';
+  }
   if (lower === 'image') return 'scene';
+  if (lower === 'flow' || lower === 'flow_chart') return 'flowchart';
+  if (lower === 'compare' || lower === 'vs') return 'comparison';
+  if (lower === 'daily' || lower === 'schedule' || lower === 'daily_routine') {
+    return 'routine';
+  }
   return VALID_VISUAL_TYPES.has(trimmed as PageVisualType)
     ? (trimmed as PageVisualType)
     : undefined;
@@ -557,6 +591,10 @@ export function normalizePageBlocks(
         typeof rec.title === 'string' ? rec.title : 'মূল তথ্য',
         200
       );
+      const description = clampString(
+        typeof rec.description === 'string' ? rec.description : '',
+        360
+      );
       const rawItems = Array.isArray(rec.items)
         ? rec.items
         : Array.isArray(rec.points)
@@ -576,6 +614,7 @@ export function normalizePageBlocks(
         id: blockId,
         type: 'infoBox',
         title: title || 'মূল তথ্য',
+        ...(description ? { description } : {}),
         ...(icon ? { icon } : {}),
         ...(tone ? { tone } : {}),
         items,
@@ -584,6 +623,10 @@ export function normalizePageBlocks(
       const title = clampString(
         typeof rec.title === 'string' ? rec.title : '',
         200
+      );
+      const description = clampString(
+        typeof rec.description === 'string' ? rec.description : '',
+        360
       );
       const rootLabel = clampString(
         typeof rec.rootLabel === 'string' ? rec.rootLabel : '',
@@ -620,6 +663,7 @@ export function normalizePageBlocks(
         id: blockId,
         type: 'chart',
         ...(title ? { title } : {}),
+        ...(description ? { description } : {}),
         ...(tone ? { tone } : {}),
         ...(rootLabel ? { rootLabel } : {}),
         nodes,
@@ -632,6 +676,10 @@ export function normalizePageBlocks(
       const subtitle = clampString(
         typeof rec.subtitle === 'string' ? rec.subtitle : '',
         220
+      );
+      const description = clampString(
+        typeof rec.description === 'string' ? rec.description : '',
+        360
       );
       const unit = clampString(
         typeof rec.unit === 'string' ? rec.unit : '',
@@ -694,6 +742,7 @@ export function normalizePageBlocks(
         type: 'graph',
         ...(title ? { title } : {}),
         ...(subtitle ? { subtitle } : {}),
+        ...(description ? { description } : {}),
         ...(unit ? { unit } : {}),
         ...(tone ? { tone } : {}),
         bars,
@@ -702,6 +751,10 @@ export function normalizePageBlocks(
       const title = clampString(
         typeof rec.title === 'string' ? rec.title : '',
         200
+      );
+      const description = clampString(
+        typeof rec.description === 'string' ? rec.description : '',
+        360
       );
       const regionLabel = clampString(
         typeof rec.regionLabel === 'string'
@@ -719,6 +772,40 @@ export function normalizePageBlocks(
             : '',
         180
       );
+      const rawLegend = Array.isArray(rec.legend)
+        ? rec.legend
+        : Array.isArray(rec.keys)
+          ? rec.keys
+          : [];
+      const legend: MapBlockLegendItem[] = [];
+      for (const lg of rawLegend.slice(0, 8)) {
+        if (typeof lg === 'string') {
+          const label = clampString(lg, 90);
+          if (label) legend.push({ label });
+        } else if (lg && typeof lg === 'object') {
+          const lRec = lg as Record<string, unknown>;
+          const label = clampString(
+            typeof lRec.label === 'string'
+              ? lRec.label
+              : typeof lRec.name === 'string'
+                ? lRec.name
+                : '',
+            90
+          );
+          if (!label) continue;
+          const color =
+            typeof lRec.color === 'string' &&
+            /^#[0-9a-fA-F]{3,8}$/.test(lRec.color.trim())
+              ? lRec.color.trim()
+              : undefined;
+          const symbol = normalizeMapSymbol(lRec.symbol);
+          legend.push({
+            label,
+            ...(color ? { color } : {}),
+            ...(symbol ? { symbol } : {}),
+          });
+        }
+      }
       const rawStops = Array.isArray(rec.stops)
         ? rec.stops
         : Array.isArray(rec.locations)
@@ -738,11 +825,13 @@ export function normalizePageBlocks(
           const name = clampString(
             typeof sRec.name === 'string'
               ? sRec.name
-              : typeof sRec.label === 'string'
-                ? sRec.label
-                : typeof sRec.title === 'string'
-                  ? sRec.title
-                  : '',
+              : typeof sRec.place === 'string'
+                ? sRec.place
+                : typeof sRec.label === 'string'
+                  ? sRec.label
+                  : typeof sRec.title === 'string'
+                    ? sRec.title
+                    : '',
             120
           );
           if (!name) continue;
@@ -753,13 +842,19 @@ export function normalizePageBlocks(
           const detail = clampString(
             typeof sRec.detail === 'string'
               ? sRec.detail
-              : typeof sRec.description === 'string'
-                ? sRec.description
-                : '',
+              : typeof sRec.note === 'string'
+                ? sRec.note
+                : typeof sRec.description === 'string'
+                  ? sRec.description
+                  : '',
             240
           );
           const badge = clampString(
-            typeof sRec.badge === 'string' ? sRec.badge : '',
+            typeof sRec.badge === 'string'
+              ? sRec.badge
+              : typeof sRec.year === 'string'
+                ? sRec.year
+                : '',
             48
           );
           const rx = Number(sRec.x);
@@ -772,6 +867,7 @@ export function normalizePageBlocks(
             typeof sRec.y === 'number' && Number.isFinite(ry)
               ? Math.max(12, Math.min(88, Math.round(ry)))
               : undefined;
+          const symbol = normalizeMapSymbol(sRec.symbol);
           const sTone = normalizeBlockTone(sRec.tone);
           stops.push({
             id:
@@ -784,6 +880,7 @@ export function normalizePageBlocks(
             ...(x !== undefined ? { x } : {}),
             ...(y !== undefined ? { y } : {}),
             ...(badge ? { badge } : {}),
+            ...(symbol ? { symbol } : {}),
             ...(sTone ? { tone: sTone } : {}),
           });
         }
@@ -793,8 +890,10 @@ export function normalizePageBlocks(
         id: blockId,
         type: 'map',
         ...(title ? { title } : {}),
+        ...(description ? { description } : {}),
         ...(regionLabel ? { regionLabel } : {}),
         ...(routeLabel ? { routeLabel } : {}),
+        ...(legend.length > 0 ? { legend } : {}),
         ...(tone ? { tone } : {}),
         stops,
       });
@@ -806,6 +905,18 @@ export function normalizePageBlocks(
       const subtitle = clampString(
         typeof rec.subtitle === 'string' ? rec.subtitle : '',
         220
+      );
+      const description = clampString(
+        typeof rec.description === 'string' ? rec.description : '',
+        360
+      );
+      const layout =
+        rec.layout === 'diamond' || rec.layout === 'steps'
+          ? rec.layout
+          : undefined;
+      const centerLabel = clampString(
+        typeof rec.centerLabel === 'string' ? rec.centerLabel : '',
+        100
       );
       const rawItems = Array.isArray(rec.items)
         ? rec.items
@@ -880,13 +991,20 @@ export function normalizePageBlocks(
         type: 'infographic',
         ...(title ? { title } : {}),
         ...(subtitle ? { subtitle } : {}),
+        ...(description ? { description } : {}),
+        ...(layout ? { layout } : {}),
+        ...(centerLabel ? { centerLabel } : {}),
         ...(tone ? { tone } : {}),
         items,
       });
-    } else if (rawType === 'mindMap') {
+    } else if (rawType === 'mindMap' || rawType === 'relationship') {
       const title = clampString(
         typeof rec.title === 'string' ? rec.title : '',
         200
+      );
+      const description = clampString(
+        typeof rec.description === 'string' ? rec.description : '',
+        360
       );
       const centerLabel = clampString(
         typeof rec.centerLabel === 'string'
@@ -948,6 +1066,7 @@ export function normalizePageBlocks(
         id: blockId,
         type: 'mindMap',
         ...(title ? { title } : {}),
+        ...(description ? { description } : {}),
         centerLabel: centerLabel || 'মূল বিষয়',
         ...(centerSublabel ? { centerSublabel } : {}),
         ...(tone ? { tone } : {}),
@@ -958,6 +1077,14 @@ export function normalizePageBlocks(
         typeof rec.title === 'string' ? rec.title : '',
         200
       );
+      const description = clampString(
+        typeof rec.description === 'string' ? rec.description : '',
+        360
+      );
+      const layout =
+        rec.layout === 'circular' || rec.layout === 'vertical'
+          ? rec.layout
+          : undefined;
       const rawEvents = Array.isArray(rec.events)
         ? rec.events
         : Array.isArray(rec.items)
@@ -989,7 +1116,7 @@ export function normalizePageBlocks(
               : '',
           180
         );
-        const description = clampString(
+        const evDescription = clampString(
           typeof eRec.description === 'string'
             ? eRec.description
             : typeof eRec.text === 'string'
@@ -997,7 +1124,7 @@ export function normalizePageBlocks(
               : '',
           400
         );
-        if (!evTitle && !description) continue;
+        if (!evTitle && !evDescription) continue;
         const evTone = normalizeBlockTone(eRec.tone);
         events.push({
           id:
@@ -1005,8 +1132,8 @@ export function normalizePageBlocks(
               ? clampString(eRec.id, 64)
               : `${blockId}-ev${events.length + 1}`,
           timeLabel: timeLabel || toBengaliDigits(events.length + 1),
-          title: evTitle || description.slice(0, 80),
-          ...(description ? { description } : {}),
+          title: evTitle || evDescription.slice(0, 80),
+          ...(evDescription ? { description: evDescription } : {}),
           ...(evTone ? { tone: evTone } : {}),
         });
       }
@@ -1015,13 +1142,258 @@ export function normalizePageBlocks(
         id: blockId,
         type: 'timeline',
         ...(title ? { title } : {}),
+        ...(description ? { description } : {}),
+        ...(layout ? { layout } : {}),
         ...(tone ? { tone } : {}),
         events,
+      });
+    } else if (rawType === 'flowchart') {
+      const title = clampString(
+        typeof rec.title === 'string' ? rec.title : '',
+        200
+      );
+      const description = clampString(
+        typeof rec.description === 'string' ? rec.description : '',
+        360
+      );
+      const rawSteps = Array.isArray(rec.steps)
+        ? rec.steps
+        : Array.isArray(rec.nodes)
+          ? rec.nodes
+          : Array.isArray(rec.items)
+            ? rec.items
+            : [];
+      const steps: FlowchartBlockStep[] = [];
+      for (const st of rawSteps.slice(0, 12)) {
+        if (typeof st === 'string') {
+          const t = clampString(st, 180);
+          if (t) {
+            steps.push({
+              id: `${blockId}-fl${steps.length + 1}`,
+              stepLabel: toBengaliDigits(steps.length + 1),
+              title: t,
+            });
+          }
+        } else if (st && typeof st === 'object') {
+          const sRec = st as Record<string, unknown>;
+          const sTitle = clampString(
+            typeof sRec.title === 'string'
+              ? sRec.title
+              : typeof sRec.label === 'string'
+                ? sRec.label
+                : '',
+            180
+          );
+          const detail = clampString(
+            typeof sRec.detail === 'string'
+              ? sRec.detail
+              : typeof sRec.description === 'string'
+                ? sRec.description
+                : typeof sRec.text === 'string'
+                  ? sRec.text
+                  : '',
+            320
+          );
+          if (!sTitle && !detail) continue;
+          const stepLabel = clampString(
+            typeof sRec.stepLabel === 'string'
+              ? sRec.stepLabel
+              : typeof sRec.step === 'string'
+                ? sRec.step
+                : '',
+            24
+          );
+          const sTone = normalizeBlockTone(sRec.tone);
+          steps.push({
+            id:
+              typeof sRec.id === 'string' && clampString(sRec.id, 64)
+                ? clampString(sRec.id, 64)
+                : `${blockId}-fl${steps.length + 1}`,
+            ...(stepLabel ? { stepLabel } : {}),
+            title: sTitle || detail.slice(0, 80),
+            ...(detail ? { detail } : {}),
+            ...(sTone ? { tone: sTone } : {}),
+          });
+        }
+      }
+      if (steps.length === 0) continue;
+      cleaned.push({
+        id: blockId,
+        type: 'flowchart',
+        ...(title ? { title } : {}),
+        ...(description ? { description } : {}),
+        ...(tone ? { tone } : {}),
+        steps,
+      });
+    } else if (rawType === 'comparison') {
+      const title = clampString(
+        typeof rec.title === 'string' ? rec.title : '',
+        200
+      );
+      const description = clampString(
+        typeof rec.description === 'string' ? rec.description : '',
+        360
+      );
+      const leftTitle = clampString(
+        typeof rec.leftTitle === 'string'
+          ? rec.leftTitle
+          : typeof rec.columnA === 'string'
+            ? rec.columnA
+            : 'প্রথম দিক',
+        120
+      );
+      const rightTitle = clampString(
+        typeof rec.rightTitle === 'string'
+          ? rec.rightTitle
+          : typeof rec.columnB === 'string'
+            ? rec.columnB
+            : 'দ্বিতীয় দিক',
+        120
+      );
+      const rawRows = Array.isArray(rec.rows)
+        ? rec.rows
+        : Array.isArray(rec.items)
+          ? rec.items
+          : [];
+      const rows: ComparisonBlockRow[] = [];
+      for (const r of rawRows.slice(0, 12)) {
+        if (!r || typeof r !== 'object') continue;
+        const rRec = r as Record<string, unknown>;
+        const aspect = clampString(
+          typeof rRec.aspect === 'string'
+            ? rRec.aspect
+            : typeof rRec.label === 'string'
+              ? rRec.label
+              : typeof rRec.topic === 'string'
+                ? rRec.topic
+                : '',
+          120
+        );
+        const leftValue = clampString(
+          typeof rRec.leftValue === 'string'
+            ? rRec.leftValue
+            : typeof rRec.left === 'string'
+              ? rRec.left
+              : typeof rRec.a === 'string'
+                ? rRec.a
+                : '',
+          260
+        );
+        const rightValue = clampString(
+          typeof rRec.rightValue === 'string'
+            ? rRec.rightValue
+            : typeof rRec.right === 'string'
+              ? rRec.right
+              : typeof rRec.b === 'string'
+                ? rRec.b
+                : '',
+          260
+        );
+        if (!aspect && !leftValue && !rightValue) continue;
+        rows.push({
+          id:
+            typeof rRec.id === 'string' && clampString(rRec.id, 64)
+              ? clampString(rRec.id, 64)
+              : `${blockId}-cmp${rows.length + 1}`,
+          aspect: aspect || toBengaliDigits(rows.length + 1),
+          leftValue,
+          rightValue,
+        });
+      }
+      if (rows.length === 0) continue;
+      cleaned.push({
+        id: blockId,
+        type: 'comparison',
+        ...(title ? { title } : {}),
+        ...(description ? { description } : {}),
+        leftTitle: leftTitle || 'প্রথম দিক',
+        rightTitle: rightTitle || 'দ্বিতীয় দিক',
+        ...(tone ? { tone } : {}),
+        rows,
+      });
+    } else if (rawType === 'routine') {
+      const title = clampString(
+        typeof rec.title === 'string' ? rec.title : '',
+        200
+      );
+      const description = clampString(
+        typeof rec.description === 'string' ? rec.description : '',
+        360
+      );
+      const rawItems = Array.isArray(rec.items)
+        ? rec.items
+        : Array.isArray(rec.slots)
+          ? rec.slots
+          : Array.isArray(rec.schedule)
+            ? rec.schedule
+            : [];
+      const items: RoutineBlockItem[] = [];
+      for (const it of rawItems.slice(0, 14)) {
+        if (!it || typeof it !== 'object') continue;
+        const iRec = it as Record<string, unknown>;
+        const timeLabel = clampString(
+          typeof iRec.timeLabel === 'string'
+            ? iRec.timeLabel
+            : typeof iRec.time === 'string'
+              ? iRec.time
+              : '',
+          80
+        );
+        const activity = clampString(
+          typeof iRec.activity === 'string'
+            ? iRec.activity
+            : typeof iRec.title === 'string'
+              ? iRec.title
+              : typeof iRec.label === 'string'
+                ? iRec.label
+                : '',
+          200
+        );
+        const note = clampString(
+          typeof iRec.note === 'string'
+            ? iRec.note
+            : typeof iRec.detail === 'string'
+              ? iRec.detail
+              : typeof iRec.description === 'string'
+                ? iRec.description
+                : '',
+          260
+        );
+        if (!activity && !note) continue;
+        const icon = clampString(
+          typeof iRec.icon === 'string' ? iRec.icon : '',
+          32
+        );
+        const iTone = normalizeBlockTone(iRec.tone);
+        items.push({
+          id:
+            typeof iRec.id === 'string' && clampString(iRec.id, 64)
+              ? clampString(iRec.id, 64)
+              : `${blockId}-rt${items.length + 1}`,
+          timeLabel: timeLabel || toBengaliDigits(items.length + 1),
+          activity: activity || note.slice(0, 80),
+          ...(note ? { note } : {}),
+          ...(icon ? { icon } : {}),
+          ...(iTone ? { tone: iTone } : {}),
+        });
+      }
+      if (items.length === 0) continue;
+      cleaned.push({
+        id: blockId,
+        type: 'routine',
+        ...(title ? { title } : {}),
+        ...(description ? { description } : {}),
+        ...(tone ? { tone } : {}),
+        items,
       });
     } else if (rawType === 'cardList') {
       const title = clampString(
         typeof rec.title === 'string' ? rec.title : '',
         200
+      );
+      const description = clampString(
+        typeof rec.description === 'string' ? rec.description : '',
+        360
       );
       const rawCards = Array.isArray(rec.cards)
         ? rec.cards
@@ -1071,6 +1443,7 @@ export function normalizePageBlocks(
         id: blockId,
         type: 'cardList',
         ...(title ? { title } : {}),
+        ...(description ? { description } : {}),
         ...(tone ? { tone } : {}),
         cards,
       });
@@ -1315,6 +1688,10 @@ export function normalizePages(rawPages: unknown, porboId: string): BookPage[] {
       resolvedPageType === 'structured'
         ? normalizePageVisualType(p.visualType)
         : undefined;
+    const resolvedDesignStyle: PageDesignStyle | undefined =
+      resolvedPageType === 'structured'
+        ? normalizePageDesignStyle(p.designStyle)
+        : undefined;
 
     const rawSegmentList =
       Array.isArray(p.segments) && p.segments.length > 0
@@ -1395,6 +1772,7 @@ export function normalizePages(rawPages: unknown, porboId: string): BookPage[] {
         : resolvedPageType === 'structured'
           ? { pageType: 'structured' as const }
           : {}),
+      ...(resolvedDesignStyle ? { designStyle: resolvedDesignStyle } : {}),
       ...(resolvedVisualType ? { visualType: resolvedVisualType } : {}),
       ...(resolvedPageType === 'designed' && resolvedDesignedImageUrl
         ? { designedImageUrl: resolvedDesignedImageUrl }
@@ -1438,6 +1816,9 @@ function serializePageBlocksForFirestore(blocks: PageBlock[]): Record<string, un
           id: b.id,
           type: 'infoBox',
           title: clampString(b.title, 200),
+          ...(b.description
+            ? { description: clampString(b.description, 360) }
+            : {}),
           ...(b.icon ? { icon: clampString(b.icon, 32) } : {}),
           ...(b.tone ? { tone: b.tone } : {}),
           items: b.items.map((it) => clampString(it, 500)).filter(Boolean),
@@ -1447,6 +1828,9 @@ function serializePageBlocksForFirestore(blocks: PageBlock[]): Record<string, un
           id: b.id,
           type: 'chart',
           ...(b.title ? { title: clampString(b.title, 200) } : {}),
+          ...(b.description
+            ? { description: clampString(b.description, 360) }
+            : {}),
           ...(b.tone ? { tone: b.tone } : {}),
           ...(b.rootLabel ? { rootLabel: clampString(b.rootLabel, 140) } : {}),
           nodes: b.nodes.map((n) => ({
@@ -1464,6 +1848,9 @@ function serializePageBlocksForFirestore(blocks: PageBlock[]): Record<string, un
           type: 'graph',
           ...(b.title ? { title: clampString(b.title, 200) } : {}),
           ...(b.subtitle ? { subtitle: clampString(b.subtitle, 220) } : {}),
+          ...(b.description
+            ? { description: clampString(b.description, 360) }
+            : {}),
           ...(b.unit ? { unit: clampString(b.unit, 48) } : {}),
           ...(b.tone ? { tone: b.tone } : {}),
           bars: b.bars.map((bar) => ({
@@ -1482,11 +1869,23 @@ function serializePageBlocksForFirestore(blocks: PageBlock[]): Record<string, un
           id: b.id,
           type: 'map',
           ...(b.title ? { title: clampString(b.title, 200) } : {}),
+          ...(b.description
+            ? { description: clampString(b.description, 360) }
+            : {}),
           ...(b.regionLabel
             ? { regionLabel: clampString(b.regionLabel, 120) }
             : {}),
           ...(b.routeLabel
             ? { routeLabel: clampString(b.routeLabel, 180) }
+            : {}),
+          ...(b.legend && b.legend.length > 0
+            ? {
+                legend: b.legend.map((lg) => ({
+                  label: clampString(lg.label, 90),
+                  ...(lg.color ? { color: lg.color } : {}),
+                  ...(lg.symbol ? { symbol: lg.symbol } : {}),
+                })),
+              }
             : {}),
           ...(b.tone ? { tone: b.tone } : {}),
           stops: b.stops.map((st) => ({
@@ -1497,6 +1896,7 @@ function serializePageBlocksForFirestore(blocks: PageBlock[]): Record<string, un
             ...(st.x !== undefined ? { x: st.x } : {}),
             ...(st.y !== undefined ? { y: st.y } : {}),
             ...(st.badge ? { badge: clampString(st.badge, 48) } : {}),
+            ...(st.symbol ? { symbol: st.symbol } : {}),
             ...(st.tone ? { tone: st.tone } : {}),
           })),
         };
@@ -1506,6 +1906,13 @@ function serializePageBlocksForFirestore(blocks: PageBlock[]): Record<string, un
           type: 'infographic',
           ...(b.title ? { title: clampString(b.title, 200) } : {}),
           ...(b.subtitle ? { subtitle: clampString(b.subtitle, 220) } : {}),
+          ...(b.description
+            ? { description: clampString(b.description, 360) }
+            : {}),
+          ...(b.layout ? { layout: b.layout } : {}),
+          ...(b.centerLabel
+            ? { centerLabel: clampString(b.centerLabel, 100) }
+            : {}),
           ...(b.tone ? { tone: b.tone } : {}),
           items: b.items.map((it) => ({
             ...(it.id ? { id: it.id } : {}),
@@ -1521,6 +1928,9 @@ function serializePageBlocksForFirestore(blocks: PageBlock[]): Record<string, un
           id: b.id,
           type: 'mindMap',
           ...(b.title ? { title: clampString(b.title, 200) } : {}),
+          ...(b.description
+            ? { description: clampString(b.description, 360) }
+            : {}),
           centerLabel: clampString(b.centerLabel, 140),
           ...(b.centerSublabel
             ? { centerSublabel: clampString(b.centerSublabel, 140) }
@@ -1538,6 +1948,10 @@ function serializePageBlocksForFirestore(blocks: PageBlock[]): Record<string, un
           id: b.id,
           type: 'timeline',
           ...(b.title ? { title: clampString(b.title, 200) } : {}),
+          ...(b.description
+            ? { description: clampString(b.description, 360) }
+            : {}),
+          ...(b.layout ? { layout: b.layout } : {}),
           ...(b.tone ? { tone: b.tone } : {}),
           events: b.events.map((ev) => ({
             ...(ev.id ? { id: ev.id } : {}),
@@ -1549,11 +1963,67 @@ function serializePageBlocksForFirestore(blocks: PageBlock[]): Record<string, un
             ...(ev.tone ? { tone: ev.tone } : {}),
           })),
         };
+      case 'flowchart':
+        return {
+          id: b.id,
+          type: 'flowchart',
+          ...(b.title ? { title: clampString(b.title, 200) } : {}),
+          ...(b.description
+            ? { description: clampString(b.description, 360) }
+            : {}),
+          ...(b.tone ? { tone: b.tone } : {}),
+          steps: b.steps.map((st) => ({
+            ...(st.id ? { id: st.id } : {}),
+            ...(st.stepLabel ? { stepLabel: clampString(st.stepLabel, 24) } : {}),
+            title: clampString(st.title, 180),
+            ...(st.detail ? { detail: clampString(st.detail, 320) } : {}),
+            ...(st.tone ? { tone: st.tone } : {}),
+          })),
+        };
+      case 'comparison':
+        return {
+          id: b.id,
+          type: 'comparison',
+          ...(b.title ? { title: clampString(b.title, 200) } : {}),
+          ...(b.description
+            ? { description: clampString(b.description, 360) }
+            : {}),
+          leftTitle: clampString(b.leftTitle, 120),
+          rightTitle: clampString(b.rightTitle, 120),
+          ...(b.tone ? { tone: b.tone } : {}),
+          rows: b.rows.map((r) => ({
+            ...(r.id ? { id: r.id } : {}),
+            aspect: clampString(r.aspect, 120),
+            leftValue: clampString(r.leftValue, 260),
+            rightValue: clampString(r.rightValue, 260),
+          })),
+        };
+      case 'routine':
+        return {
+          id: b.id,
+          type: 'routine',
+          ...(b.title ? { title: clampString(b.title, 200) } : {}),
+          ...(b.description
+            ? { description: clampString(b.description, 360) }
+            : {}),
+          ...(b.tone ? { tone: b.tone } : {}),
+          items: b.items.map((it) => ({
+            ...(it.id ? { id: it.id } : {}),
+            timeLabel: clampString(it.timeLabel, 80),
+            activity: clampString(it.activity, 200),
+            ...(it.note ? { note: clampString(it.note, 260) } : {}),
+            ...(it.icon ? { icon: clampString(it.icon, 32) } : {}),
+            ...(it.tone ? { tone: it.tone } : {}),
+          })),
+        };
       case 'cardList':
         return {
           id: b.id,
           type: 'cardList',
           ...(b.title ? { title: clampString(b.title, 200) } : {}),
+          ...(b.description
+            ? { description: clampString(b.description, 360) }
+            : {}),
           ...(b.tone ? { tone: b.tone } : {}),
           cards: b.cards.map((c) => ({
             ...(c.id ? { id: c.id } : {}),
@@ -1621,6 +2091,9 @@ function serializePagesForFirestore(pages: BookPage[], porboId: string) {
         : isDesigned
           ? { pageType: 'designed' }
           : {}),
+      ...(isStructured && pg.designStyle
+        ? { designStyle: pg.designStyle }
+        : {}),
       ...(isStructured && pg.visualType ? { visualType: pg.visualType } : {}),
       ...(isDesigned && cleanDesignedImageUrl
         ? { designedImageUrl: cleanDesignedImageUrl }

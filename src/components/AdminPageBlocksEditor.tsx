@@ -18,23 +18,32 @@ import {
 import {
   buildSegmentsFromParagraphBlocks,
   normalizePageBlocks,
+  normalizePageDesignStyle,
   normalizePageVisualType,
 } from '../lib/storyRepository';
 import type {
   BookPage,
   CardListBlockItem,
   ChartBlockNode,
+  ComparisonBlockRow,
+  FlowchartBlockStep,
   GraphBlockBar,
   InfographicBlockItem,
   MapBlockStop,
   MindMapBranch,
   PageBlock,
   PageBlockTone,
+  PageDesignStyle,
   PageVisualType,
+  RoutineBlockItem,
   TimelineBlockEvent,
   WoodcutSceneId,
 } from '../types/story';
 import { toBengaliDigits } from '../utils/bengali';
+import {
+  DEFAULT_PAGE_DESIGN_STYLE,
+  PAGE_DESIGN_STYLE_OPTIONS,
+} from '../utils/structuredPageStyles';
 import { StructuredBlocksRenderer } from './StructuredBlocksRenderer';
 
 export const VISUAL_TYPE_OPTIONS: Array<{
@@ -46,8 +55,11 @@ export const VISUAL_TYPE_OPTIONS: Array<{
   { value: 'graph', labelBn: 'তুলনামূলক গ্রাফ', blockType: 'graph' },
   { value: 'map', labelBn: 'মানচিত্র / যাত্রাপথ', blockType: 'map' },
   { value: 'mindMap', labelBn: 'মাইন্ড ম্যাপ', blockType: 'mindMap' },
-  { value: 'timeline', labelBn: 'সময়রেখা', blockType: 'timeline' },
+  { value: 'timeline', labelBn: 'সময়রেখা / চক্র', blockType: 'timeline' },
   { value: 'infographic', labelBn: 'ইনফোগ্রাফিক কার্ড', blockType: 'infographic' },
+  { value: 'flowchart', labelBn: 'ফ্লোচার্ট', blockType: 'flowchart' },
+  { value: 'comparison', labelBn: 'তুলনা চার্ট', blockType: 'comparison' },
+  { value: 'routine', labelBn: 'দৈনন্দিন রুটিন', blockType: 'routine' },
   { value: 'scene', labelBn: 'দৃশ্যচিত্র (মানুষবিহীন)', blockType: 'image' },
 ];
 
@@ -62,8 +74,11 @@ const BLOCK_TYPE_OPTIONS: Array<{
   { type: 'graph', labelBn: 'তুলনামূলক গ্রাফ', spoken: false },
   { type: 'map', labelBn: 'মানচিত্র / যাত্রাপথ', spoken: false },
   { type: 'mindMap', labelBn: 'মাইন্ড ম্যাপ', spoken: false },
-  { type: 'timeline', labelBn: 'সময়রেখা', spoken: false },
+  { type: 'timeline', labelBn: 'সময়রেখা / চক্র', spoken: false },
   { type: 'infographic', labelBn: 'ইনফোগ্রাফিক', spoken: false },
+  { type: 'flowchart', labelBn: 'ফ্লোচার্ট', spoken: false },
+  { type: 'comparison', labelBn: 'তুলনা চার্ট', spoken: false },
+  { type: 'routine', labelBn: 'দৈনন্দিন রুটিন', spoken: false },
   { type: 'infoBox', labelBn: 'তথ্য বক্স', spoken: false },
   { type: 'cardList', labelBn: 'কার্ড তালিকা', spoken: false },
   { type: 'quoteBox', labelBn: 'আয়াত / হাদিস বক্স', spoken: false },
@@ -265,6 +280,7 @@ export function createDefaultPageBlock(
         id,
         type: 'timeline',
         title: 'ঘটনার সময়রেখা',
+        description: 'গুরুত্বপূর্ণ ঐতিহাসিক ধারাবাহিকতা',
         tone: 'emerald',
         events: [
           {
@@ -276,6 +292,86 @@ export function createDefaultPageBlock(
             timeLabel: '২য় হিজরি',
             title: 'দ্বিতীয় গুরুত্বপূর্ণ ঘটনা',
             description: 'সংক্ষিপ্ত বিবরণ এখানে লিখুন।',
+          },
+        ],
+      };
+    case 'flowchart':
+      return {
+        id,
+        type: 'flowchart',
+        title: 'ধারাবাহিক প্রক্রিয়া (ফ্লোচার্ট)',
+        description: 'ধাপে ধাপে ঘটনার অগ্রগতি',
+        tone: 'sky',
+        steps: [
+          {
+            id: `${id}-fl1`,
+            stepLabel: '১',
+            title: 'প্রথম ধাপ',
+            detail: 'সূচনা ও প্রেক্ষাপট',
+          },
+          {
+            id: `${id}-fl2`,
+            stepLabel: '২',
+            title: 'দ্বিতীয় ধাপ',
+            detail: 'মূল পদক্ষেপ ও সিদ্ধান্ত',
+          },
+          {
+            id: `${id}-fl3`,
+            stepLabel: '৩',
+            title: 'তৃতীয় ধাপ',
+            detail: 'চূড়ান্ত ফলাফল ও শিক্ষা',
+          },
+        ],
+      };
+    case 'comparison':
+      return {
+        id,
+        type: 'comparison',
+        title: 'তুলনামূলক বিশ্লেষণ',
+        description: 'দুটি অধ্যায়ের প্রধান পার্থক্য',
+        leftTitle: 'মক্কী অধ্যায়',
+        rightTitle: 'মাদানী অধ্যায়',
+        tone: 'emerald',
+        rows: [
+          {
+            id: `${id}-cmp1`,
+            aspect: 'সময়কাল',
+            leftValue: '১৩ বছর',
+            rightValue: '১০ বছর',
+          },
+          {
+            id: `${id}-cmp2`,
+            aspect: 'মূল লক্ষ্য',
+            leftValue: 'তাওহীদ ও ঈমানের ভিত্তি',
+            rightValue: 'ইসলামি সমাজ ও রাষ্ট্র গঠন',
+          },
+        ],
+      };
+    case 'routine':
+      return {
+        id,
+        type: 'routine',
+        title: 'দৈনন্দিন আমল ও সময়সূচি',
+        description: 'সুন্নাহ অনুযায়ী দিনের ভারসাম্যপূর্ণ রুটিন',
+        tone: 'amber',
+        items: [
+          {
+            id: `${id}-rt1`,
+            timeLabel: 'ফজর',
+            activity: 'নামাজ ও কুরআন তিলাওয়াত',
+            note: 'সকালের জিকির ও দিনের শুরু',
+          },
+          {
+            id: `${id}-rt2`,
+            timeLabel: 'যোহর - আসর',
+            activity: 'জ্ঞানার্জন ও জনসেবা',
+            note: 'কর্ম ও ইবাদতের ভারসাম্য',
+          },
+          {
+            id: `${id}-rt3`,
+            timeLabel: 'মাগরিব - এশা',
+            activity: 'পরিবারের সাথে সময় ও বিশ্রাম',
+            note: 'রাতের প্রথম ভাগে ঘুম ও তাহাজ্জুদের প্রস্তুতি',
           },
         ],
       };
@@ -337,9 +433,11 @@ interface AdminPageBlocksEditorProps {
   page: BookPage;
   pageIdx: number;
   blocks: PageBlock[];
+  designStyle?: PageDesignStyle;
   visualType?: PageVisualType;
   uploadingBlockId: string | null;
   onChangeBlocks: (pageIdx: number, nextBlocks: PageBlock[]) => void;
+  onChangeDesignStyle?: (pageIdx: number, nextStyle: PageDesignStyle) => void;
   onChangeVisualType?: (pageIdx: number, nextVisual: PageVisualType) => void;
   onUploadBlockImage: (
     pageIdx: number,
@@ -353,9 +451,11 @@ export const AdminPageBlocksEditor: React.FC<AdminPageBlocksEditorProps> = ({
   page,
   pageIdx,
   blocks,
+  designStyle,
   visualType,
   uploadingBlockId,
   onChangeBlocks,
+  onChangeDesignStyle,
   onChangeVisualType,
   onUploadBlockImage,
   onOpenMobilePreview,
@@ -373,6 +473,10 @@ export const AdminPageBlocksEditor: React.FC<AdminPageBlocksEditorProps> = ({
   const [rawBlockJson, setRawBlockJson] = useState('');
   const [jsonError, setJsonError] = useState<string | null>(null);
 
+  const resolvedDesignStyle: PageDesignStyle =
+    normalizePageDesignStyle(designStyle ?? page.designStyle) ??
+    DEFAULT_PAGE_DESIGN_STYLE;
+
   const resolvedVisualType: PageVisualType =
     visualType ??
     page.visualType ??
@@ -388,7 +492,13 @@ export const AdminPageBlocksEditor: React.FC<AdminPageBlocksEditorProps> = ({
               ? 'timeline'
               : blocks.find((b) => b.type === 'infographic')
                 ? 'infographic'
-                : 'scene');
+                : blocks.find((b) => b.type === 'flowchart')
+                  ? 'flowchart'
+                  : blocks.find((b) => b.type === 'comparison')
+                    ? 'comparison'
+                    : blocks.find((b) => b.type === 'routine')
+                      ? 'routine'
+                      : 'scene');
 
   const toggleExpanded = (blockId: string) => {
     setExpandedBlockIds((prev) => ({
@@ -445,6 +555,7 @@ export const AdminPageBlocksEditor: React.FC<AdminPageBlocksEditorProps> = ({
       JSON.stringify(
         {
           pageType: 'structured',
+          designStyle: resolvedDesignStyle,
           visualType: resolvedVisualType,
           blocks,
         },
@@ -465,11 +576,13 @@ export const AdminPageBlocksEditor: React.FC<AdminPageBlocksEditorProps> = ({
       const parsed = JSON.parse(rawBlockJson) as unknown;
       let rawArray: unknown = null;
       let parsedVisual: PageVisualType | undefined;
+      let parsedDesignStyle: PageDesignStyle | undefined;
       if (Array.isArray(parsed)) {
         rawArray = parsed;
       } else if (parsed && typeof parsed === 'object') {
         const rec = parsed as Record<string, unknown>;
         parsedVisual = normalizePageVisualType(rec.visualType);
+        parsedDesignStyle = normalizePageDesignStyle(rec.designStyle);
         if (Array.isArray(rec.blocks)) {
           rawArray = rec.blocks;
         } else if (
@@ -481,6 +594,8 @@ export const AdminPageBlocksEditor: React.FC<AdminPageBlocksEditorProps> = ({
           rawArray = firstPg.blocks;
           parsedVisual =
             normalizePageVisualType(firstPg.visualType) ?? parsedVisual;
+          parsedDesignStyle =
+            normalizePageDesignStyle(firstPg.designStyle) ?? parsedDesignStyle;
         }
       }
       const normalized = normalizePageBlocks(rawArray, `p${page.pageNumber}`);
@@ -488,6 +603,9 @@ export const AdminPageBlocksEditor: React.FC<AdminPageBlocksEditorProps> = ({
         throw new Error(
           'বৈধ `blocks` অ্যারে পাওয়া যায়নি। কমপক্ষে একটি সঠিক ব্লক দিন।'
         );
+      }
+      if (parsedDesignStyle) {
+        onChangeDesignStyle?.(pageIdx, parsedDesignStyle);
       }
       if (parsedVisual) {
         onChangeVisualType?.(pageIdx, parsedVisual);
@@ -538,10 +656,61 @@ export const AdminPageBlocksEditor: React.FC<AdminPageBlocksEditorProps> = ({
         </div>
       </div>
 
+      {/* 4-Design-Style Per-Page Selector (Exactly 1 Style Active Per Page) */}
+      <div className="rounded-[4px] border border-[#E5B869]/30 bg-[#19110B] p-2 space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+          <span className="font-semibold text-[#F5CC7B]">
+            পৃষ্ঠার ডিজাইন স্টাইল (প্রতি পৃষ্ঠায় ১টি স্টাইল):
+          </span>
+          <span className="text-[10px] text-[#CBB799]">
+            JSON-এ <code className="text-[#E5B869]">"designStyle"</code> দিয়েও সেট করা যাবে
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          {PAGE_DESIGN_STYLE_OPTIONS.map((opt) => {
+            const active = resolvedDesignStyle === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => onChangeDesignStyle?.(pageIdx, opt.value)}
+                className={`flex items-start gap-2 rounded-[4px] border px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
+                  active
+                    ? 'border-[#E5B869] bg-[#281A10] text-[#FFF8EA]'
+                    : 'border-[#E5B869]/18 bg-[#120B07] text-[#DFCCB1] hover:border-[#E5B869]/45'
+                }`}
+              >
+                <span className="mt-0.5 flex shrink-0 items-center gap-0.5">
+                  <span
+                    className="h-3.5 w-3.5 rounded-[2px] border border-white/25"
+                    style={{ backgroundColor: opt.primarySwatch }}
+                  />
+                  <span
+                    className="h-3.5 w-2 rounded-[2px] border border-white/20"
+                    style={{ backgroundColor: opt.accentSwatch }}
+                  />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[11px] font-bold leading-snug">
+                    {opt.labelBn}{' '}
+                    <span className="font-mono text-[9.5px] font-normal text-[#CBB799]">
+                      ({opt.value})
+                    </span>
+                  </span>
+                  <span className="block text-[9.5px] leading-snug text-[#BFA98C]">
+                    {opt.subtitleBn}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Visual Block Selector (Scene Image on Left Book Page; Charts/Graphs Inline with Prose) */}
-      <div className="rounded-[4px] border border-purple-400/25 bg-[#1B1218] p-2 space-y-1.5">
+      <div className="rounded-[4px] border border-emerald-400/20 bg-[#141714] p-2 space-y-1.5">
         <div className="flex items-center justify-between gap-2 text-[10.5px]">
-          <span className="font-semibold text-purple-200">
+          <span className="font-semibold text-emerald-200">
             পৃষ্ঠার ভিজ্যুয়াল ব্লক (বাম পাতায় দৃশ্যচিত্র · চার্ট/গ্রাফ মূল লেখার সাথে):
           </span>
           <span className="text-[10px] text-[#CBB799]">
@@ -558,8 +727,8 @@ export const AdminPageBlocksEditor: React.FC<AdminPageBlocksEditorProps> = ({
                 onClick={() => handleSelectVisualType(opt.value)}
                 className={`inline-flex h-6.5 items-center rounded-[3px] border px-2 text-[10.5px] font-medium transition-colors cursor-pointer ${
                   active
-                    ? 'border-[#F3921F] bg-[#6D328A] text-white'
-                    : 'border-purple-300/20 bg-[#120B10] text-[#DFCCB1] hover:border-purple-300/50'
+                    ? 'border-[#C99B3B] bg-[#0F4C3A] text-white'
+                    : 'border-emerald-300/20 bg-[#120B07] text-[#DFCCB1] hover:border-emerald-300/50'
                 }`}
               >
                 {opt.labelBn}
@@ -573,7 +742,9 @@ export const AdminPageBlocksEditor: React.FC<AdminPageBlocksEditorProps> = ({
       {jsonOpen && (
         <div className="rounded-[4px] border border-[#E5B869]/35 bg-[#19100A] p-2.5 space-y-2">
           <div className="flex items-center justify-between text-[11px] text-[#F5CC7B]">
-            <span>এই পৃষ্ঠার `visualType` ও `blocks` JSON পেস্ট বা সম্পাদনা করুন:</span>
+            <span>
+              এই পৃষ্ঠার `designStyle`, `visualType` ও `blocks` JSON পেস্ট বা সম্পাদনা করুন:
+            </span>
             <button
               type="button"
               onClick={() => setJsonOpen(false)}
@@ -586,7 +757,7 @@ export const AdminPageBlocksEditor: React.FC<AdminPageBlocksEditorProps> = ({
             rows={7}
             value={rawBlockJson}
             onChange={(e) => setRawBlockJson(e.target.value)}
-            placeholder='{ "pageType": "structured", "visualType": "chart", "blocks": [ { "type": "heading", "title": "..." }, { "type": "paragraph", "text": "..." } ] }'
+            placeholder='{ "pageType": "structured", "designStyle": "emerald-gold", "visualType": "chart", "blocks": [ { "type": "heading", "title": "..." }, { "type": "paragraph", "text": "..." } ] }'
             className="w-full rounded-[3px] border border-[#E5B869]/25 bg-[#0F0905] p-2 font-mono text-[11px] leading-relaxed text-[#FAF0DE] focus:border-[#E5B869] focus:outline-none"
           />
           {jsonError && (
@@ -635,6 +806,9 @@ export const AdminPageBlocksEditor: React.FC<AdminPageBlocksEditorProps> = ({
             else if (block.type === 'infographic') summaryPreview = `${block.title || 'ইনফোগ্রাফিক'} (${toBengaliDigits(block.items.length)} কার্ড)`;
             else if (block.type === 'mindMap') summaryPreview = `${block.centerLabel} (${toBengaliDigits(block.branches.length)} শাখা)`;
             else if (block.type === 'timeline') summaryPreview = `${block.title || 'সময়রেখা'} (${toBengaliDigits(block.events.length)} ঘটনা)`;
+            else if (block.type === 'flowchart') summaryPreview = `${block.title || 'ফ্লোচার্ট'} (${toBengaliDigits(block.steps.length)} ধাপ)`;
+            else if (block.type === 'comparison') summaryPreview = `${block.title || 'তুলনা চার্ট'} (${block.leftTitle} বনাম ${block.rightTitle})`;
+            else if (block.type === 'routine') summaryPreview = `${block.title || 'দৈনন্দিন রুটিন'} (${toBengaliDigits(block.items.length)} সময়)`;
             else if (block.type === 'cardList') summaryPreview = `${block.title || 'কার্ড তালিকা'} (${toBengaliDigits(block.cards.length)} কার্ড)`;
             else if (block.type === 'quoteBox') summaryPreview = block.text;
             else if (block.type === 'sourceLine') summaryPreview = block.text;
@@ -2140,6 +2314,445 @@ export const AdminPageBlocksEditor: React.FC<AdminPageBlocksEditorProps> = ({
                         />
                       </div>
                     )}
+
+                    {block.type === 'flowchart' && (
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          <input
+                            type="text"
+                            value={block.title ?? ''}
+                            onChange={(e) =>
+                              handleUpdateBlock(bIdx, (prev) =>
+                                prev.type === 'flowchart'
+                                  ? { ...prev, title: e.target.value }
+                                  : prev
+                              )
+                            }
+                            placeholder="ফ্লোচার্টের শিরোনাম"
+                            className="h-8 rounded-[3px] border border-[#E5B869]/25 bg-[#120B07] px-2 text-[11px] text-[#FAF0DE]"
+                          />
+                          <input
+                            type="text"
+                            value={block.description ?? ''}
+                            onChange={(e) =>
+                              handleUpdateBlock(bIdx, (prev) =>
+                                prev.type === 'flowchart'
+                                  ? { ...prev, description: e.target.value }
+                                  : prev
+                              )
+                            }
+                            placeholder="সংক্ষিপ্ত ব্যাখ্যা (ঐচ্ছিক)"
+                            className="h-8 rounded-[3px] border border-[#E5B869]/20 bg-[#120B07] px-2 text-[11px] text-[#DFCCB1]"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          {block.steps.map((st, sIdx) => (
+                            <div
+                              key={st.id || sIdx}
+                              className="grid grid-cols-1 sm:grid-cols-[58px_1fr_1fr_auto] gap-1.5 items-center"
+                            >
+                              <input
+                                type="text"
+                                value={st.stepLabel ?? ''}
+                                onChange={(e) =>
+                                  handleUpdateBlock(bIdx, (prev) => {
+                                    if (prev.type !== 'flowchart') return prev;
+                                    const next: FlowchartBlockStep[] = prev.steps.map(
+                                      (item, i) =>
+                                        i === sIdx
+                                          ? { ...item, stepLabel: e.target.value }
+                                          : item
+                                    );
+                                    return { ...prev, steps: next };
+                                  })
+                                }
+                                placeholder="ধাপ"
+                                className="h-7 rounded-[3px] border border-[#E5B869]/20 bg-[#120B07] px-2 text-[11px] text-[#FAF0DE]"
+                              />
+                              <input
+                                type="text"
+                                value={st.title}
+                                onChange={(e) =>
+                                  handleUpdateBlock(bIdx, (prev) => {
+                                    if (prev.type !== 'flowchart') return prev;
+                                    const next: FlowchartBlockStep[] = prev.steps.map(
+                                      (item, i) =>
+                                        i === sIdx
+                                          ? { ...item, title: e.target.value }
+                                          : item
+                                    );
+                                    return { ...prev, steps: next };
+                                  })
+                                }
+                                placeholder="ধাপের শিরোনাম"
+                                className="h-7 rounded-[3px] border border-[#E5B869]/20 bg-[#120B07] px-2 text-[11px] text-[#FAF0DE]"
+                              />
+                              <input
+                                type="text"
+                                value={st.detail ?? ''}
+                                onChange={(e) =>
+                                  handleUpdateBlock(bIdx, (prev) => {
+                                    if (prev.type !== 'flowchart') return prev;
+                                    const next: FlowchartBlockStep[] = prev.steps.map(
+                                      (item, i) =>
+                                        i === sIdx
+                                          ? { ...item, detail: e.target.value }
+                                          : item
+                                    );
+                                    return { ...prev, steps: next };
+                                  })
+                                }
+                                placeholder="বিবরণ"
+                                className="h-7 rounded-[3px] border border-[#E5B869]/20 bg-[#120B07] px-2 text-[11px] text-[#DFCCB1]"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateBlock(bIdx, (prev) =>
+                                    prev.type === 'flowchart'
+                                      ? {
+                                          ...prev,
+                                          steps: prev.steps.filter((_, i) => i !== sIdx),
+                                        }
+                                      : prev
+                                  )
+                                }
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-[3px] border border-red-400/25 text-red-300 cursor-pointer"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </div>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateBlock(bIdx, (prev) =>
+                                prev.type === 'flowchart'
+                                  ? {
+                                      ...prev,
+                                      steps: [
+                                        ...prev.steps,
+                                        {
+                                          id: `${block.id}-fl${prev.steps.length + 1}`,
+                                          stepLabel: toBengaliDigits(
+                                            prev.steps.length + 1
+                                          ),
+                                          title: 'নতুন ধাপ',
+                                          detail: '',
+                                        },
+                                      ],
+                                    }
+                                  : prev
+                              )
+                            }
+                            className="inline-flex h-6.5 items-center gap-1 rounded-[3px] border border-[#E5B869]/30 px-2 text-[10.5px] text-[#E5B869] cursor-pointer"
+                          >
+                            <Plus className="h-3 w-3" />
+                            <span>ধাপ যোগ করুন</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {block.type === 'comparison' && (
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          <input
+                            type="text"
+                            value={block.title ?? ''}
+                            onChange={(e) =>
+                              handleUpdateBlock(bIdx, (prev) =>
+                                prev.type === 'comparison'
+                                  ? { ...prev, title: e.target.value }
+                                  : prev
+                              )
+                            }
+                            placeholder="তুলনা চার্টের শিরোনাম"
+                            className="h-8 rounded-[3px] border border-[#E5B869]/25 bg-[#120B07] px-2 text-[11px] text-[#FAF0DE]"
+                          />
+                          <input
+                            type="text"
+                            value={block.description ?? ''}
+                            onChange={(e) =>
+                              handleUpdateBlock(bIdx, (prev) =>
+                                prev.type === 'comparison'
+                                  ? { ...prev, description: e.target.value }
+                                  : prev
+                              )
+                            }
+                            placeholder="সংক্ষিপ্ত ব্যাখ্যা (ঐচ্ছিক)"
+                            className="h-8 rounded-[3px] border border-[#E5B869]/20 bg-[#120B07] px-2 text-[11px] text-[#DFCCB1]"
+                          />
+                          <input
+                            type="text"
+                            value={block.leftTitle}
+                            onChange={(e) =>
+                              handleUpdateBlock(bIdx, (prev) =>
+                                prev.type === 'comparison'
+                                  ? { ...prev, leftTitle: e.target.value }
+                                  : prev
+                              )
+                            }
+                            placeholder="বাম কলামের শিরোনাম"
+                            className="h-7 rounded-[3px] border border-[#E5B869]/25 bg-[#120B07] px-2 text-[11px] text-[#FAF0DE]"
+                          />
+                          <input
+                            type="text"
+                            value={block.rightTitle}
+                            onChange={(e) =>
+                              handleUpdateBlock(bIdx, (prev) =>
+                                prev.type === 'comparison'
+                                  ? { ...prev, rightTitle: e.target.value }
+                                  : prev
+                              )
+                            }
+                            placeholder="ডান কলামের শিরোনাম"
+                            className="h-7 rounded-[3px] border border-[#E5B869]/25 bg-[#120B07] px-2 text-[11px] text-[#FAF0DE]"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          {block.rows.map((row, rIdx) => (
+                            <div
+                              key={row.id || rIdx}
+                              className="grid grid-cols-1 sm:grid-cols-[110px_1fr_1fr_auto] gap-1.5 items-center"
+                            >
+                              <input
+                                type="text"
+                                value={row.aspect}
+                                onChange={(e) =>
+                                  handleUpdateBlock(bIdx, (prev) => {
+                                    if (prev.type !== 'comparison') return prev;
+                                    const next: ComparisonBlockRow[] = prev.rows.map(
+                                      (item, i) =>
+                                        i === rIdx
+                                          ? { ...item, aspect: e.target.value }
+                                          : item
+                                    );
+                                    return { ...prev, rows: next };
+                                  })
+                                }
+                                placeholder="তুলনার বিষয়"
+                                className="h-7 rounded-[3px] border border-[#E5B869]/20 bg-[#120B07] px-2 text-[11px] text-[#E5B869]"
+                              />
+                              <input
+                                type="text"
+                                value={row.leftValue}
+                                onChange={(e) =>
+                                  handleUpdateBlock(bIdx, (prev) => {
+                                    if (prev.type !== 'comparison') return prev;
+                                    const next: ComparisonBlockRow[] = prev.rows.map(
+                                      (item, i) =>
+                                        i === rIdx
+                                          ? { ...item, leftValue: e.target.value }
+                                          : item
+                                    );
+                                    return { ...prev, rows: next };
+                                  })
+                                }
+                                placeholder="বাম দিকের তথ্য"
+                                className="h-7 rounded-[3px] border border-[#E5B869]/20 bg-[#120B07] px-2 text-[11px] text-[#FAF0DE]"
+                              />
+                              <input
+                                type="text"
+                                value={row.rightValue}
+                                onChange={(e) =>
+                                  handleUpdateBlock(bIdx, (prev) => {
+                                    if (prev.type !== 'comparison') return prev;
+                                    const next: ComparisonBlockRow[] = prev.rows.map(
+                                      (item, i) =>
+                                        i === rIdx
+                                          ? { ...item, rightValue: e.target.value }
+                                          : item
+                                    );
+                                    return { ...prev, rows: next };
+                                  })
+                                }
+                                placeholder="ডান দিকের তথ্য"
+                                className="h-7 rounded-[3px] border border-[#E5B869]/20 bg-[#120B07] px-2 text-[11px] text-[#FAF0DE]"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateBlock(bIdx, (prev) =>
+                                    prev.type === 'comparison'
+                                      ? {
+                                          ...prev,
+                                          rows: prev.rows.filter((_, i) => i !== rIdx),
+                                        }
+                                      : prev
+                                  )
+                                }
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-[3px] border border-red-400/25 text-red-300 cursor-pointer"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </div>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateBlock(bIdx, (prev) =>
+                                prev.type === 'comparison'
+                                  ? {
+                                      ...prev,
+                                      rows: [
+                                        ...prev.rows,
+                                        {
+                                          id: `${block.id}-cmp${prev.rows.length + 1}`,
+                                          aspect: 'নতুন বিষয়',
+                                          leftValue: '',
+                                          rightValue: '',
+                                        },
+                                      ],
+                                    }
+                                  : prev
+                              )
+                            }
+                            className="inline-flex h-6.5 items-center gap-1 rounded-[3px] border border-[#E5B869]/30 px-2 text-[10.5px] text-[#E5B869] cursor-pointer"
+                          >
+                            <Plus className="h-3 w-3" />
+                            <span>সারি যোগ করুন</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {block.type === 'routine' && (
+                      <div className="space-y-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          <input
+                            type="text"
+                            value={block.title ?? ''}
+                            onChange={(e) =>
+                              handleUpdateBlock(bIdx, (prev) =>
+                                prev.type === 'routine'
+                                  ? { ...prev, title: e.target.value }
+                                  : prev
+                              )
+                            }
+                            placeholder="দৈনন্দিন রুটিনের শিরোনাম"
+                            className="h-8 rounded-[3px] border border-[#E5B869]/25 bg-[#120B07] px-2 text-[11px] text-[#FAF0DE]"
+                          />
+                          <input
+                            type="text"
+                            value={block.description ?? ''}
+                            onChange={(e) =>
+                              handleUpdateBlock(bIdx, (prev) =>
+                                prev.type === 'routine'
+                                  ? { ...prev, description: e.target.value }
+                                  : prev
+                              )
+                            }
+                            placeholder="সংক্ষিপ্ত ব্যাখ্যা (ঐচ্ছিক)"
+                            className="h-8 rounded-[3px] border border-[#E5B869]/20 bg-[#120B07] px-2 text-[11px] text-[#DFCCB1]"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          {block.items.map((item, rIdx) => (
+                            <div
+                              key={item.id || rIdx}
+                              className="grid grid-cols-1 sm:grid-cols-[100px_1fr_1fr_auto] gap-1.5 items-center"
+                            >
+                              <input
+                                type="text"
+                                value={item.timeLabel}
+                                onChange={(e) =>
+                                  handleUpdateBlock(bIdx, (prev) => {
+                                    if (prev.type !== 'routine') return prev;
+                                    const next: RoutineBlockItem[] = prev.items.map(
+                                      (it, i) =>
+                                        i === rIdx
+                                          ? { ...it, timeLabel: e.target.value }
+                                          : it
+                                    );
+                                    return { ...prev, items: next };
+                                  })
+                                }
+                                placeholder="সময় (যেমন: ফজর)"
+                                className="h-7 rounded-[3px] border border-[#E5B869]/20 bg-[#120B07] px-2 text-[11px] text-[#E5B869]"
+                              />
+                              <input
+                                type="text"
+                                value={item.activity}
+                                onChange={(e) =>
+                                  handleUpdateBlock(bIdx, (prev) => {
+                                    if (prev.type !== 'routine') return prev;
+                                    const next: RoutineBlockItem[] = prev.items.map(
+                                      (it, i) =>
+                                        i === rIdx
+                                          ? { ...it, activity: e.target.value }
+                                          : it
+                                    );
+                                    return { ...prev, items: next };
+                                  })
+                                }
+                                placeholder="আমল / কাজ"
+                                className="h-7 rounded-[3px] border border-[#E5B869]/20 bg-[#120B07] px-2 text-[11px] text-[#FAF0DE]"
+                              />
+                              <input
+                                type="text"
+                                value={item.note ?? ''}
+                                onChange={(e) =>
+                                  handleUpdateBlock(bIdx, (prev) => {
+                                    if (prev.type !== 'routine') return prev;
+                                    const next: RoutineBlockItem[] = prev.items.map(
+                                      (it, i) =>
+                                        i === rIdx
+                                          ? { ...it, note: e.target.value }
+                                          : it
+                                    );
+                                    return { ...prev, items: next };
+                                  })
+                                }
+                                placeholder="সংক্ষিপ্ত নোট"
+                                className="h-7 rounded-[3px] border border-[#E5B869]/20 bg-[#120B07] px-2 text-[11px] text-[#DFCCB1]"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateBlock(bIdx, (prev) =>
+                                    prev.type === 'routine'
+                                      ? {
+                                          ...prev,
+                                          items: prev.items.filter((_, i) => i !== rIdx),
+                                        }
+                                      : prev
+                                  )
+                                }
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-[3px] border border-red-400/25 text-red-300 cursor-pointer"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </div>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateBlock(bIdx, (prev) =>
+                                prev.type === 'routine'
+                                  ? {
+                                      ...prev,
+                                      items: [
+                                        ...prev.items,
+                                        {
+                                          id: `${block.id}-rt${prev.items.length + 1}`,
+                                          timeLabel: 'সময়',
+                                          activity: 'নতুন আমল',
+                                          note: '',
+                                        },
+                                      ],
+                                    }
+                                  : prev
+                              )
+                            }
+                            className="inline-flex h-6.5 items-center gap-1 rounded-[3px] border border-[#E5B869]/30 px-2 text-[10.5px] text-[#E5B869] cursor-pointer"
+                          >
+                            <Plus className="h-3 w-3" />
+                            <span>সময় যোগ করুন</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -2232,6 +2845,7 @@ export const AdminStructuredMobilePreviewModal: React.FC<
             porboNumber={porboNumber}
             pageNumber={page.pageNumber}
             chapterMotif={page.chapterMotif}
+            designStyle={page.designStyle}
             visualType={page.visualType}
             fallbackSourceLine={page.sourceLine}
             fallbackSceneIllustration={page.illustration}

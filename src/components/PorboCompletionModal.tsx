@@ -124,6 +124,7 @@ export const PorboCompletionModal: React.FC<PorboCompletionModalProps> = ({
         categoryLabel: story.categories[0]
           ? getCategoryLabel(story.categories[0])
           : undefined,
+        sourceRefBn: story.sourceRefBn?.trim() || undefined,
       });
 
       if (outcome === 'shared') {

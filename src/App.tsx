@@ -523,6 +523,8 @@ export default function App() {
   nextPorboRef.current = nextPorbo;
   const viewRef = useRef(view);
   viewRef.current = view;
+  const pageIndexRef = useRef(pageIndex);
+  pageIndexRef.current = pageIndex;
 
   const sfxRef = useRef<SoundEffectsEngine | null>(null);
   const audioRef = useRef<AudioSyncController | null>(null);
@@ -681,20 +683,31 @@ export default function App() {
 
     const controller = new AudioSyncController({
       onPageCrossed: (newPageIndex) => {
-        if (settingsRef.current.autoFlip && viewRef.current === 'reader') {
-          setPageIndex(newPageIndex);
+        const snap = audioRef.current?.getSnapshot();
+        const curStory = activeStoryRef.current;
+        const curPorbo = activePorboRef.current;
+        if (
+          settingsRef.current.autoFlip &&
+          viewRef.current === 'reader' &&
+          snap?.isPlaying &&
+          curPorbo
+        ) {
+          const clamped = Math.max(
+            0,
+            Math.min(curPorbo.pages.length - 1, newPageIndex)
+          );
+          if (clamped === pageIndexRef.current) return;
+          pageIndexRef.current = clamped;
+          setPageIndex(clamped);
           if (settingsRef.current.flipSoundEnabled) {
             sfxRef.current?.playPageFlip();
           }
-          const snap = audioRef.current?.getSnapshot();
-          const curStory = activeStoryRef.current;
-          const curPorbo = activePorboRef.current;
-          if (curStory && curPorbo) {
+          if (curStory) {
             persistProgress(
               curStory.id,
               curPorbo.id,
-              newPageIndex,
-              snap?.currentTime ?? 0
+              clamped,
+              snap.currentTime ?? 0
             );
           }
         }
@@ -838,6 +851,7 @@ export default function App() {
       setGlossarySelection(null);
       setActiveStoryId(targetStory.id);
       setActivePorboId(targetPorbo.id);
+      pageIndexRef.current = clampedPage;
       setPageIndex(clampedPage);
       setView('reader');
 
@@ -1155,35 +1169,32 @@ export default function App() {
 
   const handleGoToPage = useCallback(
     (newPageIndex: number) => {
-      if (!activeStory || !activePorbo) return;
+      const curStory = activeStoryRef.current;
+      const curPorbo = activePorboRef.current;
+      if (!curStory || !curPorbo || curPorbo.pages.length === 0) return;
       sfxRef.current?.unlock();
       const clamped = Math.max(
         0,
-        Math.min(activePorbo.pages.length - 1, newPageIndex)
+        Math.min(curPorbo.pages.length - 1, Math.trunc(newPageIndex))
       );
-      if (clamped === pageIndex) return;
+      if (clamped === pageIndexRef.current) return;
 
+      pageIndexRef.current = clamped;
       setAutoAdvanceSeconds(null);
       setGlossarySelection(null);
       setPageIndex(clamped);
 
-      if (settings.flipSoundEnabled) {
+      if (settingsRef.current.flipSoundEnabled) {
         sfxRef.current?.playPageFlip();
       }
 
       audioRef.current?.seekToPage(clamped, true);
       const startTime =
-        activePorbo.pages[clamped]?.segments[0]?.startTime ?? 0;
+        curPorbo.pages[clamped]?.segments[0]?.startTime ?? 0;
       lastSavedAudioTsRef.current = startTime;
-      persistProgress(activeStory.id, activePorbo.id, clamped, startTime);
+      persistProgress(curStory.id, curPorbo.id, clamped, startTime);
     },
-    [
-      activeStory,
-      activePorbo,
-      pageIndex,
-      settings.flipSoundEnabled,
-      persistProgress,
-    ]
+    [persistProgress]
   );
 
   const handleTogglePlay = useCallback(() => {
@@ -1224,30 +1235,29 @@ export default function App() {
       setAutoAdvanceSeconds(null);
       audioRef.current?.seek(timeSec);
       const snap = audioRef.current?.getSnapshot();
-      if (snap && snap.activePageIndex !== pageIndex) {
+      if (snap && snap.activePageIndex !== pageIndexRef.current) {
+        pageIndexRef.current = snap.activePageIndex;
         setPageIndex(snap.activePageIndex);
       }
       persistProgress(
         activeStory.id,
         activePorbo.id,
-        snap?.activePageIndex ?? pageIndex,
+        snap?.activePageIndex ?? pageIndexRef.current,
         timeSec
       );
     },
-    [activeStory, activePorbo, pageIndex, persistProgress]
+    [activeStory, activePorbo, persistProgress]
   );
 
-  const handleSkipAudio = useCallback(
-    (deltaSec: number) => {
-      setAutoAdvanceSeconds(null);
-      audioRef.current?.skip(deltaSec);
-      const snap = audioRef.current?.getSnapshot();
-      if (snap && snap.activePageIndex !== pageIndex) {
-        setPageIndex(snap.activePageIndex);
-      }
-    },
-    [pageIndex]
-  );
+  const handleSkipAudio = useCallback((deltaSec: number) => {
+    setAutoAdvanceSeconds(null);
+    audioRef.current?.skip(deltaSec);
+    const snap = audioRef.current?.getSnapshot();
+    if (snap && snap.activePageIndex !== pageIndexRef.current) {
+      pageIndexRef.current = snap.activePageIndex;
+      setPageIndex(snap.activePageIndex);
+    }
+  }, []);
 
   const updateSettings = useCallback((patch: Partial<ReaderSettings>) => {
     if (patch.flipSoundEnabled) {

@@ -1,4 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ArrowRight,
   Bookmark,
@@ -57,11 +64,8 @@ interface OpenBookReaderProps {
   onSelectGlossary: (term: GlossaryTerm, rect: DOMRect) => void;
 }
 
-interface FlipAnimationState {
-  direction: 'next' | 'prev';
-  fromPage: BookPage;
-  toPage: BookPage;
-}
+const useIsomorphicLayoutEffect =
+  typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
 interface JourneyStop {
   location: string;
@@ -106,21 +110,6 @@ function getDesignedImageUrl(page: BookPage): string {
   return page.designedImageUrl || page.illustration.imageUrl || '';
 }
 
-function resolvePagePlateInfo(page: BookPage) {
-  if (isDesignedPage(page)) {
-    return {
-      imageUrl: getDesignedImageUrl(page),
-      sceneId: page.illustration.woodcutSvgScene,
-    };
-  }
-  const firstImg = isStructuredPage(page) ? getFirstImageBlock(page) : null;
-  return {
-    imageUrl: firstImg?.imageUrl || page.illustration.imageUrl,
-    sceneId:
-      firstImg?.woodcutSvgScene ?? page.illustration.woodcutSvgScene,
-  };
-}
-
 export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
   story,
   porbo,
@@ -145,10 +134,20 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
   onSelectGlossary,
 }) => {
   const totalPages = porbo.pages.length;
-  const currentPage = porbo.pages[pageIndex] ?? porbo.pages[0];
-  const isFirstPage = pageIndex === 0;
-  const isLastPage = pageIndex === totalPages - 1;
+  const safePageIndex = Math.max(
+    0,
+    Math.min(pageIndex, Math.max(0, totalPages - 1))
+  );
+  const currentPage = porbo.pages[safePageIndex] ?? porbo.pages[0];
+  const isFirstPage = safePageIndex <= 0;
+  const isLastPage = safePageIndex >= totalPages - 1;
   const atmosphereMood = resolveBookAtmosphereMood(activeMood);
+
+  // Synchronous refs prevent duplicate/stale pageIndex steps during rapid clicks or swipes
+  const pageIndexRef = useRef<number>(safePageIndex);
+  pageIndexRef.current = safePageIndex;
+  const totalPagesRef = useRef<number>(totalPages);
+  totalPagesRef.current = totalPages;
 
   // Build optional Story Journey stops ONLY if at least one page defines `sceneLocation`
   const journeyStops = useMemo<JourneyStop[]>(() => {
@@ -202,18 +201,17 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
     }
   }, [activeJourneyIndex, porbo.id]);
 
-  const [flipState, setFlipState] = useState<FlipAnimationState | null>(null);
-  const flipTimerRef = useRef<number | null>(null);
   const rightPageScrollRef = useRef<HTMLDivElement | null>(null);
   const mobileScrollRef = useRef<HTMLDivElement | null>(null);
-  const prevPageRef = useRef<{ porboId: string; pageIndex: number }>({
-    porboId: porbo.id,
-    pageIndex,
-  });
+  const lastResetPageKeyRef = useRef<string>(`${porbo.id}:${safePageIndex}`);
 
   // Gently keep active spoken sentence visible inside ONLY the active page's inner scroll area
   useEffect(() => {
-    if (!activeSegmentId) return;
+    if (!isPlaying || !activeSegmentId) return;
+    // Keep newly turned pages cleanly at scrollTop = 0 while on the opening sentence
+    const firstSegId = currentPage?.segments[0]?.id;
+    if (firstSegId && activeSegmentId === firstSegId) return;
+
     const scrollIntoScrollArea = (container: HTMLElement | null) => {
       if (!container || container.clientHeight === 0) return;
       const activeEl = container.querySelector<HTMLElement>(
@@ -248,7 +246,7 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
 
     scrollIntoScrollArea(rightPageScrollRef.current);
     scrollIntoScrollArea(mobileScrollRef.current);
-  }, [activeSegmentId, pageIndex]);
+  }, [isPlaying, activeSegmentId, currentPage]);
 
   const [activeCitation, setActiveCitation] = useState<SegmentCitation | null>(
     null
@@ -294,18 +292,41 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
     }
   }, [porbo, nextPorbo, pageIndex]);
 
-  // Reset inner scroll positions and collapsible footnote drawer when changing pages
-  useEffect(() => {
+  // Reset inner scroll positions synchronously before paint whenever porbo or page changes
+  useIsomorphicLayoutEffect(() => {
+    const pageKey = `${porbo.id}:${safePageIndex}`;
+    lastResetPageKeyRef.current = pageKey;
+
     if (rightPageScrollRef.current) {
       rightPageScrollRef.current.scrollTop = 0;
     }
     if (mobileScrollRef.current) {
       mobileScrollRef.current.scrollTop = 0;
     }
+    if (
+      typeof window !== 'undefined' &&
+      window.innerWidth < 768 &&
+      !isStructuredPage(currentPage) &&
+      window.scrollY > 80
+    ) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
     setPageDalilExpanded(false);
     setActiveCitation(null);
     setZoomedStructuredPage(null);
-  }, [porbo.id, pageIndex]);
+
+    if (typeof window === 'undefined') return;
+    const rafId = window.requestAnimationFrame(() => {
+      if (lastResetPageKeyRef.current !== pageKey) return;
+      if (rightPageScrollRef.current) {
+        rightPageScrollRef.current.scrollTop = 0;
+      }
+      if (mobileScrollRef.current) {
+        mobileScrollRef.current.scrollTop = 0;
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [porbo.id, safePageIndex]);
 
   // Live corner-drag / swipe preview state
   const dragOriginRef = useRef<{
@@ -319,51 +340,24 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
     deg: number;
   } | null>(null);
 
-  // Trigger 3D flip animation whenever pageIndex changes within the same Porbo
-  useEffect(() => {
-    const prev = prevPageRef.current;
-    if (prev.porboId === porbo.id && prev.pageIndex !== pageIndex) {
-      const fromPage = porbo.pages[prev.pageIndex];
-      const toPage = porbo.pages[pageIndex];
-      if (fromPage && toPage) {
-        const direction: 'next' | 'prev' =
-          pageIndex > prev.pageIndex ? 'next' : 'prev';
-        setFlipState({ direction, fromPage, toPage });
-
-        if (flipTimerRef.current !== null) {
-          window.clearTimeout(flipTimerRef.current);
-        }
-        flipTimerRef.current = window.setTimeout(() => {
-          setFlipState(null);
-          flipTimerRef.current = null;
-        }, 620);
-      }
-    } else if (prev.porboId !== porbo.id) {
-      setFlipState(null);
-    }
-
-    prevPageRef.current = { porboId: porbo.id, pageIndex };
-  }, [porbo, pageIndex]);
-
-  useEffect(() => {
-    return () => {
-      if (flipTimerRef.current !== null) {
-        window.clearTimeout(flipTimerRef.current);
-      }
-    };
-  }, []);
-
   const turnNext = useCallback(() => {
-    if (pageIndex < totalPages - 1) {
-      onGoToPage(pageIndex + 1, 'next');
+    const currentIdx = pageIndexRef.current;
+    const maxIdx = totalPagesRef.current - 1;
+    if (currentIdx < maxIdx) {
+      const nextIdx = currentIdx + 1;
+      pageIndexRef.current = nextIdx;
+      onGoToPage(nextIdx, 'next');
     }
-  }, [pageIndex, totalPages, onGoToPage]);
+  }, [onGoToPage]);
 
   const turnPrev = useCallback(() => {
-    if (pageIndex > 0) {
-      onGoToPage(pageIndex - 1, 'prev');
+    const currentIdx = pageIndexRef.current;
+    if (currentIdx > 0) {
+      const prevIdx = currentIdx - 1;
+      pageIndexRef.current = prevIdx;
+      onGoToPage(prevIdx, 'prev');
     }
-  }, [pageIndex, onGoToPage]);
+  }, [onGoToPage]);
 
   // Keyboard arrow navigation
   useEffect(() => {
@@ -436,9 +430,33 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
     }
   };
 
-  // Touch swipe on mobile single-page card
+  // Touch swipe on mobile single-page card (ignores buttons, links, inputs, and horizontally scrollable content)
   const mobileTouchRef = useRef<{ x: number; y: number } | null>(null);
   const handleMobileTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1) {
+      mobileTouchRef.current = null;
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    if (
+      target?.closest(
+        'button, a, input, textarea, select, [data-no-swipe="true"]'
+      )
+    ) {
+      mobileTouchRef.current = null;
+      return;
+    }
+    let el: HTMLElement | null = target;
+    while (el && el !== e.currentTarget) {
+      if (el.scrollWidth > el.clientWidth + 4) {
+        const style = window.getComputedStyle(el);
+        if (style.overflowX === 'auto' || style.overflowX === 'scroll') {
+          mobileTouchRef.current = null;
+          return;
+        }
+      }
+      el = el.parentElement;
+    }
     const touch = e.touches[0];
     if (touch) {
       mobileTouchRef.current = { x: touch.clientX, y: touch.clientY };
@@ -458,17 +476,15 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
   };
 
   // Visual thickness of left vs right paper stacks shifts naturally with progress
-  const leftStackWidth = Math.max(5, Math.min(13, 5 + pageIndex * 1.5));
+  const leftStackWidth = Math.max(5, Math.min(13, 5 + safePageIndex * 1.5));
   const rightStackWidth = Math.max(
     5,
-    Math.min(13, 5 + (totalPages - 1 - pageIndex) * 1.5)
+    Math.min(13, 5 + (totalPages - 1 - safePageIndex) * 1.5)
   );
 
-  // Determine which base pages sit underneath during an active 3D flip
-  const displayedLeftPage =
-    flipState?.direction === 'next' ? flipState.fromPage : currentPage;
-  const displayedRightPage =
-    flipState?.direction === 'prev' ? flipState.fromPage : currentPage;
+  // Always keep left visual and right text updated together in the exact same frame
+  const displayedLeftPage = currentPage;
+  const displayedRightPage = currentPage;
 
   const hasJourneyStrip = journeyStops.length > 0;
 
@@ -1423,7 +1439,7 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
               />
 
               {/* Live Corner-Drag 3D Preview Tilt */}
-              {dragTiltDeg && !flipState && (
+              {dragTiltDeg && (
                 <div
                   aria-hidden="true"
                   className={`pointer-events-none absolute inset-y-0 z-30 w-1/2 paper-texture border border-[var(--desk-border)] shadow-2xl ${
@@ -1440,108 +1456,6 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                         : `rotateY(${dragTiltDeg.deg}deg)`,
                   }}
                 />
-              )}
-
-              {/* Animated 3D Turning Page Leaf */}
-              {flipState && (
-                <div
-                  aria-hidden="true"
-                  className={`book-leaf-3d pointer-events-none absolute inset-y-0 z-30 w-1/2 ${
-                    flipState.direction === 'next'
-                      ? 'right-0 animate-flip-next'
-                      : 'left-0 animate-flip-prev'
-                  }`}
-                >
-                  {/* Front Face of Turning Leaf */}
-                  <div className="book-leaf-face paper-texture absolute inset-0 border-x border-[var(--desk-border)] p-6 shadow-xl flex flex-col justify-between overflow-hidden">
-                    {flipState.direction === 'next' ? (
-                      <>
-                        <div className="text-[11px] text-[var(--ink-muted)] border-b border-[var(--desk-border)] pb-2">
-                          পর্ব {toBengaliDigits(porbo.number)} · {porbo.title}
-                        </div>
-                        <div className="font-literary text-sm leading-relaxed text-[var(--ink-secondary)] opacity-75 line-clamp-6">
-                          {flipState.fromPage.segments
-                            .map((s) => s.text)
-                            .join(' ')}
-                        </div>
-                        <div className="text-right text-xs text-[var(--ink-muted)]">
-                          পৃষ্ঠা {toBengaliDigits(flipState.fromPage.pageNumber)}
-                        </div>
-                      </>
-                    ) : (
-                      (() => {
-                        const fromPlate = resolvePagePlateInfo(flipState.fromPage);
-                        return (
-                          <div className="flex h-full items-center justify-center p-4">
-                            <div className="h-full max-h-[340px] w-full opacity-90">
-                              <WoodcutPlateArt
-                                imageUrl={fromPlate.imageUrl}
-                                sceneId={fromPlate.sceneId}
-                                alt=""
-                                fit="contain"
-                                showFrame={false}
-                                priority={true}
-                                className="h-full w-full"
-                              />
-                            </div>
-                          </div>
-                        );
-                      })()
-                    )}
-                    <div
-                      className={
-                        flipState.direction === 'next'
-                          ? 'gutter-shadow-right absolute inset-y-0 left-0 w-12'
-                          : 'gutter-shadow-left absolute inset-y-0 right-0 w-12'
-                      }
-                    />
-                  </div>
-
-                  {/* Back Face of Turning Leaf */}
-                  <div className="book-leaf-face book-leaf-back paper-texture absolute inset-0 border-x border-[var(--desk-border)] p-6 shadow-xl flex flex-col justify-between overflow-hidden">
-                    {flipState.direction === 'next' ? (
-                      (() => {
-                        const toPlate = resolvePagePlateInfo(flipState.toPage);
-                        return (
-                          <div className="flex h-full items-center justify-center p-4">
-                            <div className="h-full max-h-[340px] w-full opacity-90">
-                              <WoodcutPlateArt
-                                imageUrl={toPlate.imageUrl}
-                                sceneId={toPlate.sceneId}
-                                alt=""
-                                fit="contain"
-                                showFrame={false}
-                                priority={true}
-                                className="h-full w-full"
-                              />
-                            </div>
-                          </div>
-                        );
-                      })()
-                    ) : (
-                      <>
-                        <div className="text-[11px] text-[var(--ink-muted)] border-b border-[var(--desk-border)] pb-2">
-                          পর্ব {toBengaliDigits(porbo.number)} · {porbo.title}
-                        </div>
-                        <div className="font-literary text-sm leading-relaxed text-[var(--ink-secondary)] opacity-75 line-clamp-6">
-                          {flipState.toPage.segments
-                            .map((s) => s.text)
-                            .join(' ')}
-                        </div>
-                        <div className="text-right text-xs text-[var(--ink-muted)]">
-                          পৃষ্ঠা {toBengaliDigits(flipState.toPage.pageNumber)}
-                        </div>
-                      </>
-                    )}
-                    <div
-                      className={
-                        flipState.direction === 'next'
-                          ? 'gutter-shadow-left absolute inset-y-0 right-0 w-12'
-                          : 'gutter-shadow-right absolute inset-y-0 left-0 w-12'
-                      }
-                    />
-                  </div>
-                </div>
               )}
             </div>
           </div>
@@ -2047,49 +1961,42 @@ export const OpenBookReader: React.FC<OpenBookReaderProps> = ({
                 </button>
               </div>
             </div>
-
-            {/* Mobile 3D Flip Overlay */}
-            {flipState && (
-              <div
-                aria-hidden="true"
-                className={`pointer-events-none absolute inset-0 z-20 paper-texture border border-[var(--desk-border)] shadow-xl ${
-                  flipState.direction === 'next'
-                    ? 'animate-mobile-flip-next'
-                    : 'animate-mobile-flip-prev'
-                }`}
-              />
-            )}
           </div>
         </div>
       </div>
 
-      {/* Quiet Page Indicator Dots Below Book */}
-      <div
-        className="relative z-10 mt-2.5 flex items-center justify-center gap-1.5"
-        role="tablist"
+      {/* Clickable Bengali Page Number Bar Below Book */}
+      <nav
+        className="relative z-10 mt-2.5 flex max-w-full flex-wrap items-center justify-center gap-1.5 px-2"
         aria-label="পৃষ্ঠা নির্বাচন"
       >
         {porbo.pages.map((p, idx) => {
-          const active = idx === pageIndex;
+          const active = idx === safePageIndex;
           return (
             <button
               key={p.id}
               type="button"
-              role="tab"
-              aria-selected={active}
+              aria-current={active ? 'page' : undefined}
               aria-label={`পৃষ্ঠা ${toBengaliDigits(p.pageNumber)}`}
-              onClick={() =>
-                onGoToPage(idx, idx > pageIndex ? 'next' : 'prev')
-              }
-              className={`h-1.5 rounded-full transition-all cursor-pointer ${
+              data-page-number={p.pageNumber}
+              onClick={() => {
+                if (idx === pageIndexRef.current) return;
+                const dir: 'next' | 'prev' =
+                  idx > pageIndexRef.current ? 'next' : 'prev';
+                pageIndexRef.current = idx;
+                onGoToPage(idx, dir);
+              }}
+              className={`inline-flex h-7 min-w-7 items-center justify-center rounded-[4px] border px-2 text-xs font-medium tabular-nums transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--accent)] ${
                 active
-                  ? 'w-6 bg-[var(--accent)]'
-                  : 'w-1.5 bg-[var(--ink-muted)]/35 hover:bg-[var(--ink-muted)]/70'
+                  ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs'
+                  : 'border-[var(--desk-border)] bg-[var(--paper-bg)]/90 text-[var(--ink-secondary)] hover:border-[var(--accent)]/60 hover:text-[var(--accent)]'
               }`}
-            />
+            >
+              {toBengaliDigits(p.pageNumber)}
+            </button>
           );
         })}
-      </div>
+      </nav>
 
       {/* Subtle Authentic Reference Citation (when configured on book) */}
       {story.sourceRefBn && (

@@ -296,6 +296,9 @@ export class AudioSyncController {
   private activeSegmentProgress = 0;
   private activeMood: SegmentMood | 'question' = 'narration';
   private lastEmittedPageIndex = 0;
+  /** Target page explicitly chosen by manual navigation until audio settles on it */
+  private manualTargetPageIndex: number | null = null;
+  private manualSeekSettleUntilMs = 0;
 
   private neuralVoice: BengaliNeuralVoice = 'bn-BD-PradeepNeural';
   private dualVoiceDialogue = true;
@@ -642,12 +645,29 @@ export class AudioSyncController {
       this.exactTimings.length > 0
         ? this.exactTimings[this.exactTimings.length - 1].end
         : 0;
-    this.duration = Math.max(1, porbo.totalDurationSec, lastTimingEnd);
+    const lastSegmentEnd =
+      this.flatSegments.length > 0
+        ? this.flatSegments[this.flatSegments.length - 1].segment.endTime
+        : 0;
+    const safeTotalDurationSec = Number.isFinite(porbo.totalDurationSec)
+      ? porbo.totalDurationSec
+      : 0;
+    const safeLastSegmentEnd = Number.isFinite(lastSegmentEnd)
+      ? lastSegmentEnd
+      : 0;
+    this.duration = Math.max(
+      1,
+      safeTotalDurationSec,
+      lastTimingEnd,
+      safeLastSegmentEnd
+    );
     this.currentTime = Math.max(0, Math.min(this.duration, initialTime));
     this.isEnded = false;
     this.audioError = null;
     this.backendError = null;
     this.activeDriver = 'none';
+    this.manualTargetPageIndex = null;
+    this.manualSeekSettleUntilMs = 0;
 
     const resolved = this.resolveTime(this.currentTime);
     this.activeFlatIndex = resolved.flatIndex;
@@ -693,11 +713,28 @@ export class AudioSyncController {
                 }
               });
             });
+
+            // Keep currentTime aligned with the active page/segment after recalibration
+            const activeFlat = this.flatSegments[this.activeFlatIndex];
+            if (activeFlat) {
+              const segSpan = Math.max(
+                0,
+                activeFlat.segment.endTime - activeFlat.segment.startTime
+              );
+              const safeNudge = segSpan > 0.08 ? Math.min(0.03, segSpan * 0.25) : 0;
+              this.currentTime = Math.max(
+                0,
+                Math.min(
+                  audio.duration - 0.05,
+                  activeFlat.segment.startTime + safeNudge
+                )
+              );
+            }
           }
 
           if (
             this.currentTime > 0 &&
-            Math.abs(audio.currentTime - this.currentTime) > 0.15
+            Math.abs(audio.currentTime - this.currentTime) > 0.05
           ) {
             audio.currentTime = Math.max(
               0,
@@ -706,20 +743,33 @@ export class AudioSyncController {
           }
 
           const updated = this.resolveTime(this.currentTime);
-          this.activeFlatIndex = updated.flatIndex;
-          this.activeSegmentProgress = updated.progress;
+          if (
+            this.manualTargetPageIndex === null ||
+            updated.pageIndex === this.manualTargetPageIndex
+          ) {
+            this.activeFlatIndex = updated.flatIndex;
+            this.activeSegmentProgress = updated.progress;
+          }
           this.emit();
         }
       });
       audio.addEventListener('seeked', () => {
         if (this.porboAudioEl !== audio) return;
-        this.currentTime = audio.currentTime;
-        const updated = this.resolveTime(this.currentTime);
-        this.activeFlatIndex = updated.flatIndex;
-        this.activeSegmentProgress = updated.progress;
-        if (updated.pageIndex !== this.lastEmittedPageIndex) {
-          this.lastEmittedPageIndex = updated.pageIndex;
-          this.callbacks.onPageCrossed?.(updated.pageIndex);
+        const seekedTime = audio.currentTime;
+        const updated = this.resolveTime(seekedTime);
+        // Never emit onPageCrossed from 'seeked': MP3 frame rounding (~26ms) can land
+        // slightly before a page boundary and snap manual navigation back to the old page.
+        if (this.manualTargetPageIndex !== null) {
+          if (updated.pageIndex === this.manualTargetPageIndex) {
+            this.currentTime = seekedTime;
+            this.activeFlatIndex = updated.flatIndex;
+            this.activeSegmentProgress = updated.progress;
+            this.manualTargetPageIndex = null;
+          }
+        } else {
+          this.currentTime = seekedTime;
+          this.activeFlatIndex = updated.flatIndex;
+          this.activeSegmentProgress = updated.progress;
         }
         this.emit();
       });
@@ -907,7 +957,7 @@ export class AudioSyncController {
         0,
         Math.min(audio.duration - 0.05, this.currentTime)
       );
-      if (Math.abs(audio.currentTime - target) > 0.12) {
+      if (Math.abs(audio.currentTime - target) > 0.02) {
         audio.currentTime = target;
       }
     }
@@ -961,7 +1011,7 @@ export class AudioSyncController {
     }
   }
 
-  public play(): void {
+  public play(options?: { fromExplicitSeek?: boolean }): void {
     if (!this.porbo || this.flatSegments.length === 0) return;
     if (this.isProtectedLocked) {
       this.isPlaying = false;
@@ -972,11 +1022,15 @@ export class AudioSyncController {
 
     this.unlockPageAudioElement();
 
-    if (this.isEnded || this.currentTime >= this.duration - 0.15) {
+    if (
+      !options?.fromExplicitSeek &&
+      (this.isEnded || this.currentTime >= this.duration - 0.15)
+    ) {
       this.currentTime = 0;
       this.activeFlatIndex = 0;
       this.activeSegmentProgress = 0;
       this.isEnded = false;
+      this.manualTargetPageIndex = null;
       if (this.porboAudioEl && this.porboAudioEl.readyState >= 1) {
         this.porboAudioEl.currentTime = 0;
       }
@@ -1067,6 +1121,8 @@ export class AudioSyncController {
     const clamped = Math.max(0, Math.min(this.duration, timeSec));
     this.currentTime = clamped;
     this.isEnded = clamped >= this.duration - 0.05;
+    this.manualTargetPageIndex = null;
+    this.manualSeekSettleUntilMs = 0;
 
     const resolved = this.resolveTime(clamped);
     this.activeFlatIndex = resolved.flatIndex;
@@ -1083,7 +1139,7 @@ export class AudioSyncController {
     const shouldPlay =
       autoPlay === true || (autoPlay === undefined && this.isPlaying);
     if (shouldPlay) {
-      this.play();
+      this.play({ fromExplicitSeek: true });
       return;
     }
 
@@ -1100,21 +1156,32 @@ export class AudioSyncController {
       (item) => item.segment.id === segmentId
     );
     if (!match) return;
+    const segSpan = Math.max(
+      0,
+      match.segment.endTime - match.segment.startTime
+    );
+    const safeOffset = segSpan > 0.08 ? Math.min(0.03, segSpan * 0.25) : 0;
+    const targetTime = Math.max(
+      0,
+      Math.min(Math.max(0, this.duration - 0.05), match.segment.startTime + safeOffset)
+    );
     this.activeFlatIndex = match.index;
     this.activeSegmentProgress = 0;
-    this.currentTime = match.segment.startTime;
+    this.currentTime = targetTime;
     this.isEnded = false;
+    this.manualTargetPageIndex = match.pageIndex;
+    this.manualSeekSettleUntilMs = Date.now() + 900;
     if (match.pageIndex !== this.lastEmittedPageIndex) {
       this.lastEmittedPageIndex = match.pageIndex;
       this.callbacks.onPageCrossed?.(match.pageIndex);
     }
 
     if (this.porboAudioEl && this.porboAudioEl.readyState >= 1) {
-      this.porboAudioEl.currentTime = match.segment.startTime;
+      this.porboAudioEl.currentTime = targetTime;
     }
 
     if (autoPlay || this.isPlaying) {
-      this.play();
+      this.play({ fromExplicitSeek: true });
     } else {
       this.emit();
     }
@@ -1122,23 +1189,74 @@ export class AudioSyncController {
 
   public seekToPage(pageIndex: number, keepPlayingState = true): void {
     if (!this.porbo) return;
-    const match = this.flatSegments.find(
-      (item) => item.pageIndex === pageIndex
+    const clampedPage = Math.max(
+      0,
+      Math.min(this.porbo.pages.length - 1, pageIndex)
     );
-    if (!match) return;
 
-    this.activeFlatIndex = match.index;
-    this.activeSegmentProgress = 0;
-    this.currentTime = match.segment.startTime;
+    // Always lock controller's current page to the user's explicit selection so
+    // stale audio ticks or seeked events can never snap the reader back.
+    this.lastEmittedPageIndex = clampedPage;
+    this.manualTargetPageIndex = clampedPage;
+    this.manualSeekSettleUntilMs = Date.now() + 1000;
     this.isEnded = false;
-    this.lastEmittedPageIndex = pageIndex;
+
+    const match = this.flatSegments.find(
+      (item) => item.pageIndex === clampedPage
+    );
+    if (!match) {
+      // Visual-only / segmentless page: stop old page's playback cleanly without bouncing back
+      if (this.isPlaying) {
+        this.pause();
+      } else {
+        this.emit();
+      }
+      return;
+    }
+
+    // If exact DeeVox timings exist, verify this page actually has a timing window
+    const exactMatch = this.hasExactSentenceTimings
+      ? this.exactTimings.find((entry) => entry.pageIndex === clampedPage)
+      : undefined;
+
+    if (this.hasExactSentenceTimings && !exactMatch && this.porboAudioEl) {
+      this.activeFlatIndex = match.index;
+      this.activeSegmentProgress = 0;
+      if (this.isPlaying) {
+        this.pause();
+      } else {
+        this.emit();
+      }
+      return;
+    }
+
+    const startSec = exactMatch ? exactMatch.start : match.segment.startTime;
+    const endSec = exactMatch ? exactMatch.end : match.segment.endTime;
+    const segSpan = Math.max(0, endSec - startSec);
+    // Nudge +30ms inside the target page window (> 1 MP3 frame ~26ms) so browser
+    // audio frame decoding never lands 1-25ms before the boundary on the previous page.
+    const safeOffset = segSpan > 0.08 ? Math.min(0.03, segSpan * 0.25) : 0;
+    const maxAudioTime =
+      this.porboAudioEl &&
+      Number.isFinite(this.porboAudioEl.duration) &&
+      this.porboAudioEl.duration > 0
+        ? Math.max(0, this.porboAudioEl.duration - 0.05)
+        : Math.max(0, this.duration - 0.05);
+    const targetTime = Math.max(
+      0,
+      Math.min(maxAudioTime, startSec + safeOffset)
+    );
+
+    this.activeFlatIndex = exactMatch ? exactMatch.flatIndex : match.index;
+    this.activeSegmentProgress = 0;
+    this.currentTime = targetTime;
 
     if (this.porboAudioEl && this.porboAudioEl.readyState >= 1) {
-      this.porboAudioEl.currentTime = match.segment.startTime;
+      this.porboAudioEl.currentTime = targetTime;
     }
 
     if (keepPlayingState && this.isPlaying) {
-      this.play();
+      this.play({ fromExplicitSeek: true });
     } else {
       this.emit();
     }
@@ -2023,8 +2141,33 @@ export class AudioSyncController {
       ) {
         return;
       }
-      this.currentTime = this.porboAudioEl.currentTime;
-      const resolved = this.resolveTime(this.currentTime);
+
+      // While the browser audio element is mid-seek, do not resolve stale timestamps
+      if (this.porboAudioEl.seeking) {
+        this.rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+
+      const audioTime = this.porboAudioEl.currentTime;
+      const resolved = this.resolveTime(audioTime);
+
+      // Protect explicit manual page navigation while audio settles onto the target page
+      if (this.manualTargetPageIndex !== null) {
+        if (resolved.pageIndex === this.manualTargetPageIndex) {
+          this.manualTargetPageIndex = null;
+        } else if (
+          Date.now() < this.manualSeekSettleUntilMs ||
+          resolved.pageIndex < this.manualTargetPageIndex
+        ) {
+          this.rafId = window.requestAnimationFrame(tick);
+          return;
+        } else {
+          // Audio naturally advanced past the manually chosen page -> resume normal auto-flip
+          this.manualTargetPageIndex = null;
+        }
+      }
+
+      this.currentTime = audioTime;
       const changedSegment = resolved.flatIndex !== this.activeFlatIndex;
       this.activeFlatIndex = resolved.flatIndex;
       this.activeSegmentProgress = resolved.progress;
